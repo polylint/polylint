@@ -7,6 +7,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
+  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
+  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
+
 ## [0.36.1] - 2026-11-19
 
 ### Fixed

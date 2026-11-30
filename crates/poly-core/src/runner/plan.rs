@@ -758,12 +758,17 @@ fn takes_by_default(tool: &poly_catalog::Tool, config: &poly_config::ToolConfig,
 /// downloads or `dlopen`s a grammar under contention. Only grammars for files
 /// routed to the `treesitter` engine are prefetched (tier-1 languages handled by
 /// a native backend never touch the pack). A failure is non-fatal: the per-file
-/// path still lazily loads each grammar on first use.
+/// path still lazily loads each grammar on first use. Under `--offline` nothing
+/// is prefetched: the pack would fetch a manifest from the network, and the
+/// per-file path already reports an uncached grammar as not cached.
 ///
 /// A language the pack has no grammar for (`text`, `csv`) is left out: the
 /// generic tier only normalizes whitespace there, and asking the pack for it
 /// failed the whole prefetch with a warning on every run that saw such a file.
 pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
+    if poly_config::network::offline() {
+        return;
+    }
     let grammars: FxHashSet<&str> = plans
         .iter()
         .filter(|(_, engine_plans)| engine_plans.iter().any(|plan| plan.engine.name() == "treesitter"))
