@@ -7,6 +7,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
+  as a run error (exit 2), so a tree holding a Jinja template named `.py` or a deliberately broken fixture could
+  never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
+  formatter failures that are not parse errors still fail the run.
+
 ## [0.36.1] - 2026-11-19
 
 ### Fixed
