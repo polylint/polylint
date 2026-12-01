@@ -46,7 +46,7 @@
 //! (legal duplicate keys are normal there), `*.reg`. `[lint.ini] extra_files`
 //! is not implemented — deferred, see the backend-author report.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use ini::{Ini, ParseOption};
 
@@ -264,17 +264,9 @@ fn line_span(line: u32, len: u32) -> Span {
 }
 
 fn make_diag(code: &str, severity: Severity, title: impl Into<String>, span: Span) -> Diagnostic {
-    Diagnostic {
-        engine: "ini".to_owned(),
-        code: Some(code.to_owned()),
-        severity,
-        title: title.into(),
-        description: None,
-        span: Some(span),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+    Diagnostic::new("ini", severity, title.into())
+        .with_code(code.to_owned())
+        .with_span(span)
 }
 
 /// Filter/relevel diagnostics per `[lint.ini] select` / `extend_select` /

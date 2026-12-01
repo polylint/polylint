@@ -243,17 +243,13 @@ fn run_oxlint(binary: &Path, config: &Path, files: &[&SourceFile]) -> anyhow::Re
                     .or_insert_with(|| LineIndex::new(&files[index].content));
                 line_index.span(label.span.offset, label.span.offset + label.span.length)
             });
-            results[index].push(Diagnostic {
-                engine: "oxc".to_owned(),
-                code: finding.code.as_deref().map(rule_code),
-                severity: severity_of(&finding.severity),
-                title: finding.message,
-                description: finding.help,
-                span,
-                url: finding.url,
-                fix: Vec::new(),
-                metadata: Default::default(),
-            });
+            results[index].push(
+                Diagnostic::new("oxc", severity_of(&finding.severity), finding.message)
+                    .with_code(finding.code.as_deref().map(rule_code))
+                    .with_description(finding.help)
+                    .with_span(span)
+                    .with_url(finding.url),
+            );
         }
     }
     Ok(results)

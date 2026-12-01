@@ -70,11 +70,8 @@ fn arb_diagnostic() -> impl Strategy<Value = Diagnostic> {
             end_col: d,
         }),
     );
-    let edit = (any::<u32>(), any::<u32>(), any::<String>()).prop_map(|(s, e, replacement)| Edit {
-        start_byte: s as usize,
-        end_byte: e as usize,
-        replacement,
-    });
+    let edit = (any::<u32>(), any::<u32>(), any::<String>())
+        .prop_map(|(s, e, replacement)| Edit::new(s as usize, e as usize, replacement));
     (
         any::<String>(),
         arb_opt_string(),
@@ -87,16 +84,14 @@ fn arb_diagnostic() -> impl Strategy<Value = Diagnostic> {
         prop::collection::btree_map(any::<String>(), any::<String>(), 0..4),
     )
         .prop_map(
-            |(engine, code, severity, title, description, span, url, fix, metadata)| Diagnostic {
-                engine,
-                code,
-                severity,
-                title,
-                description,
-                span,
-                url,
-                fix,
-                metadata,
+            |(engine, code, severity, title, description, span, url, fix, metadata)| {
+                Diagnostic::new(engine, severity, title)
+                    .with_code(code)
+                    .with_description(description)
+                    .with_span(span)
+                    .with_url(url)
+                    .with_fix(fix)
+                    .with_metadata(metadata)
             },
         )
 }
@@ -122,17 +117,7 @@ proptest! {
 /// an unset optional is a `nil` in its slot, never a missing element that would shift the rest.
 #[test]
 fn unset_optionals_stay_present_on_the_wire() {
-    let d = Diagnostic {
-        engine: "e".into(),
-        code: None,
-        severity: Severity::Hint,
-        title: "t".into(),
-        description: None,
-        span: None,
-        url: None,
-        fix: vec![],
-        metadata: Default::default(),
-    };
+    let d = Diagnostic::new("e", Severity::Hint, "t");
     let wire = wire_diagnostic(&d, "e");
     assert_eq!(wire.engine, None);
     let bytes = encoded_diagnostic(&wire);

@@ -77,22 +77,16 @@ impl Engine for HclEngine {
                 let loc = error.location();
                 let line = loc.line() as u32;
                 let col = loc.column() as u32;
-                Ok(vec![Diagnostic {
-                    engine: "hcl".to_string(),
-                    code: Some("syntax-error".to_string()),
-                    severity: Severity::Error,
-                    title: error.message().to_string(),
-                    description: None,
-                    url: None,
-                    span: Some(Span {
-                        start_line: line,
-                        start_col: col,
-                        end_line: line,
-                        end_col: col,
-                    }),
-                    fix: vec![],
-                    metadata: Default::default(),
-                }])
+                Ok(vec![
+                    Diagnostic::new("hcl", Severity::Error, error.message().to_string())
+                        .with_code("syntax-error".to_owned())
+                        .with_span(Span {
+                            start_line: line,
+                            start_col: col,
+                            end_line: line,
+                            end_col: col,
+                        }),
+                ])
             }
         }
     }

@@ -247,6 +247,7 @@ pub(super) fn is_lock_file(path: &Path) -> bool {
 /// the config, or their expectations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct SkippedFile {
     /// File that was not inspected.
     pub path: PathBuf,
@@ -255,6 +256,14 @@ pub struct SkippedFile {
 }
 
 impl SkippedFile {
+    /// A skip of `path`, with the `reason` no backend looked at it.
+    pub fn new(path: impl Into<PathBuf>, reason: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            reason: reason.into(),
+        }
+    }
+
     /// A skip for a path the caller named that no engine covers.
     pub(super) fn no_engine(path: &Path) -> Self {
         Self {
