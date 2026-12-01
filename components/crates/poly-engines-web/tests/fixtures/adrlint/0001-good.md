@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # Use Rust
 
 * Status: accepted

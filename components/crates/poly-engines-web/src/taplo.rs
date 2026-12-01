@@ -45,6 +45,7 @@
 //! taplo options (`reorder_arrays`, `compact_entries`, etc.) stay at taplo's
 //! defaults until the feature is activated.
 
+use oxc_allocator::Allocator;
 use oxc_formatter_core::FormatOptions;
 use oxc_formatter_toml::{TomlFormatOptions, TrailingCommas};
 use taplo::{
@@ -66,7 +67,7 @@ use poly_engine_api::{
 };
 
 /// The taplo crate version this backend wraps; used as part of the cache key.
-const TAPLO_VERSION: &str = "0.14.0+opts-2+oxc_formatter_toml-7053128+oxfmtrc-scope-1";
+const TAPLO_VERSION: &str = "0.14.0+opts-2+oxc_formatter_toml-0601085+oxfmtrc-scope-1";
 
 /// Keys that only the taplo formatter understands; setting one selects it over `oxc_formatter_toml`.
 const TAPLO_LAYOUT_KEYS: &[&str] = &[
@@ -216,9 +217,13 @@ impl Engine for TaploEngine {
         let formatted = if TAPLO_LAYOUT_KEYS.iter().any(|key| cfg.options.contains_key(*key)) {
             formatter::format(&src.content, build_options(cfg))
         } else {
-            match oxc_formatter_toml::format(&src.content, build_oxc_options(cfg)) {
-                Ok(formatted) => formatted,
-                Err(_) => return Ok(FormatOutput::Unchanged),
+            let allocator = Allocator::new();
+            match oxc_formatter_toml::format(&allocator, &src.content, build_oxc_options(cfg))
+                .map_err(|_| ())
+                .and_then(|formatted| formatted.print().map_err(|_| ()))
+            {
+                Ok(printed) => printed.into_code(),
+                Err(()) => return Ok(FormatOutput::Unchanged),
             }
         };
         if formatted == *src.content {
