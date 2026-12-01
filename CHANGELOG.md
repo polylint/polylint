@@ -7,6 +7,22 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
+  files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
+  and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
+  exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
+  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree.
+
+### Fixed
+
+- **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
+  files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
+  and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
+  exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
+  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree.
+
 ## [0.36.1] - 2026-11-19
 
 ### Fixed
