@@ -19,6 +19,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
   `Span` stays a plain struct.
 
+### Fixed
+
+- **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
+  whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
+  backtick guard now applies to scripts only, where it protects template literals.
+
 ## [0.36.1] - 2026-11-19
 
 ### Fixed
