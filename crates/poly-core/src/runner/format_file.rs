@@ -86,6 +86,12 @@ pub(super) fn format_one<'f>(
     if !changed && let Some(reason) = declined_by_every_engine(engine_plans, &declined, &src) {
         return Ok(format_skip_result(f, Some(reason)));
     }
+    if changed && let Some(reason) = declined.iter().flatten().next() {
+        anyhow::bail!(
+            "{}: an engine declined the file after another changed it ({reason}); not writing the result",
+            f.path.display()
+        );
+    }
     write_and_settle(ctx, f, &original, &current, changed, settled)?;
     if !changed {
         let clean = Outcome {
