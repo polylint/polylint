@@ -12,6 +12,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
   tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
   `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
+- **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
+  whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
+  backtick guard now applies to scripts only, where it protects template literals.
 
 ## [0.36.1] - 2026-11-19
 
