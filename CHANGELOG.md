@@ -22,6 +22,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
   exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
   (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree.
+- **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
+  whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
+  backtick guard now applies to scripts only, where it protects template literals.
 
 ## [0.36.1] - 2026-11-19
 
