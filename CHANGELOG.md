@@ -16,6 +16,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
 
+### Fixed
+
+- **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
+  whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
+  backtick guard now applies to scripts only, where it protects template literals.
+
 ## [0.36.1] - 2026-11-19
 
 ### Fixed
