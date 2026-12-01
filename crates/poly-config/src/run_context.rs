@@ -13,6 +13,8 @@
 //! run without a context behaves exactly as before.
 
 use std::cell::RefCell;
+use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::merge::merge_tables;
@@ -99,7 +101,13 @@ impl RunContext {
     /// loaded or a run started there reads this context. Restores the previous one on drop.
     pub fn enter(self: &Arc<Self>) -> Entered {
         let previous = PINNED.with(|slot| slot.replace(Some(Arc::clone(self))));
-        Entered { previous }
+        Entered::new(previous)
+    }
+
+    /// Clear whatever context is pinned on the calling thread until the returned guard is dropped,
+    /// so reads there answer the process statics, as a worker of a run without a context does.
+    pub fn leave() -> Entered {
+        Entered::new(PINNED.with(|slot| slot.take()))
     }
 }
 
@@ -150,9 +158,30 @@ impl RunContextBuilder {
 }
 
 /// Restores the previously pinned context when dropped; see [`RunContext::enter`].
+///
+/// It restores the slot of the thread that made it, so it cannot be sent to another:
+///
+/// ```compile_fail,E0277
+/// fn needs_send<T: Send>(_: T) {}
+/// let context = std::sync::Arc::new(
+///     poly_config::RunContext::builder(poly_config::trust::TrustMode::Enforce).build(),
+/// );
+/// needs_send(context.enter());
+/// ```
 #[must_use = "the context is left as soon as the guard is dropped"]
 pub struct Entered {
     previous: Option<Arc<RunContext>>,
+    // `Rc` is `!Send`, so the guard cannot leave the thread whose slot it restores.
+    _not_send: PhantomData<Rc<()>>,
+}
+
+impl Entered {
+    fn new(previous: Option<Arc<RunContext>>) -> Self {
+        Self {
+            previous,
+            _not_send: PhantomData,
+        }
+    }
 }
 
 impl Drop for Entered {

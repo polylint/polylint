@@ -39,7 +39,9 @@ another run's tasks.
 - **Readers consult a thread-local first.** `trust::mode()`, `network::offline()` and `run_overrides()` answer the
   context pinned on the calling thread, else the process static. A run with a context executes on a pool of its own
   (the same one a rooted run uses) whose workers pin the context in the start handler; a caller that loads the run's
-  config enters it on its own thread with `RunContext::enter`, a guard that restores the previous one.
+  config enters it on its own thread with `RunContext::enter`, a guard that restores the previous one and cannot leave its thread. A rooted run or context-bearing
+  run asked a question before it runs (`needs_components`) answers it without any context the caller has entered, as its
+  workers do; `RunContext::leave` clears the pin for that.
 - **Components are unchanged.** What depends on the context is decided on the host side before a request is built, and
   reaches a component as the options it already receives.
 

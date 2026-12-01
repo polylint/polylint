@@ -70,7 +70,11 @@ fn pin(root: Option<Arc<Path>>, context: Option<Arc<poly_config::RunContext>>) {
 /// Call `body` over `paths` as [`run`] would see them, on the calling thread with the root
 /// entered, for a question asked before a run (no pool, nothing re-spelled).
 pub(super) fn probe<T>(opts: &RunOptions, paths: &[PathBuf], body: impl FnOnce(&[PathBuf]) -> T) -> T {
-    let _context = opts.context.as_ref().map(|context| context.enter());
+    let _context = match &opts.context {
+        Some(context) => Some(context.enter()),
+        None if owns_pool(opts) => Some(poly_config::RunContext::leave()),
+        None => None,
+    };
     let Some(root) = opts.root.as_deref() else {
         return body(paths);
     };

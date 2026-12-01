@@ -71,6 +71,32 @@ fn entering_a_context_nests_and_restores_the_outer_one() {
 }
 
 #[test]
+fn leaving_clears_the_pinned_context_until_the_guard_drops() {
+    let outside = observed();
+    let context = Arc::new(RunContext::builder(TrustMode::TrustAll).offline(true).build());
+    let _entered = context.enter();
+    {
+        let _left = RunContext::leave();
+        assert_eq!(observed(), outside, "reads answer the process statics while left");
+    }
+    assert_eq!(
+        trust::mode(),
+        TrustMode::TrustAll,
+        "the guard restores the entered context"
+    );
+}
+
+#[test]
+fn leaving_with_nothing_pinned_restores_nothing() {
+    let outside = observed();
+    {
+        let _left = RunContext::leave();
+        assert_eq!(observed(), outside);
+    }
+    assert_eq!(observed(), outside);
+}
+
+#[test]
 fn from_process_snapshots_the_process_state_and_default_matches_it() {
     let snapshot = RunContext::from_process();
     assert_eq!(snapshot.trust(), trust::process_mode());
