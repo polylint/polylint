@@ -71,13 +71,13 @@ ast-grep-config = "0.51.3"
 ast-grep-core = "0.51.3"
 axoupdater = { version = "0.10.3", default-features = false, features = ["github_releases"] }
 blake3 = "1"
-bstr = "1.13.1"
+bstr = "1.14.0"
 cargo_metadata = "0.23.1"
 clap = { version = "4", features = ["derive", "wrap_help"] }
 clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
 console = { version = "0.16", default-features = false, features = ["ansi-parsing", "std"] }
 criterion = "0.8"
-ctrlc = "3.5.2"
+ctrlc = "3.5.3"
 dhat = "0.3.3"
 dockerfile-parser = { path = "crates/dockerfile-parser" }
 dotenv-analyzer = "0.1"
@@ -93,7 +93,7 @@ fs2 = "0.4"
 # selene's copy, used to parse a file for selene; it is pinned to the exact version selene-lib resolves.
 full_moon_2 = { package = "full_moon", version = "=2.2.0" }
 gitfluff = { version = "0.11.2", default-features = false }
-globset = "0.4.21"
+globset = "0.4.22"
 granit-parser = "2.2"
 graphql-parser = "0.4"
 # No default features: `thesaurus` bundles a synonym data set the lints do not need. `concurrent` stays, as the
@@ -108,27 +108,27 @@ indoc = "2.0.8"
 insta = "1"
 insta-cmd = "0.7.0"
 itertools = "0.15.0"
-json5 = "1.3.7"
+json5 = "1.3.8"
 # No default features: they pull the HTTP client and TLS; the engine supplies its own offline retriever.
-jsonschema = { version = "0.61", default-features = false }
+jsonschema = { version = "0.63", default-features = false }
 libc = "0.2.191"
 liblzma = { version = "0.4.9", features = ["static"] }
-mago-allocator = { version = "1.60" }
-mago-database = { version = "1.60" }
-mago-formatter = { version = "1.60", features = ["serde"] }
-mago-linter = { version = "1.60" }
-mago-names = { version = "1.60" }
-mago-php-version = { version = "1.60" }
-mago-reporting = { version = "1.60" }
-mago-span = { version = "1.60" }
-mago-syntax = { version = "1.60" }
-mago-text-edit = { version = "1.60" }
+mago-allocator = { version = "1.62" }
+mago-database = { version = "1.62" }
+mago-formatter = { version = "1.62", features = ["serde"] }
+mago-linter = { version = "1.62" }
+mago-names = { version = "1.62" }
+mago-php-version = { version = "1.62" }
+mago-reporting = { version = "1.62" }
+mago-span = { version = "1.62" }
+mago-syntax = { version = "1.62" }
+mago-text-edit = { version = "1.62" }
 markdown = "1.0.0"
 memchr = "2.8.3"
 mimalloc = { version = "0.1.52", default-features = false }
 owo-colors = { version = "4", features = ["supports-colors"] }
-pest = "2.9.6"
-pest_derive = "2.9.6"
+pest = "2.9.7"
+pest_derive = "2.9.7"
 phf = { version = "0.14.0", default-features = false, features = ["macros"] }
 poly-buildinfo = { path = "crates/poly-buildinfo" }
 poly-cache = { path = "crates/poly-cache" }
@@ -167,7 +167,7 @@ quick-xml = "0.42"
 rand = "0.10.4"
 rayon = "1"
 regex = "1"
-rmcp = { version = "3.11.0", features = ["schemars"] }
+rmcp = { version = "3.12.0", features = ["schemars"] }
 rmp-serde = "1.3"
 ruff_db = "=0.0.21"
 ruff_formatter = "=0.0.21"
@@ -188,7 +188,7 @@ seahash = "4.1.0"
 selene-lib = "=0.31.0"
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
-serde-saphyr = { version = "2.1.1", default-features = false, features = ["deserialize", "serialize"] }
+serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize", "serialize"] }
 serde_ignored = "0.1"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_stacker = "0.1.14"
@@ -214,7 +214,7 @@ toml_edit = "0.25"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 tree-sitter = "0.27"
-tree-sitter-language-pack = "1.25"
+tree-sitter-language-pack = "1.28"
 ty_module_resolver = "=0.0.21"
 # `testing` only exposes `TestProgramDb` (a salsa-cached `Program` from settings, no extra deps); poly-engines-python's
 # ty database is built on it because `ty_project` is unpublished.
@@ -229,9 +229,9 @@ uncomment = "3.12"
 unicase = "2"
 unicode-width = { version = "0.2.3", default-features = false }
 ureq = "3"
-walkdir = "2.5.0"
+walkdir = "2.5.1"
 which = "8.0.6"
-zip = { version = "9.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.release]
 lto = "fat"
