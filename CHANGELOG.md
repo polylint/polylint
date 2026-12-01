@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
+  `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
+  the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots
+  the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
+  uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
+  (ADR 0083).
+
 ## [0.36.1] - 2026-11-19
 
 ### Fixed

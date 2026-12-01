@@ -1,14 +1,14 @@
 //! A run rooted at [`RunOptions::root`] instead of the process working directory
-//! (ADR 0073).
+//! (ADR 0073), or carrying its own [`RunOptions::context`] (ADR 0083).
 //!
 //! The run is what a `poly` child started in the root would do: its paths are
 //! resolved against the root, every working-directory read below the runner
 //! answers the root ([`poly_engine_api::run_root`]), and the paths and messages
 //! it reports are spelled relative to the root again, as the child's are.
 //!
-//! The run executes on a pool of its own whose every worker has the root entered
-//! for its whole life, so no task of it, stolen or not, can see another run's
-//! root, and no other run's task can see this one's.
+//! The run executes on a pool of its own whose every worker has the root and the context
+//! entered for its whole life, so no task of it, stolen or not, can see another run's
+//! root or context, and no other run's task can see this one's.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
@@ -19,37 +19,58 @@ use super::types::{FormatRun, LintRun, RunOptions};
 use super::{DegradedTool, SkippedFile, SuppressedDiagnostic, WORKER_STACK_SIZE};
 use crate::discover::DiscoveryReport;
 
+/// Whether the run `opts` describes executes on a pool of its own rather than the global one.
+pub(super) fn owns_pool(opts: &RunOptions) -> bool {
+    opts.root.is_some() || opts.context.is_some()
+}
+
 /// Run `body` over `paths` as the run `opts` describes: unchanged when it names no
-/// root, else on a pool rooted at it, over the root-joined paths, with the result
-/// spelled relative to the root.
+/// root and no context, else on a pool of its own with them pinned, over the root-joined
+/// paths, with the result spelled relative to the root.
 pub(super) fn run<T: Relativize + Send>(
     opts: &RunOptions,
     paths: &[PathBuf],
     body: impl FnOnce(&[PathBuf]) -> anyhow::Result<T> + Send,
 ) -> anyhow::Result<T> {
-    let Some(root) = opts.root.as_deref() else {
+    if !owns_pool(opts) {
         return body(paths);
+    }
+    let root: Option<Arc<Path>> = opts.root.as_deref().map(Arc::from);
+    let joined: Vec<PathBuf> = match &root {
+        Some(root) => paths.iter().map(|path| root.join(path)).collect(),
+        None => paths.to_vec(),
     };
-    let root: Arc<Path> = Arc::from(root);
-    let joined: Vec<PathBuf> = paths.iter().map(|path| root.join(path)).collect();
-    let pinned = Arc::clone(&root);
+    let (pinned_root, pinned_context) = (root.clone(), opts.context.clone());
     let mut builder = rayon::ThreadPoolBuilder::new()
         .stack_size(WORKER_STACK_SIZE)
-        .start_handler(move |_| run_root::pin(Arc::clone(&pinned)));
+        .start_handler(move |_| pin(pinned_root.clone(), pinned_context.clone()));
     if let Some(jobs) = opts.jobs.filter(|&jobs| jobs > 0) {
         builder = builder.num_threads(jobs);
     }
     let pool = builder
         .build()
-        .map_err(|error| anyhow::anyhow!("cannot start the worker pool for {}: {error}", root.display()))?;
+        .map_err(|error| anyhow::anyhow!("cannot start the worker pool for the run: {error}"))?;
     let mut done = pool.install(|| body(&joined))?;
-    done.relativize(&Prefix::new(&root));
+    if let Some(root) = &root {
+        done.relativize(&Prefix::new(root));
+    }
     Ok(done)
+}
+
+/// Pin the run's root and context on the calling thread for the rest of its life.
+fn pin(root: Option<Arc<Path>>, context: Option<Arc<poly_config::RunContext>>) {
+    if let Some(root) = root {
+        run_root::pin(root);
+    }
+    if let Some(context) = context {
+        poly_config::run_context::pin(context);
+    }
 }
 
 /// Call `body` over `paths` as [`run`] would see them, on the calling thread with the root
 /// entered, for a question asked before a run (no pool, nothing re-spelled).
 pub(super) fn probe<T>(opts: &RunOptions, paths: &[PathBuf], body: impl FnOnce(&[PathBuf]) -> T) -> T {
+    let _context = opts.context.as_ref().map(|context| context.enter());
     let Some(root) = opts.root.as_deref() else {
         return body(paths);
     };
