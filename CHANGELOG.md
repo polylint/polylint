@@ -14,6 +14,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
   formatter failures that are not parse errors still fail the run.
   A decline after another formatter already changed the file fails that file and writes nothing.
+- **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
+  whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
+  backtick guard now applies to scripts only, where it protects template literals.
 
 ## [0.36.1] - 2026-11-19
 
