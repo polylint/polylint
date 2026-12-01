@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`poly lint --changed-since <rev> [--to <rev>]`, also `poly fmt`.** Processes only the files changed between
+  `merge-base(<rev>, <to>)` and `<to>` (default `HEAD`), where normal discovery reaches them, so excludes, generated files
+  and `[per-file-ignores]` still apply. Committed changes only: staged, unstaged and untracked edits are not in the range.
+  The run is path-scoped (the whole-project phase is skipped unless `--workspace always`). An empty range exits 0 with a
+  note; outside a git repository, with an unresolvable revision or in a shallow clone missing the revision or a merge base
+  it exits 2. See ADR 0083.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

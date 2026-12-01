@@ -48,6 +48,11 @@ const COVERAGE: &[(&str, Coverage)] = &[
         "exit-nonzero-on-fix",
         Excluded("no exit codes over MCP; `results[].changed` says what was rewritten"),
     ),
+    (
+        "changed-since",
+        Excluded("CLI only for now: the MCP tools take explicit `paths`"),
+    ),
+    ("to", Excluded("the end of the `--changed-since` range")),
     ("check", Excluded("removed flag, kept hidden for its error message")),
     ("timings", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
