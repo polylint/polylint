@@ -12,6 +12,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rumdl_lib::workspace_index::link_path_part;
 
 /// Inline `[text](target)` / `![alt](target)` destinations, and `[label]: target` definitions.
 static LINK_TARGET: LazyLock<Regex> =
@@ -59,7 +60,7 @@ pub(super) fn salt(file: &Path, content: &str) -> Option<String> {
         .captures_iter(content)
         .filter_map(|caps| caps.get(1).or_else(|| caps.get(2)))
         .filter_map(|target| relative_path(target.as_str()))
-        .map(|path| TargetState::of(&base.join(path)).symbol())
+        .map(|path| TargetState::of(&base.join(link_path_part(path))).symbol())
         .collect();
     (!states.is_empty()).then_some(states)
 }
@@ -82,6 +83,16 @@ mod tests {
         ] {
             assert_eq!(relative_path(target), expected, "{target}");
         }
+    }
+
+    #[test]
+    fn percent_encoded_targets_are_checked_under_their_decoded_name() {
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("a.md");
+        let content = "[x](guide%20one.md#top)\n";
+        assert_eq!(salt(&file, content).as_deref(), Some("-"));
+        std::fs::write(dir.path().join("guide one.md"), "# G\n").expect("write");
+        assert_eq!(salt(&file, content).as_deref(), Some("f"));
     }
 
     #[test]
