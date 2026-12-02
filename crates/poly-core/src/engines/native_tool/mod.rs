@@ -417,10 +417,26 @@ impl Engine for NativeToolEngine {
     /// A downloaded `shellcheck` is keyed by its own version and build, not by the host's
     /// (absent) one, so results never cross between binaries.
     fn run_context(&self, cfg: &EngineConfig) -> String {
-        match self.shellcheck(cfg) {
+        let mut context = match self.shellcheck(cfg) {
             Some(selected) if !selected.salt.is_empty() => selected.salt,
             _ => crate::host_hooks::run_context(self.host_hook(), cfg),
+        };
+        // The probed version is part of the tool's identity. When a run supplies its own executor,
+        // that probe is run-scoped, so the key must be too; otherwise two runs with different tool
+        // versions would share cached output.
+        if let Some(config) = ToolRunConfig::current() {
+            let spec = self.role.spec();
+            let probed = config
+                .probes()
+                .get_or_probe(&format!("native:{}", spec.probe_binary()), || probe_tool(spec))
+                .unwrap_or_else(|| "absent".to_owned());
+            if context.is_empty() {
+                context = format!("executor:{probed}");
+            } else {
+                context = format!("{context} | executor:{probed}");
+            }
         }
+        context
     }
 
     /// `enabled` is uniform across every wrapped toolchain binary — a native
