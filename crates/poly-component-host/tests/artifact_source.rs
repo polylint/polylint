@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use alef_component_runtime::{
-    COMPONENT_ABI_VERSION, COMPONENT_MANIFEST_SCHEMA, ComponentIdentity, ComponentLibrary, ComponentManifest,
+    COMPONENT_ABI_VERSION, COMPONENT_MANIFEST_SCHEMA, ComponentError, ComponentIdentity, ComponentLibrary,
+    ComponentManifest,
 };
 use poly_component_host::{
     ArtifactRequest, ArtifactSource, Availability, CacheCheck, ComponentHost, DirSource, HostOptions, OfflineSource,
@@ -143,6 +144,35 @@ fn a_directory_source_installs_a_component_with_no_network() {
     assert_eq!(host.ensure_frontend(ID, true), Availability::InstalledNow);
     assert_eq!(host.check_cache(ID).unwrap(), CacheCheck::Intact);
     assert_eq!(host.ensure_frontend(ID, true), Availability::InstalledNow, "remembered");
+}
+
+/// A source that has no archive for the component, said the typed way a real source says it.
+#[derive(Debug)]
+struct Missing;
+
+impl ArtifactSource for Missing {
+    fn fetch(&self, _request: &ArtifactRequest) -> anyhow::Result<Box<dyn Read + Send>> {
+        Err(ComponentError::ArtifactNotFound {
+            component_id: ID.into(),
+            target: TARGET.into(),
+        }
+        .into())
+    }
+}
+
+#[test]
+fn a_source_with_no_archive_reports_a_download_failure() {
+    let f = Fixture::new();
+    let host = f.host(Arc::new(Missing), false);
+    let Availability::Unavailable(unavailable) = host.ensure_frontend(ID, true) else {
+        panic!("a source with no archive must not install");
+    };
+    assert_eq!(
+        unavailable.kind,
+        UnavailableKind::DownloadFailed,
+        "{}",
+        unavailable.detail
+    );
 }
 
 #[test]

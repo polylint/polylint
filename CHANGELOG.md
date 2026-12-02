@@ -13,7 +13,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `HostOptions::artifact_source` to an `ArtifactSource` that supplies a component archive's bytes from somewhere other
   than an HTTP origin; `DirSource` (a directory of archives) and `OfflineSource` ship with it. Size, SHA-256 and
   signature are still checked against the lock before anything is installed, and a source is never called offline, under
-  `install = "never"` or for a cached component. The default, including `POLY_COMPONENT_MIRROR`, is unchanged.
+  `install = "never"` or for an intact cached component; a damaged cached copy is repaired from the source. The default,
+  including `POLY_COMPONENT_MIRROR`, is unchanged.
 
 ### Fixed
 
