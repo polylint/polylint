@@ -179,7 +179,7 @@ fn lint_run_here(
     let phase = timings::phase("batch prefill");
     let prefilled = lint_prefill(&files, &resolutions, &plan, &setup.size_limits);
     drop(phase);
-    checkpoint(|| 0)?;
+    checkpoint(|| prefilled.examined)?;
     let ctx = LintCtx {
         plan: &plan,
         fix,
@@ -577,7 +577,7 @@ fn format_run_here(
     let phase = timings::phase("batch prefill");
     let prefilled = format_prefill(&files, &resolutions, &plan, &cache, &size_limits);
     drop(phase);
-    checkpoint(|| 0)?;
+    checkpoint(|| prefilled.examined)?;
     let ctx = FormatCtx {
         plan: &plan,
         cache: &cache,
