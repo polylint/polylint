@@ -33,10 +33,10 @@ pub fn set_offline(value: bool) {
 }
 
 /// Whether the process must not touch the network: [`set_offline`] was called
-/// with `true`, or `POLY_OFFLINE` is set to anything but a falsey word.
+/// with `true`, `POLY_OFFLINE` is set to anything but a falsey word, or sandbox mode is on.
 #[must_use]
 pub fn offline() -> bool {
-    OFFLINE.load(Ordering::Relaxed) || env_flag(OFFLINE_ENV)
+    OFFLINE.load(Ordering::Relaxed) || env_flag(OFFLINE_ENV) || crate::sandbox::enabled()
 }
 
 /// Whether `value` (an environment variable's contents) means "on".

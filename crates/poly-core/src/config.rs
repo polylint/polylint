@@ -514,7 +514,7 @@ impl From<poly_config::PolyConfig> for Config {
             force_exclude: pc.discovery.force_exclude,
             no_prune: pc.discovery.no_prune.as_slice().to_vec(),
             generated: pc.discovery.generated,
-            max_file_size: pc.discovery.max_file_size,
+            max_file_size: poly_config::sandbox::effective_max_file_size(pc.discovery.max_file_size),
             lint: pc.lint,
             fmt: pc.fmt,
             tools: pc.tools,

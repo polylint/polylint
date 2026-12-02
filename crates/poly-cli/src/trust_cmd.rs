@@ -207,6 +207,9 @@ pub(crate) fn eprint_untrusted_note() {
 ///
 /// When `config` is not trusted.
 pub(crate) fn require_trusted(config: &poly_config::PolyConfig, what: &str) -> Result<()> {
+    if poly_config::sandbox::enabled() {
+        bail!("refusing to run {what}: sandbox mode starts no subprocess");
+    }
     if !config.trust.is_restricted() {
         return Ok(());
     }

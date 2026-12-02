@@ -558,7 +558,7 @@ fn run_planned(
                 output: String::from_utf8_lossy(&tool.output).into_owned(),
             })
             .collect(),
-        untrusted: outcome.untrusted.then(|| poly_workspace::UNTRUSTED_SKIP.to_owned()),
+        untrusted: outcome.untrusted.then(|| poly_workspace::withheld_reason().to_owned()),
         // `passed` with no tools reads as a pass; say when nothing ran.
         notes: if planned || outcome.untrusted {
             Vec::new()

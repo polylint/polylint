@@ -78,6 +78,10 @@ pub(super) enum Withdrawal {
     /// Unlike the other two this is a limit of the environment, not an instruction, so
     /// [`is_withdrawal_reason`] does not match it and the skip is charged to `--deny-skips`.
     ComponentMissing(String),
+    /// Sandbox mode left out the engines that start a subprocess, and nothing else covers the
+    /// language. Like [`Self::ComponentMissing`] a limit of the environment rather than an
+    /// instruction, so the skip is charged to `--deny-skips` and `--max-skips`.
+    Sandbox,
 }
 
 impl Withdrawal {
@@ -100,6 +104,7 @@ impl Withdrawal {
             Self::Selection => FILTERED_SKIP.to_owned(),
             Self::Disabled(table) => format!("{DISABLED_SKIP_PREFIX} {table}"),
             Self::ComponentMissing(reason) => reason.clone(),
+            Self::Sandbox => poly_config::sandbox::SANDBOX_SKIP.to_owned(),
         }
     }
 }

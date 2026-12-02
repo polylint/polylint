@@ -28,6 +28,7 @@ pub mod network;
 mod overrides;
 mod oxfmt_native;
 mod oxlint_native;
+pub mod sandbox;
 pub mod tool_lock;
 mod tools;
 pub mod trust;
@@ -653,6 +654,13 @@ fn build_extends_table(
     let base_dir = path.parent().unwrap_or(path);
     let mut merged = toml::Table::new();
     for source in &sources {
+        if sandbox::enabled() && source.git.is_some() {
+            bail!(
+                "sandbox mode: refusing remote `extends` base {:?} of {}",
+                source.display_id(),
+                path.display()
+            );
+        }
         let base_path = resolver.resolve(source, base_dir).with_context(|| {
             format!(
                 "resolving `extends` base {:?} of {}",

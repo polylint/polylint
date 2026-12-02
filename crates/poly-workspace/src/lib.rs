@@ -23,6 +23,6 @@ mod support;
 pub use lint::{
     PlannedWorkspace, UNTRUSTED_SKIP, WorkspaceLintOptions, WorkspaceLintOutcome, WorkspaceToolResult,
     plan_workspace_lint, planned_workspace_tool_ids, render_workspace_outcome, run_planned_workspace_lint,
-    run_workspace_lint,
+    run_workspace_lint, withheld_reason,
 };
 pub use support::{open_result_cache, sccache_settings, show_progress};

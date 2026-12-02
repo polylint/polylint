@@ -757,6 +757,7 @@ fn configure_pool(opts: &RunOptions) {
 }
 
 fn configure_global_pool(jobs: Option<usize>) {
+    let jobs = poly_config::sandbox::effective_jobs(jobs);
     static INIT: Once = Once::new();
     static WARNED: Once = Once::new();
     if INIT.is_completed() && jobs.unwrap_or(0) != POOL_JOBS.load(std::sync::atomic::Ordering::Relaxed) {
