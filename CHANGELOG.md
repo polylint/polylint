@@ -7,6 +7,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Changed
+
+- **A catalog tool without a recipe reports its failures under the rule code `failed`.** The file-level finding gains
+  `code = "failed"` and `metadata.granularity = "file"` (still no span), so it can be addressed by
+  `poly: allow[failed]` and `[per-file-ignores]`. Findings from recipe-tier tools are unchanged, and results cached
+  before this change are not served.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
