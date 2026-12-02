@@ -23,6 +23,7 @@ fn context(execution_successful: bool) -> SarifContext<'static> {
         tool_version: "9.9.9",
         root: Path::new(ROOT),
         execution_successful,
+        phase_error: None,
     }
 }
 
@@ -161,7 +162,8 @@ fn a_single_finding_produces_exactly_the_specified_document() {
                         "engine": "ruff",
                         "severity": "warning",
                         "description": "Lines should be short."
-                    }
+                    },
+                    "suppressions": []
                 }]
             }]
         })
@@ -349,11 +351,133 @@ fn suppressed_findings_are_results_that_carry_suppressions() {
 }
 
 #[test]
-fn unsuppressed_results_carry_no_suppressions_key() {
+fn active_findings_carry_an_empty_suppressions_array() {
     let finding = diagnostic("ruff", Some("E1"), Severity::Error, "t", span(1, 1, 1, 2));
     let document = sarif(&run(vec![result("a.py", vec![finding])]));
 
-    assert!(results(&document)[0].get("suppressions").is_none());
+    assert_valid(&document);
+    assert_eq!(results(&document)[0]["suppressions"], json!([]));
+}
+
+#[test]
+fn a_mixed_run_never_mixes_a_missing_and_a_present_suppressions_key() {
+    let mut mixed = run(vec![result(
+        "a.py",
+        vec![diagnostic(
+            "ruff",
+            Some("E1"),
+            Severity::Error,
+            "active",
+            span(1, 1, 1, 2),
+        )],
+    )]);
+    mixed.suppressed = vec![suppressed("b.py", Some("E1"), SuppressionReason::InlineSuppression)];
+    let document = sarif(&mixed);
+
+    assert_valid(&document);
+    for entry in results(&document) {
+        assert!(entry["suppressions"].is_array(), "{entry}");
+    }
+}
+
+#[test]
+fn a_relative_help_uri_is_not_emitted() {
+    let mut relative = diagnostic("astgrep", Some("no-print"), Severity::Warning, "t", span(1, 1, 1, 2));
+    relative.url = Some("docs/no-print.md".to_owned());
+    let mut absolute = diagnostic(
+        "astgrep",
+        Some("no-print-docs"),
+        Severity::Warning,
+        "t",
+        span(1, 1, 1, 2),
+    );
+    absolute.url = Some("https://example.com/no-print".to_owned());
+    let document = sarif(&run(vec![result("a.rs", vec![relative, absolute])]));
+
+    assert_valid(&document);
+    let rules = document["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .expect("rules");
+    assert_eq!(rules[0].get("helpUri"), None, "{rules:?}");
+    assert_eq!(
+        rules[1]["helpUri"], "https://example.com/no-print",
+        "the same rule's absolute link is kept"
+    );
+}
+
+#[test]
+fn literal_braces_in_a_message_are_doubled() {
+    let finding = diagnostic(
+        "ruff",
+        Some("E1"),
+        Severity::Error,
+        "Use {0} literally",
+        span(1, 1, 1, 2),
+    );
+    let document = sarif(&run(vec![result("a.py", vec![finding])]));
+
+    assert_eq!(results(&document)[0]["message"]["text"], "Use {{0}} literally");
+}
+
+#[test]
+fn a_region_never_ends_before_it_starts() {
+    let finding = diagnostic("ruff", Some("E1"), Severity::Error, "t", span(1, 9, 1, 4));
+    let document = sarif(&run(vec![result("a.py", vec![finding])]));
+
+    assert_valid(&document);
+    let region = &results(&document)[0]["locations"][0]["physicalLocation"]["region"];
+    assert_eq!(region["startColumn"], 9);
+    assert_eq!(region["endColumn"], 9);
+}
+
+#[test]
+fn two_languages_share_a_rule_code_but_not_a_descriptor() {
+    let rust = diagnostic(
+        "astgrep",
+        Some("no-print"),
+        Severity::Warning,
+        "print",
+        span(1, 1, 1, 2),
+    );
+    let python = rust.clone();
+    let document = sarif(&run(vec![result("a.rs", vec![rust]), result("a.py", vec![python])]));
+
+    assert_valid(&document);
+    let ids: Vec<&str> = document["runs"][0]["tool"]["driver"]["rules"]
+        .as_array()
+        .expect("rules")
+        .iter()
+        .map(|rule| rule["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(ids, ["astgrep:no-print (python)", "astgrep:no-print (rust)"]);
+    let indices: Vec<u64> = results(&document)
+        .iter()
+        .map(|entry| entry["ruleIndex"].as_u64().expect("index"))
+        .collect();
+    assert_ne!(indices[0], indices[1], "{indices:?}");
+}
+
+#[test]
+fn a_phase_error_fails_the_invocation_and_is_a_notification() {
+    let mut context = context(true);
+    context.phase_error = Some("cargo clippy exited 101");
+    let document = sarif_with(&run(Vec::new()), &context, &Limits::GITHUB);
+
+    assert_valid(&document);
+    assert_eq!(document["runs"][0]["invocations"][0]["executionSuccessful"], false);
+    assert!(
+        notifications(&document).iter().any(|entry| entry["message"]["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("cargo clippy exited 101"))),
+        "{:?}",
+        notifications(&document)
+    );
+}
+
+#[test]
+fn the_github_limits_are_the_documented_25000_each() {
+    assert_eq!(Limits::GITHUB.results, 25_000);
+    assert_eq!(Limits::GITHUB.rules, 25_000);
 }
 
 #[test]
@@ -411,43 +535,48 @@ fn a_verified_run_has_no_notifications_key() {
 
 #[test]
 fn the_output_does_not_depend_on_result_order() {
-    let findings = |paths: [&str; 3]| {
-        run(paths
-            .iter()
-            .enumerate()
-            .map(|(line, path)| {
-                let line = u32::try_from(line).expect("small") + 1;
-                result(
-                    path,
-                    vec![diagnostic(
-                        "ruff",
-                        Some("E1"),
-                        Severity::Error,
-                        "t",
-                        span(line, 1, line, 2),
-                    )],
-                )
-            })
-            .collect())
-    };
-    let forward = render(&findings(["a.py", "b.py", "c.py"]), &context(true), &Limits::GITHUB).expect("render");
-    let reversed = render(&findings(["c.py", "b.py", "a.py"]), &context(true), &Limits::GITHUB).expect("render");
+    let findings: Vec<Diagnostic> = (1..=3)
+        .map(|line| {
+            diagnostic(
+                "ruff",
+                Some("E1"),
+                Severity::Error,
+                &format!("t{line}"),
+                span(line, 1, line, 2),
+            )
+        })
+        .collect();
+    let forward = render(
+        &run(vec![result("a.py", findings.clone())]),
+        &context(true),
+        &Limits::GITHUB,
+    )
+    .expect("render");
+    let mut reversed_findings = findings;
+    reversed_findings.reverse();
+    let reversed = render(
+        &run(vec![result("a.py", reversed_findings)]),
+        &context(true),
+        &Limits::GITHUB,
+    )
+    .expect("render");
 
-    let forward: Value = serde_json::from_str(&forward).expect("json");
-    let reversed: Value = serde_json::from_str(&reversed).expect("json");
-    let uris = |document: &Value| -> Vec<String> {
-        results(document)
-            .iter()
-            .map(|entry| {
-                entry["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
-                    .as_str()
-                    .expect("uri")
-                    .to_owned()
-            })
-            .collect()
-    };
-    assert_eq!(uris(&forward), ["a.py", "b.py", "c.py"]);
-    assert_eq!(uris(&reversed), ["a.py", "b.py", "c.py"]);
+    assert_eq!(forward, reversed, "the same findings render the same bytes");
+}
+
+#[test]
+fn findings_that_differ_only_in_description_still_render_the_same_bytes() {
+    let mut first = diagnostic("ruff", Some("E1"), Severity::Error, "t", span(1, 1, 1, 2));
+    first.description = Some("first".to_owned());
+    let mut second = first.clone();
+    second.description = Some("second".to_owned());
+    let forward_runner = || run(vec![result("a.py", vec![first.clone(), second.clone()])]);
+    let backward_runner = || run(vec![result("a.py", vec![second.clone(), first.clone()])]);
+
+    assert_eq!(
+        render(&forward_runner(), &context(true), &Limits::GITHUB).expect("render"),
+        render(&backward_runner(), &context(true), &Limits::GITHUB).expect("render"),
+    );
 }
 
 #[test]
