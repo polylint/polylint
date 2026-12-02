@@ -284,6 +284,11 @@ impl Connection {
     }
 
     fn send(&self, request: &Request, body: &[u8]) -> Result<Payload, CallFailure> {
+        // A stop observed between calls must not dispatch another request (registration, the
+        // engine call, the retry or the run announcement); one already in flight is bounded by the
+        // sidecar timeout. The check runs before dispatch, so the in-flight rule is unchanged.
+        poly_config::run_context::check_stopped()
+            .map_err(|stopped| CallFailure::Transport(anyhow::Error::new(stopped)))?;
         let header = encode_request(request).map_err(|e| CallFailure::Transport(e.into()))?;
         let bytes = self.transport.call(&header, body).map_err(|e| {
             CallFailure::Transport(e.context(format!("component call {} failed", request.variant_name())))
