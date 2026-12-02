@@ -27,6 +27,7 @@ pub mod global;
 pub mod hooks;
 pub mod lock_cmd;
 pub mod mcp_cmd;
+pub mod metrics_cmd;
 pub mod migrate;
 mod missing_paths;
 pub mod polylock;
@@ -47,6 +48,7 @@ pub use global::{ColorChoice, GlobalArgs, OnMissing, global, offline};
 pub use hooks::{HooksArgs, run_hooks};
 pub use lock_cmd::{LockArgs, run_lock};
 pub use mcp_cmd::run_mcp;
+pub use metrics_cmd::{MetricsArgs, run_metrics};
 pub use migrate::{MigrateArgs, run_migrate};
 pub use poly_host_services::workspace_coverage;
 pub use rules_cmd::{RulesArgs, run_rules};
@@ -702,13 +704,29 @@ fn prepare(common: &CommonArgs) -> Result<(Vec<PathBuf>, Config, RunOptions), Ex
 fn prepare_with_poly(
     common: &CommonArgs,
 ) -> Result<(Vec<PathBuf>, Config, RunOptions, poly_config::PolyConfig), ExitCode> {
-    let paths = if common.paths.is_empty() {
+    let (paths, config, mut opts, poly_config) = prepare_request(&common.paths, &common.set, run_request(common))?;
+    // `--set discovery.generated=…` reaches every config through `poly_config`, so `generated`
+    // stays unset here; `externally_linted_languages` is filled in by `run_lint` once it knows
+    // whether the whole-project phase runs.
+    opts.timings = timings::requested(common);
+    Ok((paths, config, opts, poly_config))
+}
+
+/// The paths a run covers (the current directory when none are named), the loaded config and the
+/// run options `request` stands for, with the `--set` overrides in `sets` installed. On a missing
+/// path, a bad override or a config failure, the exit code to propagate.
+fn prepare_request(
+    named: &[PathBuf],
+    sets: &[String],
+    request: RunRequest,
+) -> Result<(Vec<PathBuf>, Config, RunOptions, poly_config::PolyConfig), ExitCode> {
+    let paths = if named.is_empty() {
         vec![PathBuf::from(".")]
     } else {
-        common.paths.clone()
+        named.to_vec()
     };
     reject_missing_paths(&paths)?;
-    install_set_overrides(&common.set)?;
+    install_set_overrides(sets)?;
     // Build the remote `extends` resolver rooted at the repository so both the
     // top-level load and the runner's nested-config resolution honor shared bases.
     let resolver = match config_sources::repo_root().and_then(|root| RemoteExtendsResolver::new(&root)) {
@@ -727,11 +745,7 @@ fn prepare_with_poly(
     };
     let config = Config::from(poly_config.clone());
     let resolver: std::sync::Arc<dyn BaseConfigResolver> = resolver;
-    let mut opts = run_options(&run_request(common), &config, Some(resolver));
-    // `--set discovery.generated=…` reaches every config through `poly_config`, so `generated`
-    // stays unset here; `externally_linted_languages` is filled in by `run_lint` once it knows
-    // whether the whole-project phase runs.
-    opts.timings = timings::requested(common);
+    let opts = run_options(&request, &config, Some(resolver));
     Ok((paths, config, opts, poly_config))
 }
 

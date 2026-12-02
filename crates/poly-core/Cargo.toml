@@ -140,6 +140,7 @@ zip.workspace = true
 alef-component-runtime.workspace = true
 criterion.workspace = true
 insta.workspace = true
+jsonschema.workspace = true
 owo-colors.workspace = true
 poly-engines = { workspace = true, features = ["misc"] }
 proptest.workspace = true

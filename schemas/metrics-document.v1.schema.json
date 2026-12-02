@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://polylint.dev/schemas/metrics-document.v1.schema.json",
+  "title": "MetricsDocument",
+  "description": "What `poly metrics --format json` prints: every analysed file with the measurements of its functions and types, whatever the lint thresholds are.",
+  "type": "object",
+  "required": ["schema_version", "poly_version", "files"],
+  "properties": {
+    "schema_version": {
+      "description": "The version of this document's shape.",
+      "const": 1
+    },
+    "poly_version": {
+      "description": "The `poly` build that produced the document.",
+      "type": "string"
+    },
+    "files": {
+      "description": "Every analysed file, sorted by path.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/FileMetrics" }
+    },
+    "skipped": {
+      "description": "Files nothing was measured on, with the reason. Omitted when empty.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/Skipped" }
+    },
+    "errors": {
+      "description": "Files that could not be read. Omitted when empty.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/Failure" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "FileMetrics": {
+      "type": "object",
+      "required": ["path", "language", "lines"],
+      "properties": {
+        "path": { "type": "string" },
+        "language": {
+          "description": "The language id, as `[lint.<language>]` tables name it.",
+          "type": "string"
+        },
+        "lines": {
+          "description": "Lines, counted as `file-too-long` counts them.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "symbols": {
+          "description": "The file's functions and types in source order, outermost first. Absent for a file the quality engine has no structural model of and for one over `max_parse_bytes`: such a file has `lines` only.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Symbol" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Symbol": {
+      "type": "object",
+      "required": ["name", "kind", "span", "lines"],
+      "properties": {
+        "name": {
+          "description": "The declared name, the name a function expression is bound to, or `<anonymous>`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What the symbol is. A method is a `function`.",
+          "enum": ["function", "type"]
+        },
+        "span": { "$ref": "#/$defs/Span" },
+        "lines": {
+          "description": "Lines the symbol spans, as `function-too-long` and `type-too-long` count them.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "params": {
+          "description": "Parameters, as `too-many-parameters` counts them. Absent for a type, for a function whose signature has no locatable parameter list and for an anonymous function.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "cyclomatic": {
+          "description": "McCabe complexity, as `cyclomatic-complexity` counts it. Absent for a type and for a grammar without a construct table.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_nesting": {
+          "description": "Deepest nesting inside the function, as `nesting-too-deep` counts it. Absent like `cyclomatic`.",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Span": {
+      "description": "1-based lines and character columns; the end is exclusive.",
+      "type": "object",
+      "required": ["start_line", "start_col", "end_line", "end_col"],
+      "properties": {
+        "start_line": { "type": "integer", "minimum": 1 },
+        "start_col": { "type": "integer", "minimum": 1 },
+        "end_line": { "type": "integer", "minimum": 1 },
+        "end_col": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "Skipped": {
+      "type": "object",
+      "required": ["path", "reason"],
+      "properties": {
+        "path": { "type": "string" },
+        "reason": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "Failure": {
+      "type": "object",
+      "required": ["path", "message"],
+      "properties": {
+        "path": { "type": "string" },
+        "message": { "type": "string" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

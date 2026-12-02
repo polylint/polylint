@@ -10,8 +10,8 @@ use std::process::ExitCode;
 
 use crate::{
     AdrArgs, CacheArgs, ComponentsArgs, ConfigArgs, DoctorArgs, FmtArgs, GlobalArgs, HooksArgs, LintArgs, LockArgs,
-    MigrateArgs, RulesArgs, TrustArgs, run_adr, run_cache, run_components, run_config, run_doctor, run_fmt, run_hooks,
-    run_lint, run_lock, run_migrate, run_rules, run_trust,
+    MetricsArgs, MigrateArgs, RulesArgs, TrustArgs, run_adr, run_cache, run_components, run_config, run_doctor,
+    run_fmt, run_hooks, run_lint, run_lock, run_metrics, run_migrate, run_rules, run_trust,
 };
 use clap::{Parser, Subcommand};
 
@@ -48,6 +48,12 @@ enum Command {
     Lint(LintArgs),
     /// Format files (dry-run by default; use --fix to write in place).
     Fmt(FmtArgs),
+    /// Print per-symbol metrics (length, parameters, complexity, nesting) for every file.
+    ///
+    /// Every function and type is listed, whatever the `[lint.quality]` thresholds are, with the
+    /// numbers the quality findings carry for the ones over. A file in a language without a
+    /// structural model is listed with its line count only.
+    Metrics(MetricsArgs),
     /// Lint and optionally clean a commit message (reads `[commit]` from poly.toml).
     Commit(Box<crate::CommitArgs>),
     /// Run git hooks declared in `[hooks]` of poly.toml (native runner).
@@ -152,6 +158,7 @@ pub fn main() -> ExitCode {
     match cli.command {
         Command::Lint(args) => run_lint(args),
         Command::Fmt(args) => run_fmt(args),
+        Command::Metrics(args) => run_metrics(args),
         Command::Commit(args) => {
             crate::init_logging_with(debug);
             run_commit(*args)

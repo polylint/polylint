@@ -367,6 +367,10 @@ The six metric rules (`file-too-long`, `function-too-long`, `type-too-long`, `to
 name (absent for `file-too-long` and for an anonymous function). JSON output carries it, and `--verbose` pretty output
 prints it; the default pretty output is unchanged.
 
+`poly metrics` prints the measurements of every function and type, whatever the thresholds are, as one versioned JSON
+document (`--format json`, the default, or `toon`); see the [CLI reference](https://polylint.github.io/polylint/reference/cli/) and
+[ADR 0095](adrs/0095-poly-metrics-per-symbol-document.md).
+
 [adrlint](https://github.com/polylint/adrlint) is an opt-in MADR engine for numbered ADR files (`NNNN-*.md`),
 enabled with `[engines.adrlint] enabled = true`; see
 [ADR 0037](adrs/0037-adrlint-madr-linting.md) and [ADR 0041](adrs/0041-adrlint-tree-wide-rules-as-project-check.md).

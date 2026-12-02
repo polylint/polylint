@@ -26,6 +26,8 @@ mod format_file;
 mod generated;
 mod lint_file;
 mod lint_pass;
+#[cfg(feature = "engine-quality")]
+mod metrics;
 mod plan;
 mod project;
 pub(crate) use project::ancestor_pairs;
@@ -45,6 +47,8 @@ use fast::{FastPath, Replay, Resolution, flush_stat_indexes, log_fast_path};
 use format_file::format_one;
 use generated::acts_on_generated;
 use lint_file::lint_one;
+#[cfg(feature = "engine-quality")]
+pub use metrics::{FileMetrics, MetricsRun, metrics_run};
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
 #[doc(hidden)]
 pub use project::with_extra_project_engines;

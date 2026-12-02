@@ -79,3 +79,5 @@ pub use runner::{
     NO_LINT_RULES_SKIP_PREFIX, RunDebug, RunOptions, SkippedFile, SuppressedDiagnostic, SuppressionReason, format,
     format_run, is_withdrawal_reason, lint, lint_run, needs_components,
 };
+#[cfg(feature = "engine-quality")]
+pub use runner::{FileMetrics, MetricsRun, metrics_run};

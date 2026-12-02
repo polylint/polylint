@@ -56,8 +56,34 @@ pub struct NestingWalk<'g> {
     /// `depths`. A finding names the nearest boundary, not the nearest ancestor with a `name`
     /// field — a Java `for (int item : xs)` has one, and it is not the symbol under test.
     scopes: Vec<bool>,
+    /// Deepest nesting per function-like scope, kept only by [`NestingWalk::measuring`].
+    scope_depths: Option<ScopeDepths>,
     /// Findings in pre-order.
     pub findings: Vec<NestingFinding>,
+}
+
+/// The deepest nesting reached inside each function-like scope, in the order the scopes close.
+#[derive(Default)]
+struct ScopeDepths {
+    open: Vec<usize>,
+    closed: Vec<usize>,
+}
+
+impl ScopeDepths {
+    fn enter(&mut self, resets: bool, depth: usize) {
+        if resets {
+            self.open.push(0);
+        }
+        if let Some(deepest) = self.open.last_mut() {
+            *deepest = (*deepest).max(depth);
+        }
+    }
+
+    fn leave(&mut self, resets: bool) {
+        if resets && let Some(deepest) = self.open.pop() {
+            self.closed.push(deepest);
+        }
+    }
 }
 
 impl<'g> NestingWalk<'g> {
@@ -68,8 +94,22 @@ impl<'g> NestingWalk<'g> {
             threshold,
             depths: Vec::new(),
             scopes: Vec::new(),
+            scope_depths: None,
             findings: Vec::new(),
         }
+    }
+
+    /// A walk that keeps the deepest nesting of every scope and reports no finding.
+    pub fn measuring(grammar: &'g str) -> Self {
+        Self {
+            scope_depths: Some(ScopeDepths::default()),
+            ..Self::new(grammar, usize::MAX)
+        }
+    }
+
+    /// The deepest nesting of every scope the walk closed, in closing order.
+    pub fn into_scope_depths(self) -> Vec<usize> {
+        self.scope_depths.map(|depths| depths.closed).unwrap_or_default()
     }
 
     /// Called on entering `node`, whose nesting role is `role`.
@@ -78,6 +118,9 @@ impl<'g> NestingWalk<'g> {
         let next_depth = next_depth(node, ancestors, self.grammar, role, depth);
         self.depths.push(next_depth);
         self.scopes.push(role == NestRole::Reset);
+        if let Some(depths) = &mut self.scope_depths {
+            depths.enter(role == NestRole::Reset, next_depth);
+        }
         if next_depth > self.threshold && next_depth > depth {
             let symbol = self.scopes[..self.scopes.len() - 1]
                 .iter()
@@ -93,10 +136,13 @@ impl<'g> NestingWalk<'g> {
         }
     }
 
-    /// Called on leaving the node last entered and not yet left.
-    pub fn leave(&mut self) {
+    /// Called on leaving the node last entered and not yet left, whose nesting role is `role`.
+    pub fn leave(&mut self, role: NestRole) {
         self.depths.pop();
         self.scopes.pop();
+        if let Some(depths) = &mut self.scope_depths {
+            depths.leave(role == NestRole::Reset);
+        }
     }
 }
 

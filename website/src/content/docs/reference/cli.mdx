@@ -2,7 +2,7 @@
 title: CLI reference
 description: >-
   Every flag on poly lint and poly fmt, the exit-code contract, and the doctor, config, commit,
-  hooks, cache, mcp, migrate, rules and adr subcommands.
+  hooks, cache, metrics, mcp, migrate, rules and adr subcommands.
 ---
 
 import { Aside, Tabs, TabItem, Code } from '@astrojs/starlight/components';
@@ -456,6 +456,56 @@ the parser uses, with each backend's declared `[engines.<id>]` option keys inclu
 editor validation and autocomplete; the schema is also published at
 `https://polylint.github.io/polylint/poly.schema.json`. `--output <PATH>` writes it to a file. See the
 [configuration reference](/polylint/reference/configuration/#editor-setup-json-schema).
+
+## `poly metrics` — per-symbol metrics
+
+```text
+poly metrics [PATHS]... [--format <json|toon>] [--no-cache] [-j N] [--exclude GLOB] [--include-excluded]
+```
+
+`poly metrics` prints one document with every analysed file and the measurements of its functions and types,
+whatever the `[lint.quality]` thresholds are. Lint reports only a measurement over its threshold; this is the whole
+distribution. A number is the number a quality finding carries for the same symbol.
+
+```json
+{
+  "schema_version": 1,
+  "poly_version": "0.37.0",
+  "files": [
+    {
+      "path": "src/main.go",
+      "language": "go",
+      "lines": 12,
+      "symbols": [
+        {
+          "name": "branchy",
+          "kind": "function",
+          "span": { "start_line": 7, "start_col": 1, "end_line": 12, "end_col": 2 },
+          "lines": 6,
+          "params": 2,
+          "cyclomatic": 3,
+          "max_nesting": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `kind` is `function` (a method, closure or lambda too) or `type`. A function nothing names is `<anonymous>`.
+- `lines` is counted as `function-too-long` and `type-too-long` count it; `params`, `cyclomatic` and `max_nesting` as
+  `too-many-parameters`, `cyclomatic-complexity` and `nesting-too-deep` count them. A value that cannot be measured is
+  omitted: `params` for a type, an anonymous function or a signature without a parameter list; `cyclomatic` and
+  `max_nesting` for a type or a grammar without a construct table.
+- A file in a language without a structural model, or over `max_parse_bytes`, has `lines` only.
+- A function a lint rule defers to ruff or oxlint is measured like any other, and `[lint.quality] enabled = false` does
+  not empty the document.
+- Files nothing was measured on (binary, lock files, over `max_file_size`, generated when `[discovery] generated =
+  false`) are listed under `skipped` with the reason. A file that cannot be read is listed under `errors` and the run
+  exits `2`.
+- Results are cached per file, so an unchanged file is not parsed again; `--no-cache` bypasses the cache.
+- The shape is published as `schemas/metrics-document.v1.schema.json` and embedded in the binary. See
+  [ADR 0095](https://github.com/polylint/polylint/blob/main/adrs/0095-poly-metrics-per-symbol-document.md).
 
 ## `poly commit`, `poly hooks`, `poly cache`, `poly mcp`
 

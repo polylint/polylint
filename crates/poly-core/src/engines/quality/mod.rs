@@ -57,6 +57,7 @@ pub mod family;
 pub mod kinds;
 pub mod lazy_ignore;
 pub mod magic_number;
+mod measure;
 mod metrics;
 pub mod nesting;
 mod scan;
@@ -76,6 +77,7 @@ use crate::engines::line_index::LineIndex;
 use crate::language::Language;
 use family::Rule;
 use kinds::KindTable;
+pub use measure::{ANONYMOUS, Measured, SymbolKind, SymbolMetrics, measure, measure_version};
 use settings::Settings;
 
 /// Cache-key version. Bump whenever `tree-sitter-language-pack` is upgraded
@@ -237,25 +239,30 @@ fn grammar_state<'p>(pool: &'p mut FxHashMap<String, GrammarState>, grammar: &st
     pool.get_mut(grammar)
 }
 
-/// Parse `src` once (via the pooled parser for `grammar`) and run every
-/// structural rule against the resulting tree, degrading honestly per rule
-/// per the module docs when the grammar has no query/table for it.
-fn run_structural_rules(grammar: &str, src: &SourceFile, settings: &Settings, diagnostics: &mut Vec<Diagnostic>) {
+/// Parse `src` once (via the pooled parser for `grammar`) and hand `body` the tree's root and the
+/// grammar's kind table; `None` when the grammar cannot be loaded or the source does not parse.
+fn with_parsed<R>(
+    grammar: &str,
+    src: &SourceFile,
+    body: impl FnOnce(tree_sitter::Node<'_>, &KindTable) -> R,
+) -> Option<R> {
     PARSERS.with(|cell| {
         let mut pool = cell.borrow_mut();
-        let Some(state) = grammar_state(&mut pool, grammar) else {
-            return;
-        };
+        let state = grammar_state(&mut pool, grammar)?;
         // Another linked engine in this lint pass (ast-grep) may already hold the tree.
         let parser = &mut state.parser;
-        let Some(tree) = crate::engines::grammar::shared_tree(&src.content, &state.language, || {
+        let tree = crate::engines::grammar::shared_tree(&src.content, &state.language, || {
             let _serial = crate::engines::grammar::serial_parse(grammar);
             parser.parse(src.content.as_bytes(), None)
-        }) else {
-            return;
-        };
-        let kind_table = &state.kinds;
-        let root = tree.root_node();
+        })?;
+        Some(body(tree.root_node(), &state.kinds))
+    })
+}
+
+/// Parse `src` once and run every structural rule against the resulting tree, degrading honestly
+/// per rule per the module docs when the grammar has no query/table for it.
+fn run_structural_rules(grammar: &str, src: &SourceFile, settings: &Settings, diagnostics: &mut Vec<Diagnostic>) {
+    with_parsed(grammar, src, |root, kind_table| {
         let source = src.content.as_bytes();
 
         metrics::check_definitions(grammar, root, &src.content, &src.language, settings, diagnostics);
@@ -317,5 +324,7 @@ fn usize_threshold(value: i64) -> usize {
 
 #[cfg(test)]
 mod equivalence;
+#[cfg(test)]
+mod measure_tests;
 #[cfg(test)]
 mod tests;

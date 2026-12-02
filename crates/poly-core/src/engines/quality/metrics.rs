@@ -47,7 +47,7 @@ pub fn check_file_too_long(src: &SourceFile, threshold: i64, out: &mut Vec<Diagn
     ));
 }
 
-fn count_lines(content: &str) -> usize {
+pub(super) fn count_lines(content: &str) -> usize {
     if content.is_empty() {
         return 0;
     }
