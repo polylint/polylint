@@ -7,6 +7,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`poly lint --format json` / `toon` carries the whole-project phase.** A `whole_project` field holds each tool's id,
+  failure flag, cached flag, reason and ANSI-free output (capped at 64 KiB per tool), so the document explains an exit
+  code raised by `cargo clippy`, `cargo-deny` or a `workspace = true` hook job. A phase withheld from an untrusted
+  repository is recorded as `untrusted`. The field is omitted when the phase did not run, so such runs serialize as
+  before. It is the MCP server's `WorkspaceReport`, which now also carries each tool's `reason` (ADR 0095).
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

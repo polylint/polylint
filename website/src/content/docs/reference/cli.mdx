@@ -266,10 +266,11 @@ it is reported as a skip.
     change in this release that turns a previously-green file red.
 </Aside>
 
-<Aside type="danger" title="Read the exit code, not just the payload">
-    A `--format json` / `toon` consumer must check the exit code: the whole-project phase's own
-    pass/fail is written to **stderr**, not the stdout document, so that stdout stays a single valid
-    document.
+<Aside type="note" title="The whole-project phase is in the document">
+    With `--format json` / `toon` the whole-project phase's result is the document's `whole_project` field: `passed`,
+    and per tool its `id`, `failed`, `cached`, `reason` and `output` (ANSI codes stripped, capped at 64 KiB). A phase
+    withheld from an untrusted repository appears with `untrusted` set; a run that did not run the phase omits the
+    field. The same block is still written to **stderr**, and a failing tool still exits 1.
 </Aside>
 
 ## `poly doctor` — which poly am I actually running?
