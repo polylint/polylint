@@ -13,15 +13,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
   and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
   exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
-  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree.
-
-### Fixed
-
-- **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
-  files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
-  and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
-  exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
-  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree.
+  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree — that
+  check runs only with `[engines.rumdl] cross_file_links = true` and `MD051` enabled, and is otherwise off.
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
   whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
   backtick guard now applies to scripts only, where it protects template literals.
