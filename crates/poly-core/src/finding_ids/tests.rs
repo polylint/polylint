@@ -36,6 +36,21 @@ fn stamped(dir: &Path, name: &str, text: &str, diagnostics: Vec<Diagnostic>) -> 
     results.remove(0).diagnostics
 }
 
+#[test]
+fn a_target_outside_the_root_is_relative_to_it_with_parent_components() {
+    assert_eq!(
+        slash_path(
+            Path::new("/home/alice/project/a.py"),
+            Some(Path::new("/home/alice/tools"))
+        ),
+        "../project/a.py"
+    );
+    assert_eq!(
+        slash_path(Path::new("/home/alice/project/a.py"), Some(Path::new("/home/alice"))),
+        "project/a.py"
+    );
+}
+
 fn fingerprints(diagnostics: &[Diagnostic]) -> Vec<String> {
     diagnostics.iter().map(|d| d.fingerprint.clone().unwrap()).collect()
 }

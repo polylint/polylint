@@ -56,9 +56,24 @@ fn derive_rule_id(diagnostic: &Diagnostic, language: Option<&str>) -> String {
     rule_id(&diagnostic.engine, qualifier, diagnostic.code.as_deref())
 }
 
-/// `path` relative to `base` when it is under it, spelled with `/` and without `.` components.
+/// `path` relative to `base`, spelled with `/` and without `.` components.
+///
+/// A target outside `base` is reached with `..` components rather than its absolute path, so the
+/// machine's directory names never enter a fingerprint.
 fn slash_path(path: &Path, base: Option<&Path>) -> String {
-    let relative = base.and_then(|base| path.strip_prefix(base).ok()).unwrap_or(path);
+    let relative = match base {
+        Some(base) if path.is_absolute() && base.is_absolute() => path
+            .strip_prefix(base)
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|_| relative_to(base, path)),
+        // A relative path is already spelled for a machine and a working directory; it is its
+        // own fingerprint input as written.
+        Some(base) => path
+            .strip_prefix(base)
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|_| path.to_path_buf()),
+        None => path.to_path_buf(),
+    };
     relative
         .components()
         .filter_map(|component| match component {
@@ -68,6 +83,25 @@ fn slash_path(path: &Path, base: Option<&Path>) -> String {
         })
         .collect::<Vec<_>>()
         .join("/")
+}
+
+/// `path` made relative to `base`, walking up with `..` where they diverge.
+fn relative_to(base: &Path, path: &Path) -> std::path::PathBuf {
+    let base_components: Vec<Component<'_>> = base.components().collect();
+    let target: Vec<Component<'_>> = path.components().collect();
+    let common = base_components
+        .iter()
+        .zip(&target)
+        .take_while(|(left, right)| left == right)
+        .count();
+    let mut relative = std::path::PathBuf::new();
+    for _ in common..base_components.len() {
+        relative.push("..");
+    }
+    for component in &target[common..] {
+        relative.push(component.as_os_str());
+    }
+    relative
 }
 
 /// Normalised text of the first line of the diagnostic's span, empty without a span or past the file.
