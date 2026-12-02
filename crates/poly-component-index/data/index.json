@@ -312,7 +312,7 @@
             "fix": false,
             "project": false
           },
-          "version": "oxc_formatter:0.79.0+oxlint+parser:0.159.0+rev:0601085+json-fmt+rules-v5+fmt-opts+jsonc-trailing-comma+plugins-v1+minified-skip+oxfmtrc-v1+package-json-v1+oxlintrc-v1+rule-args-1+safe-fix-1+js-plugins-ext-1+oxfmtrc-scope-1+opts-2",
+          "version": "oxc_formatter:0.81.0+oxlint+parser:0.161.0+rev:0601085+json-fmt+rules-v5+fmt-opts+jsonc-trailing-comma+plugins-v1+minified-skip+oxfmtrc-v1+package-json-v1+oxlintrc-v1+rule-args-1+safe-fix-1+js-plugins-ext-1+oxfmtrc-scope-1+opts-2",
           "option_keys": [
             {
               "table": "Lint",
