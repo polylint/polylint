@@ -1954,7 +1954,7 @@
             "fix": true,
             "project": false
           },
-          "version": "mago-1.60.2+advisory-sev1+filename+fmt-fields",
+          "version": "mago-1.62.0+advisory-sev1+filename+fmt-fields",
           "option_keys": [
             {
               "table": "Lint",
@@ -2527,7 +2527,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ast-grep-core-0.51.3-engine-5+tslp1.25.2+builtin-pack-4",
+          "version": "ast-grep-core-0.51.3-engine-5+tslp1.28.0+builtin-pack-5",
           "option_keys": [
             {
               "table": "Lint",
@@ -2716,7 +2716,7 @@
             "fix": false,
             "project": false
           },
-          "version": "jsonschema-0.61.2+granit-parser-2.2.0+spans2",
+          "version": "jsonschema-0.63.2+granit-parser-2.2.0+spans2",
           "option_keys": [
             {
               "table": "Lint",
