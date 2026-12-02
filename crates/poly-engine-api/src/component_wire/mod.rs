@@ -172,6 +172,10 @@ pub fn diagnostic_from_wire(d: WireDiagnostic, engine: &str) -> Result<Diagnosti
         return Ok(diagnostic.with_fix(edits));
     }
     let mut diagnostic = diagnostic.with_fixes(fixes);
-    diagnostic.fix = edits;
+    // An engine may send an empty legacy `fix` beside a safe entry in `fixes`. Keep the alias
+    // `with_fixes` derived from that safe entry instead of clearing it with the empty field.
+    if !edits.is_empty() {
+        diagnostic.fix = edits;
+    }
     Ok(diagnostic)
 }

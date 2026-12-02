@@ -39,6 +39,23 @@ fn a_component_that_sends_no_fixes_offers_fix_as_one_safe_fix() {
 }
 
 #[test]
+fn an_empty_legacy_fix_keeps_the_safe_alias_derived_from_fixes() {
+    let safe = WireFix {
+        applicability: WireApplicability::Safe,
+        description: None,
+        edits: vec![wire_edit("s")],
+    };
+
+    let diagnostic = diagnostic_from_wire(wire(Vec::new(), vec![safe]), "e").unwrap();
+
+    assert_eq!(diagnostic.fix, vec![Edit::new(0, 1, "s")]);
+    assert_eq!(
+        diagnostic.fixes,
+        vec![Fix::new(Applicability::Safe, vec![Edit::new(0, 1, "s")])]
+    );
+}
+
+#[test]
 fn fixes_keep_their_applicability_and_description_both_ways() {
     let original = Diagnostic::new("e", Severity::Warning, "t").with_fixes(vec![
         Fix::new(Applicability::Safe, vec![Edit::new(0, 1, "s")]),
