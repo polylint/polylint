@@ -199,6 +199,8 @@ someone else. A read-only store is searched before the writable cache and has it
 ```sh
 # build, as root: seed the store
 POLY_COMPONENT_CACHE=/opt/poly/components poly components install all
+# the install creates the directory 0700 when it did not exist; let the runtime user read it
+chmod -R a+rX /opt/poly/components
 # run, as an unprivileged user
 POLY_COMPONENT_STORE=/opt/poly/components poly components status
 ```
