@@ -327,9 +327,10 @@ pub struct LintArgs {
     /// With `--fix`, also apply fixes the engine marks unsafe: they can change what the code does, so
     /// review the result.
     ///
-    /// Without it `--fix` applies safe fixes only. Overrides an engine's own `unsafe_fixes` option for
-    /// this run; without the flag the option keeps its meaning. A fix an engine only suggests is never
-    /// applied. A finding offers alternative fixes: at most one is applied.
+    /// Without it `--fix` applies safe fixes, and also any unsafe fix an engine enables through its own
+    /// `unsafe_fixes` option. With it, the flag also applies unsafe fixes for this run, overriding that
+    /// option; without it the option keeps its meaning. A fix an engine only suggests is never applied.
+    /// A finding offers alternative fixes: at most one is applied.
     #[arg(long, requires = "fix")]
     pub unsafe_fixes: bool,
 
