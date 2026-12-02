@@ -47,8 +47,9 @@ which stops every run's children, not one run's.
 - Bad, because a stop is observed only at checkpoints: a single in-process engine call on one huge file, a project
   engine part-way through its run, and a sidecar call already in flight are not interruptible. `[discovery]
   max_file_size` and the sidecar timeout bound the worst case.
-- Neutral, because the check is one atomic load per file when no deadline is set. The overhead benchmark (#194) is not
-  part of this decision.
+- Neutral, because the check is one atomic load per file when no deadline is set. Measured with
+  `cargo bench -p poly-core --bench run_control`: **0.49 ns per checkpoint**, about 0.5 ms over a million files, against
+  the file read and parse each checkpoint follows.
 
 ## Not decided here
 
