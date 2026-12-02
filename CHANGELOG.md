@@ -7,6 +7,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **A pluggable artifact source for component installs.** A program embedding `poly-component-host` can set
+  `HostOptions::artifact_source` to an `ArtifactSource` that supplies a component archive's bytes from somewhere other
+  than an HTTP origin; `DirSource` (a directory of archives) and `OfflineSource` ship with it. Size, SHA-256 and
+  signature are still checked against the lock before anything is installed, and a source is never called offline, under
+  `install = "never"` or for a cached component. The default, including `POLY_COMPONENT_MIRROR`, is unchanged.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

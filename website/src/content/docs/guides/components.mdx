@@ -189,6 +189,22 @@ The archive is verified against the lock the binary carries before it is install
 POLY_COMPONENT_MIRROR=https://artifacts.example.com/poly poly components sync .
 ```
 
+## Supplying archives from elsewhere (embedding)
+
+A program that embeds poly's component host can replace where archive bytes come from. Set
+`HostOptions::artifact_source` to an `ArtifactSource`, a trait with one method that opens a byte stream
+for an `ArtifactRequest` (component id, version, lock URL, SHA-256 and size). The crate ships two:
+
+- `DirSource` reads `<dir>/<file name the lock URL ends in>`, so a pre-seeded directory of archives
+  installs with no network access.
+- `OfflineSource` never fetches; installs fail as `offline`.
+
+A source only supplies bytes. The host streams them through the same verified install a download uses,
+so size, SHA-256, signature and manifest are checked against the lock before anything is installed, and a
+tampered archive is rejected. A source is never called under `--offline`, under `[components] install =
+"never"`, or for a component that is already cached and intact. With no source set, downloads, the
+mirror and the cache work as described above. The `poly` command line sets none.
+
 ## Damaged installs
 
 A cached component is re-verified against the lock (digest, size, manifest and signature) before a

@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use alef_component_runtime::{ComponentError, ComponentStatus};
+use anyhow::Context;
 
+use crate::artifact_source::ArtifactRequest;
 use crate::host::ComponentHost;
 use crate::integrity::CacheCheck;
 use crate::transport::ComponentTransport;
@@ -282,6 +284,9 @@ impl ComponentHost {
         if !allow_install {
             return unavailable(UnavailableKind::InstallNever, "");
         }
+        if let Err(error) = self.fetch_from_source(component_id) {
+            return Availability::Unavailable(classify(&error, false));
+        }
         let installed = match install {
             Install::Connect => self.connector.connect(&self.manager, component_id).map(Some),
             Install::Fetch => self
@@ -315,6 +320,22 @@ impl ComponentHost {
                 Availability::Unavailable(classify(&error, installed))
             }
         }
+    }
+
+    /// Install `component_id` from the configured [`ArtifactSource`](crate::ArtifactSource), if
+    /// any. The stream goes through the same verified install the manager's own download ends in
+    /// (size, SHA-256, signature, manifest), so a source cannot change what is accepted; the
+    /// connector or prefetch that follows then finds the component cached and fetches nothing.
+    fn fetch_from_source(&self, component_id: &str) -> anyhow::Result<()> {
+        let Some(source) = &self.source else {
+            return Ok(());
+        };
+        let entry = self.manager.lock_entry(component_id)?;
+        let reader = source
+            .fetch(&ArtifactRequest::from_entry(entry))
+            .with_context(|| format!("the artifact source could not supply component `{component_id}`"))?;
+        self.verifier.install_from_reader(entry, reader)?;
+        Ok(())
     }
 
     /// Why a corrupt cached copy cannot be re-downloaded now, or `None` when it can.
