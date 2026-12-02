@@ -5,8 +5,8 @@
 //! installs, `poly-cli`'s remote sources, the component host). They all read
 //! [`offline`] from here, so there is exactly one answer per process.
 //!
-//! The component host consumes [`component_url`] and
-//! [`component_cache_dir`]; they live beside the switch so every network knob
+//! The component host consumes [`component_url`], [`component_cache_dir`] and
+//! [`component_store_dirs`]; they live beside the switch so every network knob
 //! is documented in one place.
 
 use std::path::PathBuf;
@@ -20,6 +20,8 @@ pub const OFFLINE_ENV: &str = "POLY_OFFLINE";
 pub const COMPONENT_MIRROR_ENV: &str = "POLY_COMPONENT_MIRROR";
 /// Environment variable overriding the component cache root.
 pub const COMPONENT_CACHE_ENV: &str = "POLY_COMPONENT_CACHE";
+/// Environment variable naming read-only component stores, separated like `PATH`.
+pub const COMPONENT_STORE_ENV: &str = "POLY_COMPONENT_STORE";
 
 static OFFLINE: AtomicBool = AtomicBool::new(false);
 
@@ -116,6 +118,20 @@ fn cache_from(value: Option<&str>) -> Option<PathBuf> {
     value.filter(|v| !v.trim().is_empty()).map(PathBuf::from)
 }
 
+/// The read-only component stores from `POLY_COMPONENT_STORE`: directories separated the way
+/// `PATH` is (`:` on unix, `;` on Windows), in search order. Empty when unset or blank; empty
+/// entries are skipped.
+#[must_use]
+pub fn component_store_dirs() -> Vec<PathBuf> {
+    stores_from(std::env::var_os(COMPONENT_STORE_ENV).as_deref())
+}
+
+fn stores_from(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    value
+        .map(|v| std::env::split_paths(v).filter(|p| !p.as_os_str().is_empty()).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,6 +168,22 @@ mod tests {
         assert_eq!(cache_from(Some("/x/y")), Some(PathBuf::from("/x/y")));
         assert_eq!(cache_from(Some(" ")), None);
         assert_eq!(cache_from(None), None);
+    }
+
+    #[test]
+    fn store_override_splits_like_path_and_skips_empty_entries() {
+        let joined = std::env::join_paths([PathBuf::from("/a"), PathBuf::from("/b c")]).unwrap();
+        assert_eq!(
+            stores_from(Some(joined.as_os_str())),
+            vec![PathBuf::from("/a"), PathBuf::from("/b c")]
+        );
+        assert!(stores_from(Some(std::ffi::OsStr::new(""))).is_empty());
+        assert!(stores_from(None).is_empty());
+        #[cfg(unix)]
+        assert_eq!(
+            stores_from(Some(std::ffi::OsStr::new("/a::/b:"))),
+            vec![PathBuf::from("/a"), PathBuf::from("/b")]
+        );
     }
 
     #[test]

@@ -183,11 +183,43 @@ The archive is verified against the lock the binary carries before it is install
 | --- | --- |
 | `POLY_COMPONENT_MIRROR` | Base URL that replaces the origin (`scheme://host[:port]`) of each component download. The original path is kept, so mirror the release's directory layout. Integrity never depends on the URL, because the lock pins each archive's SHA-256. |
 | `POLY_COMPONENT_CACHE` | Component cache root. Default: `components/` inside poly's cache home (`POLY_CACHE_HOME`, else the per-user cache directory). On Unix an override must be owned by you and not group- or world-writable (`chmod 700`), or poly refuses it; an override also drops the fast stamp check, so each load re-verifies the component's digest. |
+| `POLY_COMPONENT_STORE` | Read-only component stores, separated like `PATH` (`:` on Unix, `;` on Windows). See [Read-only stores](#read-only-stores). |
 | `POLY_OFFLINE` | Same as `--offline`. |
 
 ```sh
 POLY_COMPONENT_MIRROR=https://artifacts.example.com/poly poly components sync .
 ```
+
+## Read-only stores
+
+An image or CI cache often installs components once and runs poly later as another user, with the
+store mounted read-only. The cache directory policy refuses such a directory, because it belongs to
+someone else. A read-only store is searched before the writable cache and has its own policy:
+
+```sh
+# build, as root: seed the store
+POLY_COMPONENT_CACHE=/opt/poly/components poly components install all
+# run, as an unprivileged user
+POLY_COMPONENT_STORE=/opt/poly/components poly components status
+```
+
+- A component found in a store is verified against the lock the binary carries (size, SHA-256,
+  signature) when it is first used, never trusted for being there. The fast stamp check stays off
+  for stores, and a library is hashed once per process.
+- Poly creates, changes and writes nothing in a store, and never installs into one. A component no
+  store holds comes from the writable cache as usual, and is downloaded there when allowed.
+- A store is accepted when it is owned by you or by root, is not writable by group or others, and
+  so is every parent directory, and so is every file and directory of a component inside it. A
+  store, parent or component that another user could write is refused. A store whose directory
+  fails this check stops poly at start; one whose component fails it (or fails verification) makes
+  that component unavailable instead of falling back to the cache, and `status` shows it as
+  `corrupt` with the reason.
+- `/tmp` and other sticky world-writable directories are refused as a parent. Mount the store
+  elsewhere.
+- The writable cache is still created (mode `0700`) when absent, so give the user a writable
+  `POLY_COMPONENT_CACHE` when its default location is read-only.
+- `poly components status` and `list` print each store, and name the root that serves each
+  component (`root` in the JSON output). `remove` and `prune` act on the writable cache only.
 
 ## Damaged installs
 

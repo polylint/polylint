@@ -13,6 +13,7 @@ use alef_component_runtime::{ComponentError, ComponentStatus};
 
 use crate::host::ComponentHost;
 use crate::integrity::CacheCheck;
+use crate::store::Route;
 use crate::transport::ComponentTransport;
 
 /// Why a component cannot be used.
@@ -256,6 +257,11 @@ impl ComponentHost {
                 UnavailableKind::Incompatible,
                 format!("no artifact for this target: {error}"),
             );
+        }
+        match self.stores.route(component_id) {
+            Route::Store(_) => return Availability::Present,
+            Route::Rejected(detail) => return unavailable(UnavailableKind::VerifyFailed, detail),
+            Route::Cache => {}
         }
         let mut repairing = false;
         match self.manager.status(component_id) {

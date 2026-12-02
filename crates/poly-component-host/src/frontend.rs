@@ -28,7 +28,7 @@ impl ComponentHost {
             "component `{component_id}` was not made available before it was run; loading never installs"
         );
         let loaded = self
-            .manager
+            .manager_for(component_id)?
             .ensure_contract(component_id, CONTRACT, POLY_FRONTEND_ENTRY_SYMBOL)
             .with_context(|| format!("cannot load the `{component_id}` component"))?;
         crate::loaded::record(component_id);

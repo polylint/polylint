@@ -23,6 +23,9 @@ pub fn emit<T: Serialize>(format: OutputFormat, document: &T, pretty: impl FnOnc
 pub fn print_listing(listing: &Listing) {
     println!("flavor      {}", listing.flavor);
     println!("cache       {}", listing.cache_root);
+    for store in &listing.store_roots {
+        println!("store       {store}");
+    }
     println!("offline     {}", listing.offline);
     if let Some(lock) = &listing.lock {
         println!("lock        none ({lock})");
@@ -54,6 +57,9 @@ pub fn print_listing(listing: &Listing) {
         );
         if component.opt_in {
             line.push_str("  (opt-in)");
+        }
+        if let Some(root) = component.root.as_ref().filter(|root| root.kind == "store") {
+            line.push_str(&format!("  from store {}", root.path.display()));
         }
         match component.verified {
             Some(true) => line.push_str("  verified"),

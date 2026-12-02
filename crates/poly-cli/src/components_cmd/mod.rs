@@ -23,7 +23,7 @@ use poly_core::components::{component_is_linked, default_cache_root, host_option
 use crate::OutputFormat;
 use ops::Env;
 
-pub use ops::{Actions, ComponentRow, DEFAULT_KEEP_DAYS, Listing, SCHEMA, State};
+pub use ops::{Actions, ComponentRow, DEFAULT_KEEP_DAYS, Listing, SCHEMA, ServingRootRow, State};
 pub use service::HostComponents;
 
 /// `poly components` arguments.

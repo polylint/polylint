@@ -91,6 +91,15 @@ impl State {
     }
 }
 
+/// The root a component is served from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ServingRootRow {
+    /// `store` (read-only, `POLY_COMPONENT_STORE`) or `cache`.
+    pub kind: &'static str,
+    /// The root directory.
+    pub path: PathBuf,
+}
+
 /// One component in a [`Listing`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ComponentRow {
@@ -116,6 +125,9 @@ pub struct ComponentRow {
     /// Where the installed archive lives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
+    /// The root that serves it: a read-only store or the writable cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<ServingRootRow>,
     /// Whether the installed archive passed re-verification (`status --verify`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verified: Option<bool>,
@@ -137,6 +149,9 @@ pub struct Listing {
     pub offline: bool,
     /// Where components are cached.
     pub cache_root: String,
+    /// The read-only stores searched before the cache, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub store_roots: Vec<String>,
     /// Why no component lock is available, when none is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<String>,
@@ -274,7 +289,16 @@ fn host_tool_note(component: &Component) -> Option<String> {
 
 fn row(env: &Env<'_>, component: &Component, cached: &[alef_component_runtime::CachedObject]) -> ComponentRow {
     let (state, detail) = state_of(env, component);
-    let object = matches!(state, State::Installed | State::Corrupt)
+    let installed = matches!(state, State::Installed | State::Corrupt);
+    let root = installed
+        .then(|| env.host.and_then(|host| host.serving_root(&component.name)))
+        .flatten()
+        .map(|root| ServingRootRow {
+            kind: root.kind(),
+            path: root.path().to_path_buf(),
+        });
+    let from_store = root.as_ref().is_some_and(|root| root.kind == "store");
+    let object = (installed && !from_store)
         .then(|| {
             cached
                 .iter()
@@ -294,7 +318,12 @@ fn row(env: &Env<'_>, component: &Component, cached: &[alef_component_runtime::C
         engines: engine_names(component),
         needed: None,
         size_bytes: object.map(|o| o.size_bytes),
-        path: object.map(|o| o.path.clone()),
+        path: if from_store {
+            env.host.and_then(|host| host.object_path(&component.name))
+        } else {
+            object.map(|o| o.path.clone())
+        },
+        root,
         verified: None,
         detail,
     }
@@ -318,6 +347,10 @@ fn listing(
         flavor: flavor(env),
         offline: env.offline,
         cache_root: env.cache_root.display().to_string(),
+        store_roots: env
+            .host
+            .map(|host| host.store_roots().iter().map(|p| p.display().to_string()).collect())
+            .unwrap_or_default(),
         lock: env.no_host.clone(),
         components,
         missing,

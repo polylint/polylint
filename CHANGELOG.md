@@ -7,6 +7,18 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Read-only component stores for pre-seeded installs.** `POLY_COMPONENT_STORE=<dir>[:<dir>...]` (and
+  `HostOptions::with_stores`) names roots searched before the writable cache, so an image that ran
+  `poly components install all` as root serves a run as an unprivileged user with the store mounted read-only. A
+  stored component is verified against the lock on use and never trusted by location; nothing in a store is created,
+  tightened or written. A store is accepted when it, its parents and the files of a component are owned by you or root
+  and are not writable by group or others. A component whose copy fails that check or verification is unavailable
+  instead of replaced from the cache. A library is hashed once per process under a store, and `check_cache` hashes
+  once under a `POLY_COMPONENT_CACHE` override. `poly components status` and `list` print the stores and name the
+  root that serves each component. Default behaviour is unchanged (ADR 0083).
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

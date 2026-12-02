@@ -5,11 +5,13 @@
 //! that answer, taken with `ArtifactCache::verify_cached` on a second cache over the same root
 //! and trust keys: it never downloads or removes anything, and names the check that failed.
 
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use alef_component_runtime::{ArtifactCache, ComponentError, ComponentLock, TrustPolicy};
 
 use crate::host::ComponentHost;
+use crate::store::Route;
 
 /// What re-verifying the cached copy of a component found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,8 +68,11 @@ fn damages_the_object(error: &ComponentError) -> bool {
 }
 
 impl ComponentHost {
-    /// Re-verify the cached copy of `component_id` against the lock. Never downloads and never
-    /// repairs.
+    /// Re-verify the copy of `component_id` against the lock: the one in the read-only store that
+    /// holds it, else the cached one. Never downloads and never repairs.
+    ///
+    /// Under a root without a verified stamp (a read-only store, or a `POLY_COMPONENT_CACHE`
+    /// override) a library is hashed once per process: a copy found intact is not hashed again.
     ///
     /// A failed verification is repeated a few times after a short wait, so a repair running in
     /// another process does not read as damage.
@@ -78,6 +83,11 @@ impl ComponentHost {
     /// run (an I/O error other than a missing file): the copy is then of unknown state and must
     /// not be replaced.
     pub fn check_cache(&self, component_id: &str) -> anyhow::Result<CacheCheck> {
+        match self.stores.route(component_id) {
+            Route::Store(_) => return Ok(CacheCheck::Intact),
+            Route::Rejected(detail) => return Ok(CacheCheck::Corrupt(detail)),
+            Route::Cache => {}
+        }
         let mut check = self.check_cache_once(component_id)?;
         for _ in 0..REPAIR_RETRIES {
             if !matches!(check, CacheCheck::Corrupt(_)) {
@@ -87,6 +97,13 @@ impl ComponentHost {
             check = self.check_cache_once(component_id)?;
         }
         Ok(check)
+    }
+
+    fn is_checked(&self, sha256: &str) -> bool {
+        self.checked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(sha256)
     }
 
     fn check_cache_once(&self, component_id: &str) -> anyhow::Result<CacheCheck> {
@@ -101,8 +118,19 @@ impl ComponentHost {
                 )));
             }
         }
+        if !self.stamp && self.is_checked(&entry.sha256) {
+            return Ok(CacheCheck::Intact);
+        }
         match self.verifier.verify_cached(entry) {
-            Ok(_) => Ok(CacheCheck::Intact),
+            Ok(_) => {
+                if !self.stamp {
+                    self.checked
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(entry.sha256.clone());
+                }
+                Ok(CacheCheck::Intact)
+            }
             Err(error) if damages_the_object(&error) => Ok(CacheCheck::Corrupt(format!(
                 "the cached copy of component `{component_id}` at {} failed verification: {error}",
                 path.display()

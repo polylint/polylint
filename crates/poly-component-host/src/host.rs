@@ -1,7 +1,7 @@
 //! [`ComponentHost`]: the manager, the connector and one slot per component.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -12,11 +12,12 @@ use alef_component_runtime::{
 };
 use anyhow::Context;
 use poly_component_protocol::{Describe, WireEngineDesc};
-use poly_config::network::{component_cache_dir, component_url};
+use poly_config::network::{component_cache_dir, component_store_dirs, component_url};
 
 use crate::engine::ComponentEngine;
 use crate::ensure::Shared;
 use crate::slot::{ComponentSlot, InitParams};
+use crate::store::{NO_INSTALL_URL, Route, StoreRoot, Stores};
 use crate::transport::{AlefConnector, TransportConnector};
 
 /// Digest used for the version of an engine whose component has no lock entry for this target.
@@ -51,6 +52,9 @@ pub struct HostOptions {
     /// Accept a lock with no public keys although it lists components (tests and tools that
     /// install unsigned archives). The unsigned development lock is accepted without this.
     pub allow_unsigned: bool,
+    /// Read-only stores searched before the cache; `POLY_COMPONENT_STORE` replaces them. See
+    /// [`HostOptions::with_stores`].
+    pub stores: Vec<PathBuf>,
 }
 
 impl HostOptions {
@@ -69,8 +73,95 @@ impl HostOptions {
             sidecars: Vec::new(),
             sidecar_timeout: None,
             allow_unsigned: false,
+            stores: Vec::new(),
         }
     }
+
+    /// Search the read-only `stores` (pre-seeded, possibly root-owned directories) before the
+    /// writable cache, in order. A component found in one is verified against the lock on use and
+    /// never installed over; nothing in a store is created, tightened or written.
+    #[must_use]
+    pub fn with_stores(mut self, stores: impl IntoIterator<Item = PathBuf>) -> Self {
+        self.stores = stores.into_iter().collect();
+        self
+    }
+}
+
+/// Where a component is served from, as [`ComponentHost::serving_root`] reports it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServingRoot {
+    /// A read-only store.
+    Store(PathBuf),
+    /// The writable component cache.
+    Cache(PathBuf),
+}
+
+impl ServingRoot {
+    /// The root directory.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Store(path) | Self::Cache(path) => path,
+        }
+    }
+
+    /// `store` or `cache`.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Store(_) => "store",
+            Self::Cache(_) => "cache",
+        }
+    }
+}
+
+/// The manager settings every root shares: what a loaded component may call and how a sidecar runs.
+struct ManagerSettings {
+    services: Option<Arc<dyn HostServices>>,
+    sidecars: Vec<String>,
+    sidecar_timeout: Option<Duration>,
+}
+
+impl ManagerSettings {
+    fn apply(&self, mut manager: ComponentManager) -> ComponentManager {
+        if let Some(services) = &self.services {
+            manager = manager.with_host_services(Arc::clone(services));
+        }
+        for id in &self.sidecars {
+            manager = manager.with_stdio_component(id.clone());
+        }
+        // alef respawns a dead sidecar once by default, but replays no session (`Init`, registered
+        // configs) unless given one; keep a dead sidecar stopped, as `SidecarTransport` documents.
+        manager = manager.with_sidecar_restart_budget(0);
+        if let Some(timeout) = self.sidecar_timeout {
+            manager = manager.with_sidecar_timeout(timeout);
+        }
+        manager
+    }
+}
+
+/// A manager over each store directory that only verifies and loads: offline, never trusting the
+/// stamp, and unable to install (see [`NO_INSTALL_URL`]).
+fn open_stores(
+    lock: &ComponentLock,
+    target: &str,
+    dirs: &[PathBuf],
+    settings: &ManagerSettings,
+) -> anyhow::Result<Stores> {
+    let mut roots = Vec::with_capacity(dirs.len());
+    for dir in dirs {
+        let path = crate::store::vet_root(dir)?;
+        let manager = ComponentManager::from_lock(lock.clone(), path.clone(), target, AlefHostApiV1::EMPTY)
+            .context("the embedded component lock was rejected")?
+            .offline(true)
+            .with_url_override(|_| NO_INSTALL_URL.to_owned())
+            .with_verified_stamp(false);
+        roots.push(StoreRoot {
+            path,
+            manager: Arc::new(settings.apply(manager)),
+        });
+    }
+    Ok(Stores::new(roots))
 }
 
 /// Loads components lazily and hands out their engines.
@@ -83,6 +174,12 @@ pub struct ComponentHost {
     pub(crate) offline: bool,
     pub(crate) verifier: ArtifactCache,
     pub(crate) shared: Arc<Shared>,
+    pub(crate) stores: Arc<Stores>,
+    /// Whether alef's verified stamp is trusted under the cache root.
+    pub(crate) stamp: bool,
+    /// Digests of cached libraries already verified by [`ComponentHost::check_cache`] under a root
+    /// that has no stamp, so each is hashed once per process.
+    pub(crate) checked: Mutex<HashSet<String>>,
     sidecars: HashSet<String>,
     init: InitParams,
     slots: Mutex<HashMap<String, Arc<ComponentSlot>>>,
@@ -119,30 +216,32 @@ impl ComponentHost {
         if let Some(progress) = options.progress {
             downloads = downloads.with_progress(move |done, total| progress(done, total));
         }
-        let mut manager = ComponentManager::from_lock(lock, cache_root, target, AlefHostApiV1::EMPTY)
+        let store_dirs = match component_store_dirs() {
+            from_env if !from_env.is_empty() => from_env,
+            _ => options.stores,
+        };
+        let settings = ManagerSettings {
+            services: options.services,
+            sidecars: options.sidecars,
+            sidecar_timeout: options.sidecar_timeout,
+        };
+        let stores = open_stores(&lock, &target, &store_dirs, &settings)?;
+        let manager = ComponentManager::from_lock(lock, cache_root, target, AlefHostApiV1::EMPTY)
             .context("the embedded component lock was rejected")?
             .offline(options.offline)
             .with_download_options(downloads)
             .with_url_override(|entry| component_url(&entry.url))
             .with_verified_stamp(cache.stamp);
-        if let Some(services) = options.services {
-            manager = manager.with_host_services(services);
-        }
-        for id in &options.sidecars {
-            manager = manager.with_stdio_component(id.clone());
-        }
-        // alef respawns a dead sidecar once by default, but replays no session (`Init`, registered
-        // configs) unless given one; keep a dead sidecar stopped, as `SidecarTransport` documents.
-        manager = manager.with_sidecar_restart_budget(0);
-        if let Some(timeout) = options.sidecar_timeout {
-            manager = manager.with_sidecar_timeout(timeout);
-        }
+        let manager = settings.apply(manager);
         Ok(Self {
             manager: Arc::new(manager),
-            connector: Arc::new(AlefConnector::with_sidecars(options.sidecars.iter().cloned())),
-            sidecars: options.sidecars.into_iter().collect(),
+            connector: Arc::new(AlefConnector::with_sidecars(settings.sidecars.iter().cloned())),
+            sidecars: settings.sidecars.into_iter().collect(),
             offline: options.offline,
             verifier,
+            stores: Arc::new(stores),
+            stamp: cache.stamp,
+            checked: Mutex::new(HashSet::new()),
             shared: Arc::new(Shared::new(options.gate_loads)),
             init: options.init,
             slots: Mutex::new(HashMap::new()),
@@ -162,13 +261,56 @@ impl ComponentHost {
         &self.manager
     }
 
-    /// Where `component_id` stands in the cache, without loading it.
+    /// Where `component_id` stands in the store that holds it, else in the cache, without loading
+    /// it. A copy a store holds but cannot be verified or trusted reads as cached, so
+    /// [`ComponentHost::check_cache`] can name what is wrong with it.
     ///
     /// # Errors
     ///
     /// When the lock has no entry for it on this target.
     pub fn status(&self, component_id: &str) -> anyhow::Result<ComponentStatus> {
-        Ok(self.manager.status(component_id)?)
+        Ok(match self.stores.route(component_id) {
+            Route::Cache => self.manager.status(component_id)?,
+            Route::Store(root) => root.manager.status(component_id)?,
+            Route::Rejected(_) => ComponentStatus::Cached,
+        })
+    }
+
+    /// The manager that loads `component_id`: the store's when a store serves it, else the cache's.
+    pub(crate) fn manager_for(&self, component_id: &str) -> anyhow::Result<Arc<ComponentManager>> {
+        self.stores.manager_for(component_id, &self.manager)
+    }
+
+    /// The read-only stores this host searches, in order.
+    #[must_use]
+    pub fn store_roots(&self) -> Vec<PathBuf> {
+        self.stores.paths().into_iter().map(Path::to_path_buf).collect()
+    }
+
+    /// The root that serves `component_id`: the store holding a verified copy, else the cache
+    /// root when it holds the component. `None` when nothing holds it, or a store holds a copy
+    /// that is not usable. Verifies a store's copy the first time it is asked about it.
+    #[must_use]
+    pub fn serving_root(&self, component_id: &str) -> Option<ServingRoot> {
+        match self.stores.route(component_id) {
+            Route::Store(root) => Some(ServingRoot::Store(root.path.clone())),
+            Route::Rejected(_) => None,
+            Route::Cache => match self.manager.status(component_id) {
+                Ok(ComponentStatus::Ready | ComponentStatus::Cached) => {
+                    Some(ServingRoot::Cache(self.manager.cache_root().to_path_buf()))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// The directory holding the installed object of `component_id`, in the serving root.
+    #[must_use]
+    pub fn object_path(&self, component_id: &str) -> Option<PathBuf> {
+        match self.stores.route(component_id) {
+            Route::Store(root) => root.manager.cache_path(component_id).ok(),
+            Route::Cache | Route::Rejected(_) => self.manager.cache_path(component_id).ok(),
+        }
     }
 
     /// The version `component_id` is locked at for this target, if the lock has an entry.
@@ -203,7 +345,8 @@ impl ComponentHost {
         if let Some(slot) = slots.get(component_id) {
             return Ok(Arc::clone(slot));
         }
-        let manager = Arc::clone(&self.manager);
+        let cache = Arc::clone(&self.manager);
+        let stores = Arc::clone(&self.stores);
         let connector = Arc::clone(&self.connector);
         let shared = Arc::clone(&self.shared);
         let id = component_id.to_owned();
@@ -215,7 +358,7 @@ impl ComponentHost {
                         shared.may_load(&id),
                         "component `{id}` was not made available before the run was planned; loading never installs"
                     );
-                    connector.connect(&manager, &id)?
+                    connector.connect(&*stores.manager_for(&id, &cache)?, &id)?
                 }
             };
             crate::loaded::record(&id);
