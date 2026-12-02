@@ -108,6 +108,43 @@ fn a_read_only_store_serves_a_run_with_no_cache_and_is_not_written() {
     assert_eq!(cache, 0, "the writable cache stays empty");
 }
 
+fn find_manifest(root: &Path) -> PathBuf {
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.file_name().is_some_and(|name| name == "component.json") {
+                return path;
+            }
+        }
+    }
+    panic!("no component.json under {}", root.display());
+}
+
+#[test]
+fn a_store_object_missing_its_manifest_is_unavailable_instead_of_absent() {
+    let f = Fixture::new();
+    f.thaw();
+    std::fs::remove_file(find_manifest(&f.store)).expect("remove the store manifest");
+    f.freeze();
+    // A good copy in the writable cache makes a fallback observable: "absent" would serve it.
+    seed(&f.lock, &f.cache);
+
+    let host = f.host(true).unwrap();
+    let Availability::Unavailable(unavailable) = host.ensure_frontend(ID, false) else {
+        panic!("a damaged store copy must not fall back to the cache");
+    };
+    assert_eq!(
+        unavailable.kind,
+        UnavailableKind::VerifyFailed,
+        "{}",
+        unavailable.detail
+    );
+    assert!(unavailable.detail.contains("component.json"), "{}", unavailable.detail);
+}
+
 #[test]
 fn a_store_is_preferred_to_the_cache_and_the_cache_serves_what_the_store_lacks() {
     let f = Fixture::new();

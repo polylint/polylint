@@ -112,13 +112,33 @@ impl StoreRoot {
         let Ok(object) = self.manager.cache_path(component_id) else {
             return Ok(false);
         };
-        match std::fs::symlink_metadata(object.join("component.json")) {
-            Ok(_) => {}
+        // The object directory decides presence: a copy that exists but lost its manifest is
+        // damaged, not absent, and must not fall back to the cache or a download.
+        match std::fs::symlink_metadata(&object) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(anyhow::anyhow!(
+                    "component `{component_id}` in the read-only store {} is not a directory",
+                    self.path.display()
+                ));
+            }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
             Err(error) => {
                 return Err(error).with_context(|| {
                     format!(
                         "cannot inspect component `{component_id}` in the read-only store {}",
+                        self.path.display()
+                    )
+                });
+            }
+        }
+        match std::fs::symlink_metadata(object.join("component.json")) {
+            Ok(_) => {}
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!(
+                        "component `{component_id}` in the read-only store {} has no component.json; \
+                         rebuild the store or remove it from POLY_COMPONENT_STORE",
                         self.path.display()
                     )
                 });
