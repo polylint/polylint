@@ -31,13 +31,19 @@ pub(super) fn largest_first<T: Send>(files: &[DiscoveredFile], inputs: Vec<T>) -
 /// Run `op` over `work` with every item an independent unit, an idle worker
 /// taking the next item in order. Results come back in completion order; the
 /// callers sort them by path before anything reads them.
+///
+/// An item the run's stop (cancel or deadline) reaches before it starts is not run and has no
+/// result, so a stopped loop returns fewer results than it was given items.
 pub(super) fn run_each<T, R, F>(work: Vec<T>, op: F) -> Vec<R>
 where
     T: Send,
     R: Send,
     F: Fn(T) -> R + Sync + Send,
 {
-    work.into_iter().par_bridge().map(op).collect()
+    work.into_iter()
+        .par_bridge()
+        .filter_map(|item| poly_config::run_context::check_stopped().ok().map(|()| op(item)))
+        .collect()
 }
 
 #[cfg(test)]

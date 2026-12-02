@@ -18,6 +18,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::merge::merge_tables;
+use crate::run_control::{RunControl, Stopped};
 use crate::trust::TrustMode;
 
 thread_local! {
@@ -48,6 +49,7 @@ pub struct RunContext {
     trust: TrustMode,
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
+    control: RunControl,
 }
 
 impl RunContext {
@@ -60,6 +62,7 @@ impl RunContext {
             trust,
             offline: false,
             layers: Vec::new(),
+            control: RunControl::default(),
         }
     }
 
@@ -72,6 +75,7 @@ impl RunContext {
             trust: crate::trust::process_mode(),
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
+            control: RunControl::default(),
         }
     }
 
@@ -91,6 +95,13 @@ impl RunContext {
     #[must_use]
     pub fn overrides(&self) -> Option<&toml::Table> {
         self.overrides.as_deref()
+    }
+
+    /// The handle that stops this run; see [`RunControl`]. A context that was given none holds one
+    /// that never stops.
+    #[must_use]
+    pub fn control(&self) -> &RunControl {
+        &self.control
     }
 
     pub(crate) fn overrides_shared(&self) -> Option<Arc<toml::Table>> {
@@ -124,6 +135,7 @@ pub struct RunContextBuilder {
     trust: TrustMode,
     offline: bool,
     layers: Vec<toml::Table>,
+    control: RunControl,
 }
 
 impl RunContextBuilder {
@@ -142,6 +154,13 @@ impl RunContextBuilder {
         self
     }
 
+    /// Let the host stop the run through `control` (and give it a deadline); see [`RunControl`].
+    #[must_use]
+    pub fn control(mut self, control: RunControl) -> Self {
+        self.control = control;
+        self
+    }
+
     /// The finished context.
     #[must_use]
     pub fn build(self) -> RunContext {
@@ -153,6 +172,7 @@ impl RunContextBuilder {
             trust: self.trust,
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
+            control: self.control,
         }
     }
 }
@@ -195,6 +215,22 @@ impl Drop for Entered {
 /// that runs nothing but one run.
 pub fn pin(context: Arc<RunContext>) {
     PINNED.with(|slot| *slot.borrow_mut() = Some(context));
+}
+
+/// Whether the run executing on the calling thread should stop. A thread with no context pinned
+/// belongs to a run that cannot be stopped and always answers `Ok`.
+///
+/// # Errors
+///
+/// The [`Stopped`] reason of the pinned context's [`RunControl`].
+pub fn check_stopped() -> Result<(), Stopped> {
+    with_pinned(|context| context.control.check()).unwrap_or(Ok(()))
+}
+
+/// The [`RunControl`] of the context pinned on the calling thread, if any.
+#[must_use]
+pub fn pinned_control() -> Option<RunControl> {
+    with_pinned(|context| context.control.clone())
 }
 
 /// Call `read` with the context pinned on the calling thread, if any.

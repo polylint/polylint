@@ -25,3 +25,7 @@ pub mod project;
 pub mod rule_config;
 pub mod run_root;
 pub mod template;
+
+/// Cooperative cancellation and the per-run deadline, defined in `poly-config` beside the
+/// [`RunContext`](poly_config::RunContext) that carries them (ADR 0084).
+pub use poly_config::run_control::{FilesExamined, RunControl, Stopped, stopped_after};

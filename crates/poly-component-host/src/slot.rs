@@ -258,6 +258,9 @@ impl Connection {
     /// A component that does not know the request is left alone: it has no run memos this host
     /// could reach, and that is no reason to fail the run.
     fn enter_run(&self) -> anyhow::Result<()> {
+        // A stopped run starts no further component call; one already in flight is bounded by the
+        // sidecar timeout (ADR 0084).
+        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
         let current = run_epoch();
         if self.announced_run.load(Ordering::Acquire) == current {
             return Ok(());
