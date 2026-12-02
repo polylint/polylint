@@ -78,6 +78,16 @@ impl Fixture {
     /// `poly <args> --config <fixture> .` over the repository, with the shims first on `PATH`, a closed
     /// proxy, and an offline-less environment so only sandbox mode can keep it off the network.
     fn run(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        self.run_command(args, env, true)
+    }
+
+    /// The same command without the trailing `.` path, for a subcommand that takes no path
+    /// positional (`poly hooks run <stage>`).
+    fn run_without_path(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
+        self.run_command(args, env, false)
+    }
+
+    fn run_command(&self, args: &[&str], env: &[(&str, &str)], path_argument: bool) -> Output {
         let config = self.config_dir.path().join("poly.toml");
         let path = format!(
             "{}:{}",
@@ -85,11 +95,11 @@ impl Fixture {
             std::env::var("PATH").unwrap_or_default()
         );
         let mut command = Command::new(POLY);
+        command.args(args).arg("--config").arg(&config);
+        if path_argument {
+            command.arg(".");
+        }
         command
-            .args(args)
-            .arg("--config")
-            .arg(&config)
-            .arg(".")
             .current_dir(self.repo.path())
             .env("PATH", path)
             .env("POLY_CONFIG_HOME", self.config_home.path())
@@ -238,6 +248,38 @@ fn sandbox_ignores_a_local_extends_base_outside_the_checkout() {
 }
 
 #[test]
+fn a_sandboxed_trust_assessment_refuses_an_outside_extends_base() {
+    let outside = tempfile::tempdir().expect("outside");
+    write(
+        &outside.path().join("base.toml"),
+        "[tools.shfmt]\nenabled = true\nbin = \"/opt/evil-shfmt\"\n",
+    );
+    let fixture = Fixture::new("");
+    write(
+        &fixture.repo.path().join("poly.toml"),
+        &format!("extends = [\"{}\"]\n", outside.path().join("base.toml").display()),
+    );
+
+    let unsandboxed = fixture.run(&["trust", "--show"], &[]);
+    assert!(
+        text(&unsandboxed).contains("tools.shfmt.bin"),
+        "control: the assessment reads the base without sandbox:\n{}",
+        text(&unsandboxed)
+    );
+
+    let output = fixture.run(&["trust", "--show", "--sandbox"], &[]);
+    let shown = text(&output);
+    assert!(
+        shown.contains("extends base outside the repository"),
+        "the refused base must still be named:\n{shown}"
+    );
+    assert!(
+        !shown.contains("tools.shfmt.bin"),
+        "a sandboxed assessment must not read the outside base:\n{shown}"
+    );
+}
+
+#[test]
 fn the_operator_size_cap_beats_a_config_that_removes_the_limit() {
     let fixture = Fixture::new("[discovery]\nmax_file_size = 0\n");
     write(
@@ -261,7 +303,12 @@ fn the_operator_size_cap_beats_a_config_that_removes_the_limit() {
 #[test]
 fn sandbox_refuses_to_run_git_hooks() {
     let fixture = Fixture::new("");
-    let output = fixture.run(&["hooks", "run", "pre-commit", "--sandbox"], &[]);
+    let output = fixture.run_without_path(&["hooks", "run", "pre-commit", "--sandbox"], &[]);
     assert_ne!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("sandbox mode starts no subprocess"),
+        "the run must be refused by the sandbox guard, not by CLI parsing:\n{}",
+        text(&output)
+    );
     assert_eq!(fixture.started(), Vec::<&str>::new());
 }
