@@ -298,7 +298,10 @@ fn row(env: &Env<'_>, component: &Component, cached: &[alef_component_runtime::C
             path: root.path().to_path_buf(),
         });
     let from_store = root.as_ref().is_some_and(|root| root.kind == "store");
-    let object = (installed && !from_store)
+    // A cache object is reported only when the host actually serves that copy. A store that
+    // rejected the component leaves `serving_root` empty, and pairing the rejection with a
+    // same-name cache object would claim a copy the run will not load.
+    let object = (installed && !from_store && root.is_some())
         .then(|| {
             cached
                 .iter()
