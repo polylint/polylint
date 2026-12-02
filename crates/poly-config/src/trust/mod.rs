@@ -158,7 +158,12 @@ pub(crate) fn admit_local_base(base: &Path, declaring_dir: &Path) -> bool {
         }
         None => false,
     });
-    if collecting || (mode() != TrustMode::Enforce && !crate::sandbox::enabled()) {
+    // An assessment (`poly trust`) collects out-of-repository bases so it can name them, but it must
+    // not read them in sandbox mode: the base is recorded as refused below like any other.
+    if collecting && !crate::sandbox::enabled() {
+        return true;
+    }
+    if !collecting && mode() != TrustMode::Enforce && !crate::sandbox::enabled() {
         return true;
     }
     if !crate::sandbox::enabled() && cached_store().is_some_and(|store| store.allows_extends(&base)) {
