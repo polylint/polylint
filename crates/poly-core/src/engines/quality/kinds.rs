@@ -38,6 +38,24 @@ pub enum NestRole {
     Ignore,
 }
 
+/// Whether a nesting-reset kind declares a function-like body (a function, method, closure, lambda
+/// or constructor) rather than a container (a class body, module, impl or trait body).
+///
+/// The metrics document emits an unnamed fallback symbol for a function-like scope no definition
+/// claimed; a container that resets nesting is a boundary, not a symbol.
+pub fn is_function_scope(kind: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "function",
+        "method",
+        "lambda",
+        "closure",
+        "arrow",
+        "constructor",
+        "subroutine",
+    ];
+    MARKERS.iter().any(|marker| kind.contains(marker)) || matches!(kind, "func_literal")
+}
+
 /// Whether a node counts as a McCabe decision point for
 /// [`super::complexity`]. Chained `else if` and each `case`/`catch` arm all
 /// count here even though they are `Same` for nesting purposes — the two

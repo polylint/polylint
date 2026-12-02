@@ -46,6 +46,8 @@ pub struct ScopeMeasure {
     pub complexity: usize,
     /// Deepest nesting inside the scope, as `nesting-too-deep` counts it.
     pub max_nesting: usize,
+    /// Whether the scope is a function-like body rather than a container reset.
+    pub function_like: bool,
 }
 
 /// Every function-like scope of `root` with its complexity and deepest nesting, in the order the
@@ -72,6 +74,7 @@ pub fn scope_measures(table: &KindTable, grammar: &str, root: Node) -> Vec<Scope
             symbol: scope.symbol,
             complexity: scope.complexity,
             max_nesting,
+            function_like: scope.function_like,
         })
         .collect()
 }

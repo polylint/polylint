@@ -63,10 +63,16 @@ enum Outcome {
 /// When the config set cannot be built or the cache cannot be opened.
 pub fn metrics_run(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> anyhow::Result<MetricsRun> {
     crate::engines::forget_run_memos();
+    super::rooted::run(opts, paths, |paths| metrics_run_here(paths, config, opts))
+}
+
+/// [`metrics_run`] on the calling thread's root and pool.
+fn metrics_run_here(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> anyhow::Result<MetricsRun> {
+    super::start_timings(opts);
     configure_pool(opts);
     let cache = open_cache(config, !opts.no_cache)?;
     let configs = build_config_set(paths, config, opts)?;
-    let (files, _) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
+    let (files, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     let env = Env {
         cache: &cache,
         configs: &configs,
@@ -76,6 +82,11 @@ pub fn metrics_run(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> any
     };
     let outcomes: Vec<Outcome> = files.par_iter().map(|file| env.measure(file)).collect();
     let mut run = MetricsRun::default();
+    // A directory the walk could not read leaves files unmeasured; that is a failed run, never a
+    // complete document.
+    for (path, message) in discovery.walk_errors {
+        run.errors.push(LintError { path, message });
+    }
     for outcome in outcomes {
         match outcome {
             Outcome::Measured(file) => run.files.push(file),
@@ -87,6 +98,21 @@ pub fn metrics_run(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> any
     run.skipped.sort_by(|a, b| a.path.cmp(&b.path));
     run.errors.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(run)
+}
+
+impl super::rooted::Relativize for MetricsRun {
+    fn relativize(&mut self, prefix: &super::rooted::Prefix<'_>) {
+        for file in &mut self.files {
+            prefix.path(&mut file.path);
+        }
+        for skip in &mut self.skipped {
+            prefix.path(&mut skip.path);
+        }
+        for error in &mut self.errors {
+            prefix.path(&mut error.path);
+            prefix.text(&mut error.message);
+        }
+    }
 }
 
 struct Env<'a> {

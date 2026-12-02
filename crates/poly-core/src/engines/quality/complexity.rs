@@ -37,6 +37,8 @@ pub struct ComplexityFinding {
     pub end_byte: usize,
     /// Byte range of the function's name, `None` for an anonymous function.
     pub symbol: Option<(usize, usize)>,
+    /// Whether the boundary is a function-like body rather than a container.
+    pub function_like: bool,
 }
 
 /// Walk `root` and collect every cyclomatic-complexity finding for `grammar`.
@@ -49,14 +51,18 @@ pub fn analyze(grammar: &str, root: Node, threshold: usize) -> Vec<ComplexityFin
     super::scan::nesting_and_complexity(&table, grammar, root, None, Some(threshold)).1
 }
 
+/// Incremental complexity state driven by [`super::scan`]'s shared traversal.
+///
+/// One open scope's running complexity.
 struct Scope {
     count: usize,
     start_byte: usize,
     end_byte: usize,
     symbol: Option<(usize, usize)>,
+    /// Whether the boundary is a function-like body rather than a container.
+    function_like: bool,
 }
 
-/// Incremental complexity state driven by [`super::scan`]'s shared traversal.
 pub struct ComplexityWalk {
     threshold: usize,
     scopes: Vec<Scope>,
@@ -92,6 +98,7 @@ impl ComplexityWalk {
                 start_byte: node.start_byte(),
                 end_byte: node.end_byte(),
                 symbol: super::symbol::name_range(node),
+                function_like: super::kinds::is_function_scope(node.kind()),
             });
         }
         if info.construct.decision {
@@ -119,6 +126,7 @@ impl ComplexityWalk {
                 start_byte: scope.start_byte,
                 end_byte: scope.end_byte,
                 symbol: scope.symbol,
+                function_like: scope.function_like,
             });
         }
     }

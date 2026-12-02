@@ -134,6 +134,11 @@ fn symbols(grammar: &str, root: tree_sitter::Node, table: &kinds::KindTable, con
         ));
     }
     for (scope, _) in scopes.iter().zip(&claimed).filter(|(_, claimed)| !**claimed) {
+        // A container reset (a class body, a module, an impl) is a nesting boundary, not a
+        // symbol: it has no parameters and is not a function the document should list.
+        if !scope.function_like {
+            continue;
+        }
         found.push((scope.start_byte, scope.end_byte, scope_symbol(scope, content, &index)));
     }
     found.sort_by_key(|(start, end, _)| (*start, std::cmp::Reverse(*end)));

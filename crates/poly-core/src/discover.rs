@@ -138,6 +138,11 @@ pub struct DiscoveryReport {
     /// one number instead, because "invisible" is the thing that is not allowed;
     /// "not itemised" is a legitimate choice about what a summary is for.
     pub unrecognized_files: usize,
+    /// Directories the walk could not read, with the message. Never serialized: a caller that
+    /// cannot check what it discovered must fail the run, not report the gap as a document field.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schemars", schemars(skip))]
+    pub walk_errors: Vec<(PathBuf, String)>,
     /// The first few unrecognised paths, so the note can show what they are
     /// rather than leaving the reader to guess at a bare number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -669,7 +674,16 @@ pub fn discover_reporting(
             });
         let walker = builder.build();
         let mut memo = ParentConfigMemo::default();
-        for entry in walker.flatten() {
+        for entry in walker {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    // `ignore::Error` carries the path in its message; the walk root is the best
+                    // typed path to report the failure against.
+                    report.walk_errors.push((root.clone(), error.to_string()));
+                    continue;
+                }
+            };
             if !entry.file_type().map(|t| t.is_file()).unwrap_or(false) {
                 continue;
             }

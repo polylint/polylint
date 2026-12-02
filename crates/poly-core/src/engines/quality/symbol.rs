@@ -19,6 +19,8 @@ const NAMED_KIND_PARTS: &[&str] = &[
     "enum",
     "trait",
     "object",
+    "constructor",
+    "record",
 ];
 
 /// Depth cap for the `declarator` chain of C-family functions (`pointer_declarator` ->
@@ -33,6 +35,12 @@ pub fn name_range(node: Node) -> Option<(usize, usize)> {
 }
 
 fn declared_name(node: Node) -> Option<(usize, usize)> {
+    // Only a declaration supplies a declared name. A statement can carry a `name` field of its
+    // own (`for (int item : xs)` does), and reading it would report the loop variable as the
+    // symbol. A function expression's name comes from its binding, through `bound_name`.
+    if !is_declaration(node) {
+        return None;
+    }
     let mut current = node;
     for _ in 0..MAX_DECLARATOR_DEPTH {
         if let Some(name) = current.child_by_field_name("name") {
@@ -42,9 +50,6 @@ fn declared_name(node: Node) -> Option<(usize, usize)> {
             Some(next) => current = next,
             None => break,
         }
-    }
-    if current.id() == node.id() && !is_declaration(node) {
-        return None;
     }
     if current.id() != node.id() && IDENTIFIER_KINDS.contains(&current.kind()) {
         return Some((current.start_byte(), current.end_byte()));
@@ -68,6 +73,10 @@ fn is_declaration(node: Node) -> bool {
         return false;
     }
     NAMED_KIND_PARTS.iter().any(|part| kind.contains(part))
+        || matches!(
+            kind,
+            "type_spec" | "type_declaration" | "type_alias_declaration" | "type_definition" | "func_literal"
+        )
 }
 
 fn bound_name(node: Node) -> Option<(usize, usize)> {

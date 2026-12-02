@@ -501,8 +501,9 @@ distribution. A number is the number a quality finding carries for the same symb
 - A function a lint rule defers to ruff or oxlint is measured like any other, and `[lint.quality] enabled = false` does
   not empty the document.
 - Files nothing was measured on (binary, lock files, over `max_file_size`, generated when `[discovery] generated =
-  false`) are listed under `skipped` with the reason. A file that cannot be read is listed under `errors` and the run
-  exits `2`.
+  false`) are listed under `skipped` with the reason. A file discovery never offered to the runner — a lock file or an
+  image in the walk, which no language claims — is not a skip record at all; the document describes the files a
+  language was recognised for. A file or directory that cannot be read is listed under `errors` and the run exits `2`.
 - Results are cached per file, so an unchanged file is not parsed again; `--no-cache` bypasses the cache.
 - The shape is published as `schemas/metrics-document.v1.schema.json` and embedded in the binary. See
   [ADR 0095](https://github.com/polylint/polylint/blob/main/adrs/0095-poly-metrics-per-symbol-document.md).

@@ -80,6 +80,43 @@ fn lists_every_function_and_gives_a_modelless_file_lines_only() {
 }
 
 #[test]
+fn a_class_body_is_not_listed_as_an_anonymous_function() {
+    let project = project();
+    std::fs::write(project.dir.join("A.java"), "class A {\n    void f() {}\n}\n").expect("write java");
+
+    let run = metrics_run(std::slice::from_ref(&project.dir), &project.config, &options()).expect("run");
+
+    let java = run
+        .files
+        .iter()
+        .find(|file| file.path.ends_with("A.java"))
+        .expect("java file");
+    let symbols = java.measured.symbols.as_ref().expect("java has symbols");
+    let names: Vec<&str> = symbols.iter().map(|symbol| symbol.name.as_str()).collect();
+    assert!(names.contains(&"f"), "the method is measured: {names:?}");
+    assert!(
+        !names.contains(&"<anonymous>"),
+        "a class body is a nesting boundary, not a symbol: {names:?}"
+    );
+}
+
+#[test]
+fn a_relative_path_is_resolved_against_run_options_root() {
+    let project = project();
+    let mut options = options();
+    options.root = Some(project.dir.clone());
+
+    let run = metrics_run(&[PathBuf::from(".")], &project.config, &options).expect("run");
+
+    let paths: Vec<_> = run.files.iter().map(|file| file.path.clone()).collect();
+    assert!(
+        paths.contains(&PathBuf::from("main.go")),
+        "the rooted project is measured and reported relative to it: {paths:?}"
+    );
+    assert!(paths.iter().all(|path| path.is_relative()), "{paths:?}");
+}
+
+#[test]
 fn an_unchanged_file_is_served_from_the_result_cache() {
     let project = project();
     let cache = project.config.cache_dir.clone().expect("cache dir");
