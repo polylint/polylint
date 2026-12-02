@@ -25,6 +25,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
   whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
   backtick guard now applies to scripts only, where it protects template literals.
+- **The dependency refresh no longer leaves engine versions stale, and the built-in Rust ast-grep pack matches the
+  grammar-orchard Rust grammar.** The 2026-11-30 bump moved `tree-sitter-language-pack` to 1.28 (whose Rust and Python
+  grammars are the grammar-orchard forks) and `mago`/`jsonschema` to 1.62/0.63, but `treesitter`, `astgrep`, `quality`,
+  `mago` and `jsonschema` still reported the old versions: `engine_versions_track_cargo_lock` failed and cached output
+  would not have been invalidated. The orchard grammar wraps an item's attributes in an `attributes` field, which broke
+  the test-context carve-out in five Rust rules and `allow-attribute-without-reason`; they now read that field. The
+  OpenCode plugin test also expects the pinned MCP launcher added in #239.
 
 ## [0.36.1] - 2026-11-19
 
