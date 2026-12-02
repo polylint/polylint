@@ -110,6 +110,28 @@ fn shellcheck_titles(results: &[LintResult]) -> Vec<String> {
 }
 
 #[test]
+fn a_context_pinned_on_the_calling_thread_reaches_the_workers() {
+    let repo = repo();
+    let executor = Recording::new("pinned finding");
+    let context = context(&executor, ToolBudgets::default());
+    let config = Config::load(repo.path()).expect("load root config");
+    let options = RunOptions {
+        no_cache: true,
+        jobs: Some(2),
+        ..RunOptions::default()
+    };
+
+    let _entered = context.enter();
+    let results = poly_core::lint(&[repo.path().to_path_buf()], &config, &options, false, false).expect("lint run");
+
+    assert_eq!(shellcheck_titles(&results), ["pinned finding"]);
+    assert!(
+        !executor.calls.lock().unwrap().is_empty(),
+        "the pinned context's executor must serve the worker threads"
+    );
+}
+
+#[test]
 fn a_run_lints_and_probes_through_its_executor() {
     let repo = repo();
     let executor = Recording::new("canned finding");

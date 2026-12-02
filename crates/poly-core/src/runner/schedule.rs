@@ -37,7 +37,18 @@ where
     R: Send,
     F: Fn(T) -> R + Sync + Send,
 {
-    work.into_iter().par_bridge().map(op).collect()
+    // A caller that pinned a RunContext on this thread expects its services (a tool executor,
+    // budgets, trust mode) in the run. A rootless run executes on the global pool, whose workers
+    // have no context of their own, so enter the caller's for each item; a rooted run's workers
+    // already carry it and re-entering the same context is a no-op restore.
+    let pinned = poly_config::RunContext::current();
+    work.into_iter()
+        .par_bridge()
+        .map(|item| {
+            let _entered = pinned.as_ref().map(|context| context.enter());
+            op(item)
+        })
+        .collect()
 }
 
 #[cfg(test)]
