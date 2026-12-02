@@ -56,7 +56,16 @@ fn apply() -> Result<(), PrepareError> {
         let libs = tree_sitter_language_pack::cache_dir().map_err(|error| PrepareError(error.to_string()))?;
         let version = pack_version(Path::new(&libs))
             .ok_or_else(|| PrepareError(format!("cannot read the pack version from {libs}")))?;
-        set_manifest_url(&manifest_url(version, &mirror));
+        let url = manifest_url(version, &mirror);
+        // The pack reads a cached manifest before it looks at the URL variable, so a manifest
+        // fetched from a previous source would keep naming that source's archives. Key the
+        // cached manifest to the URL that produced it and drop it when the mirror changes.
+        let version_dir = Path::new(&libs)
+            .parent()
+            .ok_or_else(|| PrepareError(format!("cannot locate the pack cache above {libs}")))?;
+        source_key_manifest(version_dir, &url)
+            .map_err(|error| PrepareError(format!("cannot key the grammar manifest: {error}")))?;
+        set_manifest_url(&url);
     }
     Ok(())
 }
@@ -86,10 +95,28 @@ fn manifest_url(version: &str, mirror: &str) -> String {
     poly_config::network::mirrored_url(&format!("{UPSTREAM_MANIFEST}/v{version}/parsers.json"), mirror)
 }
 
+/// Drop a cached manifest that was fetched from another source, and record `url` as this
+/// cache's source. A manifest from the same source is kept.
+fn source_key_manifest(version_dir: &Path, url: &str) -> std::io::Result<()> {
+    let marker = version_dir.join("manifest.mirror");
+    let previous = std::fs::read_to_string(&marker).ok();
+    if previous.as_deref() != Some(url) {
+        match std::fs::remove_file(version_dir.join("manifest.json")) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        std::fs::write(&marker, url)?;
+    }
+    Ok(())
+}
+
 #[allow(unsafe_code)]
 fn set_manifest_url(url: &str) {
-    // SAFETY: `prepare` runs once, before the pack's first lookup and, in the CLI, before any worker thread exists
-    // (the planning pass calls it); the pack reads this variable only when it fetches the manifest.
+    // SAFETY: `prepare` runs once. The `poly` binary calls it in `cli::main` after parsing the
+    // flags and before any worker pool exists; a library embedder must call `poly_grammar::prepare()`
+    // before starting threads for the same reason. The pack reads this variable only when it
+    // fetches the manifest.
     unsafe { std::env::set_var(MANIFEST_URL_ENV, url) };
 }
 
@@ -113,6 +140,25 @@ mod tests {
             Some("1.28.0")
         );
         assert_eq!(pack_version(Path::new("/c/libs")), None);
+    }
+
+    #[test]
+    fn a_changed_mirror_drops_the_manifest_it_did_not_fetch() {
+        let dir = tempfile::tempdir().expect("dir");
+        let manifest = dir.path().join("manifest.json");
+        std::fs::write(&manifest, "{\"version\":\"1\"}").expect("manifest");
+
+        source_key_manifest(dir.path(), "https://mirror/a").expect("first source");
+        std::fs::write(&manifest, "{\"version\":\"1\"}").expect("manifest again");
+        source_key_manifest(dir.path(), "https://mirror/a").expect("same source");
+        assert!(manifest.exists(), "the same source keeps its manifest");
+
+        source_key_manifest(dir.path(), "https://mirror/b").expect("new source");
+        assert!(!manifest.exists(), "a different source drops the cached manifest");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("manifest.mirror")).expect("marker"),
+            "https://mirror/b"
+        );
     }
 
     #[test]
