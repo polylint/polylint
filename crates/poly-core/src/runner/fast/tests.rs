@@ -435,6 +435,7 @@ mod narrowed_lint {
                 plan: &plan,
                 fix,
                 fix_generated: false,
+                unsafe_fixes: false,
                 collect_debug: false,
                 setup: &setup,
                 externally_linted: &[],

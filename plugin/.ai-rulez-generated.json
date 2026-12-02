@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:e29edb63f2181285397efb084a4e54e55082381ef957914b76eb12f9e897c4f4",
+  "source_hash": "blake3:308463189a7bf0a3865f37215f798dfb55554c457445386020e77f5ee5c98a76",
   "outputs": {
     ".claude-plugin/plugin.json": {
       "content_hash": "blake3:a6ddf00a4c02f50f7172872706ea30dd2bd8758b8fa29248ad03c1b90973eaa3",
@@ -31,7 +31,7 @@
       "mode": "0644"
     },
     ".cursor-plugin/skills/poly-mcp/SKILL.md": {
-      "content_hash": "blake3:33ed085f9627529e3848fcbeba7eb55d301ef699375276db74f93384c5ba96a9",
+      "content_hash": "blake3:8be08a91c4e64d41a1dfa1bce119500504b7f97f1a7a5d9108cd30e8d2fe1cb7",
       "mode": "0644"
     },
     ".cursor-plugin/skills/poly-mcp/index.md": {
@@ -99,7 +99,7 @@
       "mode": "0644"
     },
     ".hermes/package/src/poly_hermes_plugin/skills/poly-mcp/SKILL.md": {
-      "content_hash": "blake3:33ed085f9627529e3848fcbeba7eb55d301ef699375276db74f93384c5ba96a9",
+      "content_hash": "blake3:8be08a91c4e64d41a1dfa1bce119500504b7f97f1a7a5d9108cd30e8d2fe1cb7",
       "mode": "0644"
     },
     ".hermes/package/src/poly_hermes_plugin/skills/poly-mcp/index.md": {
@@ -159,7 +159,7 @@
       "mode": "0644"
     },
     ".hermes/plugins/poly/skills/poly-mcp/SKILL.md": {
-      "content_hash": "blake3:33ed085f9627529e3848fcbeba7eb55d301ef699375276db74f93384c5ba96a9",
+      "content_hash": "blake3:8be08a91c4e64d41a1dfa1bce119500504b7f97f1a7a5d9108cd30e8d2fe1cb7",
       "mode": "0644"
     },
     ".hermes/plugins/poly/skills/poly-mcp/index.md": {
@@ -223,7 +223,7 @@
       "mode": "0644"
     },
     ".opencode/skills/poly-mcp/SKILL.md": {
-      "content_hash": "blake3:33ed085f9627529e3848fcbeba7eb55d301ef699375276db74f93384c5ba96a9",
+      "content_hash": "blake3:8be08a91c4e64d41a1dfa1bce119500504b7f97f1a7a5d9108cd30e8d2fe1cb7",
       "mode": "0644"
     },
     ".opencode/skills/poly-mcp/index.md": {
@@ -271,7 +271,7 @@
       "mode": "0644"
     },
     ".pi/skills/poly-mcp/SKILL.md": {
-      "content_hash": "blake3:33ed085f9627529e3848fcbeba7eb55d301ef699375276db74f93384c5ba96a9",
+      "content_hash": "blake3:8be08a91c4e64d41a1dfa1bce119500504b7f97f1a7a5d9108cd30e8d2fe1cb7",
       "mode": "0644"
     },
     ".pi/skills/poly-mcp/index.md": {
@@ -355,7 +355,7 @@
       "mode": "0644"
     },
     "skills/poly-mcp/SKILL.md": {
-      "content_hash": "blake3:33ed085f9627529e3848fcbeba7eb55d301ef699375276db74f93384c5ba96a9",
+      "content_hash": "blake3:8be08a91c4e64d41a1dfa1bce119500504b7f97f1a7a5d9108cd30e8d2fe1cb7",
       "mode": "0644"
     },
     "skills/poly-mcp/index.md": {

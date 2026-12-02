@@ -12,8 +12,10 @@ use crate::config::EngineConfig;
 use crate::language::Language;
 
 mod facets;
+mod fix;
 
 pub use facets::{Batching, CatalogTakeover, PlanPolicy, ProjectAnalysis};
+pub use fix::{Applicability, Fix};
 
 /// Which config table an [`OptionKeys`] declaration describes.
 ///
@@ -560,6 +562,7 @@ impl Edit {
 ///     span: None,
 ///     url: None,
 ///     fix: Vec::new(),
+///     fixes: Vec::new(),
 ///     metadata: Default::default(),
 /// };
 /// ```
@@ -598,10 +601,18 @@ pub struct Diagnostic {
     /// Rule/doc URL if the tool exposes one; shown only under --verbose.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub url: Option<String>,
-    /// Suggested autofixes, if available.  A non-empty Vec is applied
-    /// atomically: either all edits apply, or none do (see `runner::apply_edits`).
+    /// The edits `--fix` applies, applied atomically: either all edits apply, or none do (see
+    /// `runner::apply_edits`).
+    ///
+    /// An alias for the edits of the first [`Applicability::Safe`] entry of [`fixes`](Self::fixes);
+    /// an engine whose own `unsafe_fixes` option is on also offers an unsafe fix here (see
+    /// [`Diagnostic::offer_unsafe_fix`]). Deprecated for the 0.x series: read `fixes`.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub fix: Vec<Edit>,
+    /// Every fix the engine has for this finding, with its applicability. The fixes are
+    /// alternatives: at most one is applied (see [`Diagnostic::applicable_edits`]).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub fixes: Vec<Fix>,
     /// Tool-specific extras (rule URL, fix applicability, category, …), rendered
     /// verbatim by the output layer. Empty for most findings.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -621,6 +632,7 @@ impl Diagnostic {
             span: None,
             url: None,
             fix: Vec::new(),
+            fixes: Vec::new(),
             metadata: std::collections::BTreeMap::new(),
         }
     }
@@ -653,10 +665,10 @@ impl Diagnostic {
         self
     }
 
-    /// Set the suggested autofix, applied atomically (see [`Diagnostic::fix`]).
+    /// Set the one safe autofix, applied atomically (see [`Diagnostic::fix`]). Empty edits clear it.
     #[must_use]
     pub fn with_fix(mut self, fix: Vec<Edit>) -> Self {
-        self.fix = fix;
+        self.set_fix(fix);
         self
     }
 

@@ -49,7 +49,31 @@ pub struct WireEdit {
     pub replacement: String,
 }
 
-/// A normalized lint finding. Every field is always present on the wire.
+/// How far a [`WireFix`] may be trusted to apply without review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub enum WireApplicability {
+    /// Preserves behaviour; applied by `--fix`.
+    Safe,
+    /// May change behaviour; applied only when the user opts in.
+    Unsafe,
+    /// Shown, never applied automatically.
+    Suggestion,
+}
+
+/// One way to resolve a finding: edits applied atomically.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct WireFix {
+    /// Whether the fix may be applied automatically.
+    pub applicability: WireApplicability,
+    /// What the fix does.
+    pub description: Option<String>,
+    /// The edits, applied all or none.
+    pub edits: Vec<WireEdit>,
+}
+
+/// A normalized lint finding. Every field but the last is always present on the wire.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct WireDiagnostic {
@@ -72,6 +96,11 @@ pub struct WireDiagnostic {
     pub fix: Vec<WireEdit>,
     /// Tool-specific extras.
     pub metadata: BTreeMap<String, String>,
+    /// Every fix the engine has, as alternatives. The one field a component may leave out: a
+    /// positional message ending one element early decodes as empty, and the host then reads `fix` as
+    /// a single safe fix.
+    #[serde(default)]
+    pub fixes: Vec<WireFix>,
 }
 
 /// A file whose content is the entire `body` of the call.

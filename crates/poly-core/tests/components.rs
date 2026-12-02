@@ -112,6 +112,7 @@ impl ComponentTransport for Demo {
                 url: None,
                 fix: Vec::new(),
                 metadata: Default::default(),
+                fixes: Vec::new(),
             }]),
             Request::Format { .. } => Payload::Formatted(WireFormatOutput::Unchanged),
             _ => Payload::Ok,

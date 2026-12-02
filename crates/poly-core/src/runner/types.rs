@@ -51,6 +51,14 @@ pub struct RunOptions {
     /// poly examines the file at all. That one wins: there is nothing to rewrite
     /// in a file the run never checked.
     pub fix_generated: bool,
+    /// Let `--fix` apply fixes marked [`Applicability::Unsafe`](crate::engine::Applicability::Unsafe)
+    /// too (`--unsafe-fixes`).
+    ///
+    /// Off by default: `--fix` applies safe fixes only, plus the unsafe ones of an engine whose own
+    /// `unsafe_fixes` option is on. On, it applies the first unsafe fix of a finding that has no safe
+    /// one, for every engine. A [`Applicability::Suggestion`](crate::engine::Applicability::Suggestion)
+    /// is never applied. Does not change what an engine reports, so it is not part of any cache key.
+    pub unsafe_fixes: bool,
     /// Per-run override of `[discovery] generated` (`--skip-generated` /
     /// `--include-generated`).
     ///

@@ -6,11 +6,11 @@
 
 mod config;
 
-use poly_component_protocol::{WireDiagnostic, WireEdit, WireSeverity, WireSpan};
+use poly_component_protocol::{WireApplicability, WireDiagnostic, WireEdit, WireFix, WireSeverity, WireSpan};
 
 pub use config::{engine_config_from_wire, engine_config_to_wire};
 
-use crate::engine::{Diagnostic, Edit, Severity, Span};
+use crate::engine::{Applicability, Diagnostic, Edit, Fix, Severity, Span};
 
 impl From<Severity> for WireSeverity {
     fn from(severity: Severity) -> Self {
@@ -66,6 +66,45 @@ impl From<&Edit> for WireEdit {
     }
 }
 
+impl From<Applicability> for WireApplicability {
+    fn from(applicability: Applicability) -> Self {
+        match applicability {
+            Applicability::Unsafe => WireApplicability::Unsafe,
+            Applicability::Suggestion => WireApplicability::Suggestion,
+            _ => WireApplicability::Safe,
+        }
+    }
+}
+
+impl From<WireApplicability> for Applicability {
+    fn from(applicability: WireApplicability) -> Self {
+        match applicability {
+            WireApplicability::Safe => Applicability::Safe,
+            WireApplicability::Unsafe => Applicability::Unsafe,
+            WireApplicability::Suggestion => Applicability::Suggestion,
+        }
+    }
+}
+
+impl From<&Fix> for WireFix {
+    fn from(fix: &Fix) -> Self {
+        WireFix {
+            applicability: fix.applicability.into(),
+            description: fix.description.clone(),
+            edits: fix.edits.iter().map(WireEdit::from).collect(),
+        }
+    }
+}
+
+impl TryFrom<WireFix> for Fix {
+    type Error = OffsetOutOfRange;
+
+    fn try_from(fix: WireFix) -> Result<Self, Self::Error> {
+        let edits = fix.edits.into_iter().map(Edit::try_from).collect::<Result<_, _>>()?;
+        Ok(Fix::new(fix.applicability.into(), edits).with_description(fix.description))
+    }
+}
+
 /// A wire offset that does not fit this platform's `usize` (a 32-bit host given a >4 GiB offset).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OffsetOutOfRange(pub u64);
@@ -105,6 +144,7 @@ pub fn wire_diagnostic(d: &Diagnostic, engine: &str) -> WireDiagnostic {
         url: d.url.clone(),
         fix: d.fix.iter().map(WireEdit::from).collect(),
         metadata: d.metadata.clone(),
+        fixes: d.fixes.iter().map(WireFix::from).collect(),
     }
 }
 
@@ -115,15 +155,23 @@ pub fn wire_diagnostic(d: &Diagnostic, engine: &str) -> WireDiagnostic {
 ///
 /// [`OffsetOutOfRange`] when a fix offset does not fit this platform's `usize`.
 pub fn diagnostic_from_wire(d: WireDiagnostic, engine: &str) -> Result<Diagnostic, OffsetOutOfRange> {
-    Ok(Diagnostic {
-        engine: d.engine.unwrap_or_else(|| engine.to_owned()),
-        code: d.code,
-        severity: d.severity.into(),
-        title: d.title,
-        description: d.description,
-        span: d.span.map(Into::into),
-        url: d.url,
-        fix: d.fix.into_iter().map(Edit::try_from).collect::<Result<_, _>>()?,
-        metadata: d.metadata,
-    })
+    let edits: Vec<Edit> = d.fix.into_iter().map(Edit::try_from).collect::<Result<_, _>>()?;
+    let fixes: Vec<Fix> = d.fixes.into_iter().map(Fix::try_from).collect::<Result<_, _>>()?;
+    let diagnostic = Diagnostic::new(
+        d.engine.unwrap_or_else(|| engine.to_owned()),
+        d.severity.into(),
+        d.title,
+    )
+    .with_code(d.code)
+    .with_description(d.description)
+    .with_span(d.span.map(Into::into))
+    .with_url(d.url)
+    .with_metadata(d.metadata);
+    // A component that sends no `fixes` offers `fix` as its one safe fix.
+    if fixes.is_empty() {
+        return Ok(diagnostic.with_fix(edits));
+    }
+    let mut diagnostic = diagnostic.with_fixes(fixes);
+    diagnostic.fix = edits;
+    Ok(diagnostic)
 }

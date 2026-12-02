@@ -762,6 +762,7 @@ mod lint_cache_salt {
                 plan: &plan,
                 fix: false,
                 fix_generated: false,
+                unsafe_fixes: false,
                 collect_debug: false,
                 setup: &setup,
                 externally_linted: &[],

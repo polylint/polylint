@@ -167,6 +167,7 @@ impl FakeComponent {
                         url: None,
                         fix: Vec::new(),
                         metadata: Default::default(),
+                        fixes: Vec::new(),
                     }])
                 } else {
                     Payload::Formatted(format_body(body))

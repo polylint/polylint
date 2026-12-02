@@ -324,6 +324,15 @@ pub struct LintArgs {
     #[arg(long, value_enum, default_value_t = WorkspaceMode::Auto, value_name = "WHEN")]
     pub workspace: WorkspaceMode,
 
+    /// With `--fix`, also apply fixes the engine marks unsafe: they can change what the code does, so
+    /// review the result.
+    ///
+    /// Without it `--fix` applies safe fixes only. Overrides an engine's own `unsafe_fixes` option for
+    /// this run; without the flag the option keeps its meaning. A fix an engine only suggests is never
+    /// applied. A finding offers alternative fixes: at most one is applied.
+    #[arg(long, requires = "fix")]
+    pub unsafe_fixes: bool,
+
     /// Flags shared with `poly fmt`.
     #[command(flatten)]
     pub common: CommonArgs,
@@ -352,6 +361,7 @@ pub struct FmtArgs {
 pub fn run_lint(args: LintArgs) -> ExitCode {
     let no_workspace = args.workspace == WorkspaceMode::Never;
     let force_workspace = args.workspace == WorkspaceMode::Always;
+    let unsafe_fixes = args.unsafe_fixes;
     let common = args.common;
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
@@ -365,6 +375,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         Ok(triple) => triple,
         Err(code) => return code,
     };
+    opts.unsafe_fixes = unsafe_fixes;
 
     // Explicit paths scope the run. Without this, `poly lint some/file.py` looks
     // like a sub-second operation but escalates to an unbounded whole-workspace
@@ -686,6 +697,7 @@ fn run_request(common: &CommonArgs) -> RunRequest {
         no_cache: common.no_cache,
         jobs: common.jobs,
         fix_generated: common.fix_generated,
+        unsafe_fixes: false,
         debug: global().debug,
     }
 }
