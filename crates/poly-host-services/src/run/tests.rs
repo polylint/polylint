@@ -105,3 +105,61 @@ fn only_and_skip_together_are_refused() {
     assert!(validate(&request).is_err());
     assert!(validate(&RunRequest::default()).is_ok());
 }
+
+fn gate(fail_on: Severity, max_warnings: Option<usize>) -> Gate {
+    Gate { fail_on, max_warnings }
+}
+
+#[test]
+fn the_default_gate_fails_on_errors_alone() {
+    let default = Gate::default();
+    assert!(!default.is_crossed([Severity::Warning, Severity::Info, Severity::Hint]));
+    assert!(default.is_crossed([Severity::Warning, Severity::Error]));
+    assert!(default.widened_reasons([Severity::Error, Severity::Warning]).is_empty());
+}
+
+/// `(fail_on, severities, crossed)`: a finding at or above `fail_on` crosses; a hint never
+/// does, since `--fail-on` stops at info.
+#[test]
+fn fail_on_gates_every_severity_at_or_above_it() {
+    let cases = [
+        (Severity::Warning, vec![Severity::Info, Severity::Hint], false),
+        (Severity::Warning, vec![Severity::Warning], true),
+        (Severity::Warning, vec![Severity::Error], true),
+        (Severity::Info, vec![Severity::Hint], false),
+        (Severity::Info, vec![Severity::Info], true),
+        (Severity::Info, vec![Severity::Warning], true),
+    ];
+    for (fail_on, severities, crossed) in cases {
+        assert_eq!(
+            gate(fail_on, None).is_crossed(severities.clone()),
+            crossed,
+            "{fail_on:?} {severities:?}"
+        );
+    }
+}
+
+#[test]
+fn max_warnings_counts_only_warnings_and_fails_strictly_above_the_limit() {
+    let warnings = |count: usize| vec![Severity::Warning; count];
+    let gate = gate(Severity::Error, Some(3));
+    assert!(!gate.is_crossed(warnings(3)));
+    assert!(gate.is_crossed(warnings(4)));
+    assert!(!gate.is_crossed([warnings(3), vec![Severity::Info; 5]].concat()));
+}
+
+#[test]
+fn the_reasons_name_each_crossed_gate_with_its_count() {
+    let severities = [Severity::Warning, Severity::Warning, Severity::Info];
+    assert_eq!(
+        gate(Severity::Warning, Some(1)).widened_reasons(severities),
+        [
+            "2 findings at or above warning (--fail-on warning)",
+            "2 warnings exceed --max-warnings 1"
+        ]
+    );
+    assert_eq!(
+        gate(Severity::Info, None).widened_reasons([Severity::Info]),
+        ["1 finding at or above info (--fail-on info)"]
+    );
+}

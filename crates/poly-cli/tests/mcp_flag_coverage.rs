@@ -49,6 +49,14 @@ const COVERAGE: &[(&str, Coverage)] = &[
         Excluded("no exit codes over MCP; `results[].changed` says what was rewritten"),
     ),
     ("check", Excluded("removed flag, kept hidden for its error message")),
+    (
+        "fail-on",
+        Excluded("an exit-code gate: over MCP a finding is a result, never `isError`"),
+    ),
+    (
+        "max-warnings",
+        Excluded("an exit-code gate: over MCP a finding is a result, never `isError`"),
+    ),
     ("timings", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
     ("quiet", Excluded("presentation only")),

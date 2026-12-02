@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use crate::failure::{RunFailure, failure_document};
 use crate::ops;
-use crate::run::Verdict;
+use crate::run::{Gate, Verdict};
 use crate::workspace_guard::WorkspaceGuard;
 
 /// Lists the components for the `components.list` service. The core binary supplies it, since
@@ -367,7 +367,7 @@ fn workspace_reply(report: &poly_frontend_api::dto::WorkspaceReport) -> anyhow::
 fn lint_reply(run: &LintRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
     let document = LintDocument::from_run(run);
     Ok(RunReply {
-        is_error: Verdict::of_lint(run, max_skips).is_error(),
+        is_error: Verdict::of_lint(run, max_skips, &Gate::default()).is_error(),
         document: serde_json::to_value(&document).map_err(render_error)?,
         json: poly_core::report::report_lint_json_run(run).map_err(render_error)?,
         toon: poly_core::report::report_lint_toon_run(run).map_err(render_error)?,

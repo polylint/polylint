@@ -7,6 +7,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`poly lint --fail-on <error|warning|info>` and `--max-warnings <N>` gate on severity.** Only error-severity findings
+  failed a run, so a team adopting the quality and style rules (which report as warnings) could not make them blocking
+  without rewriting every rule's severity. `--fail-on warning` exits 1 on any finding at or above warning, and
+  `--max-warnings 3` exits 1 when more than three warnings remain; the run names what crossed the gate on stderr. A run
+  that did not verify still exits 2 under any gate. The defaults are unchanged.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
