@@ -24,7 +24,7 @@ class ReleaseBumpTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         source = Path(__file__).resolve().parents[2]
-        for directory in [".ai-rulez", "plugin/.ai-rulez", "npm-package", "pip-package", "mise-tasks"]:
+        for directory in [".ai-rulez", "plugin", "npm-package", "pip-package", "mise-tasks"]:
             shutil.copytree(
                 source / directory,
                 self.root / directory,
