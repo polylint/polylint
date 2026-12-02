@@ -165,6 +165,25 @@ fn lines_reports_exactly_the_findings_on_changed_lines_and_counts_the_rest() {
 
 #[cfg(feature = "all-engines")]
 #[test]
+fn an_unstaged_edit_above_the_change_does_not_hide_its_finding() {
+    let (dir, base) = changed_repo();
+    // Three unstaged lines above the committed edit shift every finding down by three.
+    let shifted = format!("x = 0\ny = 0\nz = 0\n{}", edited_source());
+    std::fs::write(dir.path().join("a.py"), shifted).expect("unstaged edit");
+
+    let (output, document) = lint_json(dir.path(), &base, &["--report-scope", "lines"]);
+
+    assert_eq!(
+        lines_of(&unused_import_lines(&document)),
+        vec![8],
+        "{}",
+        combined(&output)
+    );
+    assert!(out_of_scope(&document) > 0, "{}", combined(&output));
+}
+
+#[cfg(feature = "all-engines")]
+#[test]
 fn hunks_with_context_adds_the_findings_within_that_many_lines() {
     let (dir, base) = changed_repo();
 

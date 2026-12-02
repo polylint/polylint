@@ -28,15 +28,18 @@ pub type ChangedHunks = BTreeMap<PathBuf, Vec<Hunk>>;
 
 /// The hunks changed between `rev` and `to`, for the files at or under `root`.
 ///
-/// The range is `rev...to`, or the direct `rev..to` when the histories share no merge base, as
-/// [`super::changed_since`] does. Both revisions are expected to have been resolved by it already.
+/// The diff is taken from the merge base of `rev` and `to` **to the working tree**, not to `to`.
+/// Findings carry the line numbers of the file on disk, so scoping has to use the same content:
+/// diffing to the commit while linting the working tree shifts every range as soon as a changed
+/// file has an unstaged edit. In a clean checkout the two are identical; both revisions are
+/// expected to have been resolved by [`super::changed_since`] already.
 #[instrument(level = "trace")]
 pub fn changed_hunks(rev: &str, to: &str, root: &Path) -> Result<ChangedHunks, Error> {
     let top = super::revision::repository_top(root)?;
-    let range = if super::revision::has_merge_base(rev, to, root)? {
-        format!("{rev}...{to}")
+    let base = if super::revision::has_merge_base(rev, to, root)? {
+        super::revision::merge_base(rev, to, root)?
     } else {
-        format!("{rev}..{to}")
+        rev.to_owned()
     };
     let output = git_cmd("get changed hunks")?
         .current_dir(root)
@@ -46,12 +49,13 @@ pub fn changed_hunks(rev: &str, to: &str, root: &Path) -> Result<ChangedHunks, E
             "--no-ext-diff",
             "--no-textconv",
             "--unified=0",
+            "--inter-hunk-context=0",
             "--find-renames",
             "--diff-filter=ACMRT",
             "--src-prefix=a/",
             "--dst-prefix=b/",
         ])
-        .arg(range)
+        .arg(&base)
         .arg("--")
         .arg(root)
         .check(true)
@@ -71,16 +75,28 @@ pub fn changed_hunks(rev: &str, to: &str, root: &Path) -> Result<ChangedHunks, E
 fn parse_zero_context_diff(diff: &str) -> Vec<(String, Vec<Hunk>)> {
     let mut files: Vec<(String, Vec<Hunk>)> = Vec::new();
     let mut current: Option<usize> = None;
+    let mut seen_hunk = false;
     for line in diff.lines() {
         if line.starts_with("diff --git ") {
             current = None;
-        } else if let Some(rest) = line.strip_prefix("+++ ") {
+            seen_hunk = false;
+            continue;
+        }
+        if line.starts_with("@@ ") {
+            seen_hunk = true;
+            if let (Some(index), Some(hunk)) = (current, line.strip_prefix("@@ ").and_then(parse_hunk_header)) {
+                files[index].1.push(hunk);
+            }
+            continue;
+        }
+        // A `+++` line is a file header only before this file's first hunk. An added source line
+        // that itself begins with `+` renders as `+++ …` inside the hunk body, and treating that
+        // as a header dropped every later hunk of the file.
+        if !seen_hunk && let Some(rest) = line.strip_prefix("+++ ") {
             current = new_path(rest).map(|path| {
                 files.push((path, Vec::new()));
                 files.len() - 1
             });
-        } else if let (Some(index), Some(hunk)) = (current, line.strip_prefix("@@ ").and_then(parse_hunk_header)) {
-            files[index].1.push(hunk);
         }
     }
     files.retain(|(_, hunks)| !hunks.is_empty());
@@ -189,6 +205,64 @@ mod tests {
             .collect();
 
         assert_eq!(names, vec!["a b.rs", "t\tab.rs"]);
+    }
+
+    #[test]
+    fn an_added_line_that_looks_like_a_header_does_not_end_the_file() {
+        let diff = "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n\
+                    @@ -1,0 +2,2 @@\n+++ /dev/null\n+x\n@@ -9 +10 @@\n-a\n+b\n";
+
+        assert_eq!(
+            parse_zero_context_diff(diff),
+            vec![("f.txt".to_string(), vec![hunk(2, 2), hunk(10, 1)])]
+        );
+    }
+
+    #[test]
+    fn changed_hunks_uses_the_worktree_content_the_findings_carry() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        let body: String = (1..=10).map(|n| format!("line {n}\n")).collect();
+        std::fs::write(root.join("f.txt"), &body).expect("write");
+        git_run(root, &["add", "-A"]);
+        git_run(root, &["commit", "-q", "-m", "base"]);
+        let base = git_run(root, &["rev-parse", "HEAD"]);
+        std::fs::write(root.join("f.txt"), body.replace("line 5\n", "changed 5\n")).expect("edit");
+        git_run(root, &["add", "-A"]);
+        git_run(root, &["commit", "-q", "-m", "change"]);
+        // An unstaged edit above the change shifts it from line 5 to line 8 on disk.
+        let shifted = format!("one\ntwo\nthree\n{}", body.replace("line 5\n", "changed 5\n"));
+        std::fs::write(root.join("f.txt"), shifted).expect("unstaged edit");
+
+        let hunks = changed_hunks(&base, "HEAD", root).expect("hunks");
+
+        let top = root.canonicalize().expect("canonicalize");
+        // The worktree diff sees the three inserted lines as their own hunk, and the committed
+        // change at its on-disk line.
+        assert_eq!(hunks[&top.join("f.txt")], vec![hunk(1, 3), hunk(8, 1)]);
+    }
+
+    #[test]
+    fn the_users_inter_hunk_context_does_not_fuse_ranges() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        let body: String = (1..=12).map(|n| format!("line {n}\n")).collect();
+        std::fs::write(root.join("f.txt"), &body).expect("write");
+        git_run(root, &["add", "-A"]);
+        git_run(root, &["commit", "-q", "-m", "base"]);
+        let base = git_run(root, &["rev-parse", "HEAD"]);
+        let edited = body
+            .replace("line 3\n", "changed 3\n")
+            .replace("line 9\n", "changed 9\n");
+        std::fs::write(root.join("f.txt"), edited).expect("edit");
+        git_run(root, &["add", "-A"]);
+        git_run(root, &["commit", "-q", "-m", "two changes"]);
+        git_run(root, &["config", "diff.interHunkContext", "10"]);
+
+        let hunks = changed_hunks(&base, "HEAD", root).expect("hunks");
+
+        let top = root.canonicalize().expect("canonicalize");
+        assert_eq!(hunks[&top.join("f.txt")], vec![hunk(3, 1), hunk(9, 1)]);
     }
 
     #[test]

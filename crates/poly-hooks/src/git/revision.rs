@@ -99,6 +99,16 @@ pub(super) fn repository_top(root: &Path) -> Result<PathBuf, Error> {
 }
 
 /// Whether `rev` and `to` share a merge base.
+/// The merge base commit of `rev` and `to`.
+///
+/// # Errors
+///
+/// When the two histories share no merge base, or git cannot resolve one.
+pub(super) fn merge_base(rev: &str, to: &str, root: &Path) -> Result<String, Error> {
+    git_stdout("find the merge base", root, &["merge-base", rev, to])?
+        .ok_or_else(|| Error::ChangedSince(format!("no merge base between `{rev}` and `{to}`")))
+}
+
 pub(super) fn has_merge_base(rev: &str, to: &str, root: &Path) -> Result<bool, Error> {
     Ok(git_stdout("find the merge base", root, &["merge-base", rev, to])?.is_some())
 }
