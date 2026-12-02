@@ -437,7 +437,7 @@ fn make_diag(
     message: impl Into<String>,
     span: Option<EngineSpan>,
 ) -> Diagnostic {
-    Diagnostic::new(engine.to_owned(), severity, message.into())
+    Diagnostic::new(engine.to_owned(), severity, message)
         .with_code(code.to_owned())
         .with_span(span)
 }
