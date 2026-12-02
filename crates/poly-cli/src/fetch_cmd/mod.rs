@@ -81,7 +81,14 @@ fn open_host(platform: Option<&str>, offline: bool) -> anyhow::Result<Result<(Co
 
 fn run(args: FetchArgs) -> anyhow::Result<ExitCode> {
     let offline = crate::offline();
-    let resolver = crate::config_sources::resolver()?;
+    let repo_root = crate::config_sources::repo_root()?;
+    // Planning must not touch the network: a remote `extends` base that is not cached fails with
+    // the existing "run `poly lock`" guidance instead of being fetched.
+    let resolver = if args.plan {
+        crate::config_sources::RemoteExtendsResolver::cache_only(&repo_root)
+    } else {
+        crate::config_sources::resolver()?
+    };
     let loaded = crate::components_cmd::load_config(None, &resolver)?;
     let tool_config = loaded.tools.clone();
     let config: poly_core::Config = loaded.into();
@@ -92,7 +99,7 @@ fn run(args: FetchArgs) -> anyhow::Result<ExitCode> {
     };
     let index = poly_component_index::index();
     let needed = needed_component_names(index, &paths, &config, &resolver)?;
-    let locked = poly_config::tool_lock::read_from_repo(&crate::config_sources::repo_root()?)?;
+    let locked = poly_config::tool_lock::read_from_repo(&repo_root)?;
 
     let host = open_host(args.platform.as_deref(), offline || args.plan)?;
     let host_ref = host.as_ref().map(|(host, target)| (host, target.as_str()));
@@ -109,7 +116,10 @@ fn run(args: FetchArgs) -> anyhow::Result<ExitCode> {
         document.results = fetch(&document, host_ref.ok().map(|(host, _)| host), &tools, offline);
     }
     render::emit(args.format, &document)?;
-    Ok(if document.ok() {
+    // A fetch that leaves a needed component unplanned did not do what it was asked, even when
+    // every artifact it did name succeeded. Unresolved tools stay a plan note, as documented.
+    let missing_component = !args.plan && document.unresolved.iter().any(|entry| entry.kind == Kind::Component);
+    Ok(if document.ok() && !missing_component {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(2)

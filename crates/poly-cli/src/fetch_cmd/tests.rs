@@ -181,7 +181,7 @@ fn a_locked_tool_is_named_with_its_digest_and_an_unlocked_one_is_unresolved() {
     );
     assert_eq!(artifact.platform, "linux-x86_64");
     assert!(
-        artifact.dest.ends_with("tools/tflint/0.1.0/tflint"),
+        std::path::Path::new(&artifact.dest).ends_with("tools/tflint/0.1.0/tflint"),
         "{}",
         artifact.dest
     );
@@ -235,7 +235,11 @@ fn offline_a_missing_tool_fails_naming_it_and_where_it_would_land() {
     let (tools, _) = plan::tools(&tools_config(), &[locked_tflint("0.1.0")], Some(LINUX_TRIPLE));
     let result = fetch_tool(&tools[0], true);
     assert_eq!((result.action, result.name.as_str()), ("failed", "tflint"));
-    assert!(result.detail.unwrap().contains("tools/tflint/0.1.0/tflint"));
+    let expected = std::path::Path::new("tools")
+        .join("tflint")
+        .join("0.1.0")
+        .join("tflint");
+    assert!(result.detail.unwrap().contains(&expected.display().to_string()));
 }
 
 #[test]
