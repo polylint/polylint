@@ -207,6 +207,23 @@ fn an_empty_range_lints_nothing_and_says_so() {
 }
 
 #[test]
+fn an_empty_range_still_emits_the_document() {
+    let (dir, base) = repo();
+    let root = dir.path();
+
+    let output = poly(
+        root,
+        &["lint", "--no-cache", "--changed-since", &base, "--format", "json"],
+    );
+
+    assert_eq!(output.status.code(), Some(0), "{}", combined(&output));
+    let value: serde_json::Value =
+        serde_json::from_slice(&output.stdout).expect("a structured run always emits a document");
+    assert_eq!(value["summary"]["checked"], 0, "{value}");
+    assert_eq!(value["results"], serde_json::json!([]), "{value}");
+}
+
+#[test]
 fn a_range_that_only_deletes_files_counts_as_empty() {
     let (dir, base) = repo();
     let root = dir.path();

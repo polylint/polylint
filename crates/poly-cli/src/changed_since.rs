@@ -11,9 +11,10 @@ const DEFAULT_TO: &str = "HEAD";
 /// The files `--changed-since` selects, as paths relative to the working directory where they
 /// sit under it. `Ok(None)` when the flag is absent.
 ///
-/// Every failure, and a range that changed nothing, is an `Err` carrying the exit code the run
-/// ends with: 2 for a range that could not be resolved, 0 (after a note) for an empty one. A run
-/// that cannot name its files never falls back to linting everything.
+/// A range that could not be resolved is an `Err` carrying exit code 2. A range that changed
+/// nothing is `Some(vec![])` after a note, so the run still renders its normal empty report
+/// (a JSON or TOON consumer must always receive a document) and exits 0. A run that cannot name
+/// its files never falls back to linting everything.
 pub(crate) fn selected_paths(common: &CommonArgs) -> Result<Option<Vec<PathBuf>>, ExitCode> {
     let Some(rev) = common.changed_since.as_deref() else {
         return Ok(None);
@@ -28,7 +29,7 @@ pub(crate) fn selected_paths(common: &CommonArgs) -> Result<Option<Vec<PathBuf>>
     }
     if changed.files.is_empty() {
         eprintln!("note: no changed files between {rev} and {to}");
-        return Err(ExitCode::SUCCESS);
+        return Ok(Some(Vec::new()));
     }
     let paths = changed
         .files
