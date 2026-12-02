@@ -168,6 +168,12 @@ poly --offline components sync .   # a check only: exits 2 if something is missi
 poly --offline lint .
 ```
 
+`poly fetch` covers components and locked tools in one command. `poly fetch --plan --format json .`
+prints what is needed, with each artifact's URL and SHA-256, and touches no network; `poly fetch .`
+downloads and verifies the missing ones into the normal caches, and `poly --offline fetch .` exits 2
+naming whatever is not there. Run `poly lock` first so tools are locked (an unlocked tool is listed as
+`unresolved`).
+
 To seed a host with no network access, download the component archives from the release on a
 connected machine and import them:
 

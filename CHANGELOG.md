@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`poly fetch` lists and downloads what a run needs.** `poly fetch --plan --format json .` prints a versioned manifest
+  (`schema_version`, `artifacts`, `unresolved`) of the engine components the paths need and the tools `poly.lock`
+  pins, each with URL, SHA-256 and cache destination, without touching the network. `--platform <triple>` selects the
+  target and fails, listing the targets, when the component lock has none for it. Without `--plan` the missing
+  artifacts are downloaded and verified into the normal caches; with `--offline` it checks and exits 2 naming what is
+  missing. A tool the lock does not pin is listed under `unresolved` (run `poly lock`).
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

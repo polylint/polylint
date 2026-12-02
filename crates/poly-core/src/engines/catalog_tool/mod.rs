@@ -52,6 +52,7 @@ mod lock;
 mod recipe;
 
 pub use self::lock::{lock_satisfies, lock_tool, lockable_tools};
+pub use self::recipe::{ToolArtifact, plan_locked_tool};
 
 use self::batch_select::{scatter, select};
 use self::file_filter::FileFilter;

@@ -17,6 +17,8 @@ Commands:
   adr         Maintain an ADR log with the bundled adrlint (lock / unlock / new)
   components  Inspect and manage downloadable engine components (list / status / install / sync /
               prune)
+  fetch       List or download the components and locked tools a run needs (for offline hosts and
+              image builds)
   lock        Pin remote `extends` bases and Git hook sources in `poly.lock`
   trust       Allow this repository's config keys that run programs (or --revoke, --list, --show)
   config      Inspect the effective config and print the `poly.toml` JSON Schema

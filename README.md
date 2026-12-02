@@ -226,6 +226,8 @@ engine and the MCP server in and downloads nothing. For controlled networks:
 
 ```sh
 poly components sync .             # install what this directory needs, ahead of time
+poly fetch --plan --format json .  # list every component and locked tool a run needs, with digests
+poly fetch .                       # download and verify them (components and locked tools)
 poly components import <archive>   # seed an air-gapped host
 poly --offline lint .              # forbid every download (also POLY_OFFLINE=1)
 ```
