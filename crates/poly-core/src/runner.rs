@@ -388,10 +388,15 @@ fn assemble_lint_run(
     // Taken here for the same reason `skipped` is: a file whose every finding
     // was suppressed has nothing left to report and is dropped by the filter
     // below, which is exactly the file whose suppressions a reader most needs.
-    let suppressed: Vec<SuppressedDiagnostic> = linted
+    let mut suppressed: Vec<SuppressedDiagnostic> = linted
         .iter()
         .flat_map(|result| result.suppressed.iter().cloned())
         .collect();
+    if !env.opts.show_suppressed {
+        suppressed
+            .iter_mut()
+            .for_each(SuppressedDiagnostic::summarize_default_exclusion);
+    }
     // A fully fixed file has no diagnostics left, but dropping it here is
     // what made `--fix` silent about the files it rewrote: keep it so the
     // summary — and the JSON payload — can report the fixes.

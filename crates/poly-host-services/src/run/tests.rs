@@ -65,6 +65,7 @@ fn the_request_maps_onto_the_run_options() {
         no_cache: true,
         jobs: Some(3),
         fix_generated: true,
+        show_suppressed: true,
         config: Some("poly.toml".to_owned()),
         install: InstallMode::Never,
         ..RunRequest::default()
@@ -76,7 +77,7 @@ fn the_request_maps_onto_the_run_options() {
         !options.force_exclude,
         "include_excluded beats [discovery] force_exclude"
     );
-    assert!(options.no_cache && options.fix_generated && options.explicit_config);
+    assert!(options.no_cache && options.fix_generated && options.explicit_config && options.show_suppressed);
     assert_eq!(options.jobs, Some(3));
     assert_eq!(
         options.on_missing,

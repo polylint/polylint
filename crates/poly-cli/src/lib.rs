@@ -190,6 +190,16 @@ pub struct CommonArgs {
     #[arg(long)]
     pub fix_generated: bool,
 
+    /// List the finding and the matched glob of every default path exclusion under `suppressed`.
+    ///
+    /// A rule's own `ignores:` globs can drop thousands of findings, so by default
+    /// those entries stay `path`, `code` and `reason`. Inline `poly: allow[...]`
+    /// and `[per-file-ignores]` suppressions always carry the finding itself,
+    /// the directive's reason text and line, or the glob that matched. Only
+    /// `poly lint` reports suppressions.
+    #[arg(long)]
+    pub show_suppressed: bool,
+
     /// Restrict the run to the named engines, by the tool id you configure them
     /// under (`ruff`, `typos`, `oxc`, …). Repeatable and comma-separated.
     ///
@@ -686,6 +696,7 @@ fn run_request(common: &CommonArgs) -> RunRequest {
         no_cache: common.no_cache,
         jobs: common.jobs,
         fix_generated: common.fix_generated,
+        show_suppressed: common.show_suppressed,
         debug: global().debug,
     }
 }

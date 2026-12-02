@@ -41,6 +41,12 @@ These work on every subcommand, before or after it (`poly --color never lint` an
 A dry run is the default for `poly fmt`; `--fix` writes and exits `0` on success. `poly fmt --check`
 was removed: it is still accepted for one major version, hidden, and fails with a hint to drop it.
 
+### Suppressions
+
+| Flag | Effect |
+| --- | --- |
+| `--show-suppressed` | `poly lint` only. List the finding and the matched glob of every default path exclusion under `suppressed`; by default those entries stay `path`, `code` and `reason`. |
+
 ### Generated files
 
 | Flag | Effect |

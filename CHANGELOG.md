@@ -7,6 +7,16 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **A `suppressed` entry names the finding and the evidence of the suppression.** Inline and `[per-file-ignores]`
+  entries now carry the diagnostic the run found (`engine`, `severity`, `title`, `span`, ...), flattened into the entry,
+  so each matches one finding in what `results` would have held. An inline entry adds `justification`, the directive's
+  reason text, and `directive_span`, its line; a per-file-ignore entry adds `matched`, the glob. A rule's default path
+  exclusions keep the compact `path`/`code`/`reason` form unless the run passes `--show-suppressed` (MCP
+  `show_suppressed`). A run that suppressed nothing serializes as before. Library users: `SuppressedDiagnostic::code`
+  is now the `code()` accessor, and the type is no longer `PartialEq`/`Eq`.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

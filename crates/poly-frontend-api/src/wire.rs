@@ -123,6 +123,9 @@ pub struct RunRequest {
     /// Also rewrite hash-stamped generated files.
     #[serde(default)]
     pub fix_generated: bool,
+    /// `lint` only: list the finding and matched glob of each default path exclusion in `suppressed`.
+    #[serde(default)]
+    pub show_suppressed: bool,
     /// Attach per-engine debug records (cache hits, timings).
     #[serde(default)]
     pub debug: bool,
