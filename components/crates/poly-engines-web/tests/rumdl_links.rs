@@ -1,7 +1,6 @@
 //! Link and anchor checking in the rumdl backend: what the per-file pass already reports
 //! (`MD057`, same-file `MD051`), and the opt-in cross-file `MD051` project check, first driven
 //! through the engine and then through the pipeline to prove the cached result follows the target file.
-#![allow(unsafe_code, reason = "POLY_CACHE_HOME is set once, before any thread reads it")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -164,31 +163,14 @@ fn run(root: &Path) -> Vec<(String, u32)> {
     found
 }
 
-/// Points every run in this binary at one private cache directory. Both pipeline tests call it
-/// first; the `OnceLock` makes the first call set `POLY_CACHE_HOME` and later calls no-ops, so the
-/// variable never changes once a lint run may be reading it.
-fn isolate_cache() {
-    static CACHE_HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
-    CACHE_HOME.get_or_init(|| {
-        let dir = tempfile::tempdir().expect("cache dir");
-        // SAFETY: runs inside the `OnceLock` initialiser, which every test in this binary passes
-        // through before its first lint run, so no run reads the variable while it is written.
-        unsafe {
-            std::env::set_var("POLY_CACHE_HOME", dir.path());
-        }
-        dir
-    });
-}
-
 /// Editing the target file must re-run the check: the result is cached on every Markdown file the
 /// check saw, so a stale entry would keep reporting the old verdict.
 #[test]
 fn editing_the_target_file_invalidates_the_cached_result() {
-    isolate_cache();
     let project = tempfile::tempdir().expect("project");
     fs::write(
         project.path().join("poly.toml"),
-        "[workspace]\nroot = true\n\n[engines.rumdl]\ncross_file_links = true\n",
+        "[workspace]\nroot = true\n\n[cache]\ndir = \"cache\"\n\n[engines.rumdl]\ncross_file_links = true\n",
     )
     .expect("write config");
     fs::write(
@@ -257,9 +239,12 @@ fn md057(root: &Path) -> Vec<(String, u32)> {
 /// `MD057` reads the filesystem, so its cached verdict must follow the link target being created or deleted.
 #[test]
 fn creating_or_deleting_a_link_target_invalidates_the_cached_md057_verdict() {
-    isolate_cache();
     let project = tempfile::tempdir().expect("project");
-    fs::write(project.path().join("poly.toml"), "[workspace]\nroot = true\n").expect("write config");
+    fs::write(
+        project.path().join("poly.toml"),
+        "[workspace]\nroot = true\n\n[cache]\ndir = \"cache\"\n",
+    )
+    .expect("write config");
     fs::write(project.path().join("a.md"), "# A\n\nSee [b](b.md).\n").expect("write");
     let broken = [("a.md".to_owned(), 3)];
 
