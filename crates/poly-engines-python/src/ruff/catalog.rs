@@ -2,8 +2,10 @@
 //! without linting a file.
 //!
 //! A rule is listed under the code ruff reports it with (`F401`), which is the `code` of its
-//! findings. A rule that ruff has removed, or that has no code, cannot produce a finding and is
-//! left out.
+//! findings. A rule that ruff has removed is left out. A rule that ruff has not given a code yet
+//! (a preview rule such as `unnecessary-regular-expression-compile`) is listed under its
+//! kebab-case name: ruff can still report it, so hiding it from `--all` would misstate the
+//! catalog.
 
 use poly_engine_api::engine::{RuleCatalog, RuleDescriptor, Severity};
 use ruff_linter::registry::Rule;
@@ -24,7 +26,11 @@ fn descriptor(rule: Rule) -> Option<RuleDescriptor> {
     if rule.is_removed() {
         return None;
     }
-    let code = rule.noqa_code()?.to_string();
+    // A preview rule may not have a `noqa` code yet. Ruff still names, documents and reports it,
+    // so list it under that name rather than dropping a rule the engine can produce.
+    let code = rule
+        .noqa_code()
+        .map_or_else(|| rule.name().as_str().to_owned(), |code| code.to_string());
     Some(RuleDescriptor {
         default_severity: advisory_severity(Some(&code), Severity::Error),
         description: summary(rule.explanation()),
@@ -82,6 +88,21 @@ mod tests {
             .find(|rule| rule.code == "SIM102")
             .expect("SIM102 is listed");
         assert_eq!(rule.default_severity, Severity::Warning);
+    }
+
+    #[test]
+    fn a_rule_without_a_noqa_code_is_listed_under_its_name() {
+        let rules = RuffEngine.rules();
+        let rule = rules
+            .iter()
+            .find(|rule| rule.code == "unnecessary-regular-expression-compile")
+            .expect("a code-less preview rule is listed under its kebab-case name");
+        assert!(
+            rule.url
+                .as_deref()
+                .is_some_and(|url| url.ends_with("/rules/unnecessary-regular-expression-compile"))
+        );
+        assert!(rule.description.is_some());
     }
 
     #[test]
