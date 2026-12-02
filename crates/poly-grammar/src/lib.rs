@@ -195,14 +195,17 @@ pub fn language(name: &str) -> Option<Language> {
 }
 
 fn resolve(name: &str) -> Result<Language, GrammarError> {
-    // `has_parser` answers from the static table and the download cache and never
+    // Verify the cache before asking the pack to load anything: `has_parser` itself loads a
+    // dynamic library, so an untrusted cached parser must be gated first (`require_trusted`
+    // never loads one). A bundled or not-yet-downloaded grammar passes without a gate.
+    require_trusted(&[name])?;
+    // `has_parser` answers from the static table and the verified download cache and never
     // fetches; `get_language` would take the download lock and hit the network.
     if let Some(error) = offline_gate(name, poly_config::network::offline(), || {
         tree_sitter_language_pack::has_parser(name)
     }) {
         return Err(error);
     }
-    require_trusted(&[name])?;
     tree_sitter_language_pack::get_language(name).map_err(|error| classify(name, &error))
 }
 
@@ -222,7 +225,11 @@ pub fn prefetch(names: &[&str]) -> Result<(), GrammarError> {
 /// into the binary needs none.
 fn require_trusted(names: &[&str]) -> Result<(), GrammarError> {
     let downloaded = tree_sitter_language_pack::downloaded_languages();
-    let from_cache = |name: &str| !tree_sitter_language_pack::has_parser(name) || downloaded.iter().any(|d| d == name);
+    // A name the pack knows and that has a library in the download cache must pass the digest
+    // gate. `has_language` (a static table) is safe; `has_parser` is not, because it loads the
+    // library it finds, so it is never part of this decision. An unknown name is settled by
+    // `get_language` as `Unknown` without touching the gate.
+    let from_cache = |name: &str| tree_sitter_language_pack::has_language(name) && downloaded.iter().any(|d| d == name);
     let Some(name) = names.iter().copied().find(|name| from_cache(name)) else {
         return Ok(());
     };

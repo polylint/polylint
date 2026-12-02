@@ -91,9 +91,16 @@ pub fn sync(names: &[String], offline: bool) -> Vec<GrammarStatus> {
 
 fn fetch_missing(names: &[String]) -> Result<(), String> {
     let downloaded = tree_sitter_language_pack::downloaded_languages();
+    // An online sync also verifies a cache that exists without its manifest or verification
+    // marker: the gate fetches the missing metadata, which a read-only offline sync never does.
     let missing: Vec<&str> = names
         .iter()
-        .filter(|name| inspect(name, &downloaded) == GrammarState::Missing)
+        .filter(|name| {
+            matches!(
+                inspect(name, &downloaded),
+                GrammarState::Missing | GrammarState::Untrusted(_)
+            )
+        })
         .map(String::as_str)
         .collect();
     if missing.is_empty() {
