@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **Quality findings carry their measured value in `metadata`.** `file-too-long`, `function-too-long`,
+  `type-too-long`, `too-many-parameters`, `nesting-too-deep` and `cyclomatic-complexity` now set `value`, `threshold`,
+  `unit` (`lines`, `params`, `depth` or `complexity`) and `symbol` (the enclosing function, method or type; absent for
+  file-level and anonymous findings), so a consumer no longer parses the title. Titles and default pretty output are
+  unchanged; JSON and `--verbose` output gain the entries. The quality engine version is bumped, so cached results
+  from before the change are not served.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

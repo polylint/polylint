@@ -61,6 +61,7 @@ mod metrics;
 pub mod nesting;
 mod scan;
 pub mod settings;
+mod symbol;
 pub mod test_files;
 mod walk;
 
@@ -80,8 +81,7 @@ use settings::Settings;
 /// Cache-key version. Bump whenever `tree-sitter-language-pack` is upgraded
 /// (grammars can change) or this engine's own detection/threshold logic
 /// changes in a way that alters output.
-const QUALITY_VERSION: &str =
-    "quality-6+parse-limit+tslp1.25.2+no-rust-allow+max-in-title+no-prose-lazy-ignore+uncollected-test-file+cols1";
+const QUALITY_VERSION: &str = "quality-6+parse-limit+tslp1.25.2+no-rust-allow+max-in-title+no-prose-lazy-ignore+uncollected-test-file+cols1+measured-metadata";
 
 /// A grammar's pooled parser and its kind-class table, both built once per thread,
 /// and the grammar itself, which keys the lint pass's shared tree (ADR 0057).
@@ -258,7 +258,7 @@ fn run_structural_rules(grammar: &str, src: &SourceFile, settings: &Settings, di
         let root = tree.root_node();
         let source = src.content.as_bytes();
 
-        metrics::check_definitions(grammar, root, source, &src.language, settings, diagnostics);
+        metrics::check_definitions(grammar, root, &src.content, &src.language, settings, diagnostics);
 
         let nesting = settings.nesting_too_deep.enabled && !family::is_deferred(Rule::NestingTooDeep, &src.language);
         let complexity =
@@ -276,6 +276,7 @@ fn run_structural_rules(grammar: &str, src: &SourceFile, settings: &Settings, di
                 diagnostics.push(metrics::nesting_diagnostic(
                     finding,
                     &index,
+                    &src.content,
                     settings.nesting_too_deep.threshold,
                 ));
             }
@@ -283,6 +284,7 @@ fn run_structural_rules(grammar: &str, src: &SourceFile, settings: &Settings, di
                 diagnostics.push(metrics::complexity_diagnostic(
                     finding,
                     &index,
+                    &src.content,
                     settings.cyclomatic_complexity.threshold,
                 ));
             }

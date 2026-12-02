@@ -35,6 +35,8 @@ pub struct ComplexityFinding {
     pub start_byte: usize,
     /// See [`ComplexityFinding::start_byte`].
     pub end_byte: usize,
+    /// Byte range of the function's name, `None` for an anonymous function.
+    pub symbol: Option<(usize, usize)>,
 }
 
 /// Walk `root` and collect every cyclomatic-complexity finding for `grammar`.
@@ -51,6 +53,7 @@ struct Scope {
     count: usize,
     start_byte: usize,
     end_byte: usize,
+    symbol: Option<(usize, usize)>,
 }
 
 /// Incremental complexity state driven by [`super::scan`]'s shared traversal.
@@ -88,6 +91,7 @@ impl ComplexityWalk {
                 count: 1,
                 start_byte: node.start_byte(),
                 end_byte: node.end_byte(),
+                symbol: super::symbol::name_range(node),
             });
         }
         if info.construct.decision {
@@ -114,6 +118,7 @@ impl ComplexityWalk {
                 complexity: scope.count,
                 start_byte: scope.start_byte,
                 end_byte: scope.end_byte,
+                symbol: scope.symbol,
             });
         }
     }

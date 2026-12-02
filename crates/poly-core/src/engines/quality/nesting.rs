@@ -32,6 +32,8 @@ pub struct NestingFinding {
     pub start_byte: usize,
     /// See [`NestingFinding::start_byte`].
     pub end_byte: usize,
+    /// Byte range of the nearest enclosing named function, method or type.
+    pub symbol: Option<(usize, usize)>,
 }
 
 /// Walk `root` and collect every nesting-too-deep finding for `grammar`.
@@ -75,6 +77,10 @@ impl<'g> NestingWalk<'g> {
                 depth: next_depth,
                 start_byte: node.start_byte(),
                 end_byte: node.end_byte(),
+                symbol: ancestors
+                    .iter()
+                    .rev()
+                    .find_map(|ancestor| super::symbol::name_range(*ancestor)),
             });
         }
     }
