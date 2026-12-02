@@ -28,7 +28,9 @@ test("registers bundled skills and MCP through the OpenCode v2 API", async () =>
   assert.equal(out.skills.length, 5);
   assert.equal(out.commands.length, 2);
   assert.equal(Object.keys(out.mcp).length, 1);
-  assert.deepEqual(out.mcp["poly"].command, ["poly", "mcp"]);
+  assert.equal(out.mcp["poly"].command.length, 2);
+  assert.match(out.mcp["poly"].command[0], /scripts\/mcp-launch\.sh$/);
+  assert.equal(out.mcp["poly"].command[1], "mcp");
   assert.equal(
     out.skills.every((skill) => skill.id.startsWith("poly/")),
     true,
