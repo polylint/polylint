@@ -769,6 +769,10 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
     if poly_config::network::offline() {
         return;
     }
+    if let Err(error) = poly_grammar::prepare() {
+        tracing::warn!(%error, "tier-2 grammar prefetch skipped");
+        return;
+    }
     let grammars: FxHashSet<&str> = plans
         .iter()
         .filter(|(_, engine_plans)| engine_plans.iter().any(|plan| plan.engine.name() == "treesitter"))

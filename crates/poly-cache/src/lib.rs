@@ -133,6 +133,7 @@ mod engine_data;
 mod maintenance;
 pub mod permissions;
 mod presence;
+pub mod private_root;
 mod stat_index;
 
 use presence::PresenceIndex;

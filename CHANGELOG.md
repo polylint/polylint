@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
+  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
+  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
+  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
+  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
+  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0084.
+
 ### Fixed
 
 - **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
