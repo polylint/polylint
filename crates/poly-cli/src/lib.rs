@@ -33,6 +33,7 @@ mod missing_paths;
 pub mod polylock;
 pub mod progress;
 pub mod remote;
+pub mod report_scope;
 pub mod rules_cmd;
 mod timings;
 pub mod trust_cmd;
@@ -342,6 +343,29 @@ pub struct LintArgs {
     #[arg(long, value_enum, default_value_t = WorkspaceMode::Auto, value_name = "WHEN")]
     pub workspace: WorkspaceMode,
 
+    /// Which findings of a `--changed-since` run are reported.
+    ///
+    /// `files` (the default) reports every finding in a changed file. `hunks` keeps the
+    /// findings that overlap a changed hunk, widened by `--hunk-context` lines on each side.
+    /// `lines` keeps the findings whose span intersects an added or modified line. Engines
+    /// still analyse whole files; the rest are not reported but counted as `out_of_scope` in the
+    /// `scope` block of the JSON and TOON document, and each reported finding carries
+    /// `in_scope: true`. A finding with no location is kept and marked `scope: "project"`. A
+    /// pure deletion has no changed line: `lines` ignores it, `hunks` takes the lines on either
+    /// side. Findings of the whole-project phase (`--workspace always`) are not scoped.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "SCOPE",
+        requires = "changed_since",
+        conflicts_with = "fix"
+    )]
+    pub report_scope: Option<report_scope::ReportScope>,
+
+    /// Lines of context on each side of a changed hunk (`--report-scope hunks`, default 0).
+    #[arg(long, value_name = "N", requires = "report_scope")]
+    pub hunk_context: Option<u32>,
+
     /// Flags shared with `poly fmt`.
     #[command(flatten)]
     pub common: CommonArgs,
@@ -370,6 +394,10 @@ pub struct FmtArgs {
 pub fn run_lint(args: LintArgs) -> ExitCode {
     let no_workspace = args.workspace == WorkspaceMode::Never;
     let force_workspace = args.workspace == WorkspaceMode::Always;
+    let scope_request = match report_scope::request(args.report_scope, args.hunk_context) {
+        Ok(request) => request,
+        Err(code) => return code,
+    };
     let common = args.common;
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
@@ -453,19 +481,24 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             run
         },
     );
-    let run = match run {
+    let mut run = match run {
         Ok(run) => run,
         Err(e) => {
             eprintln!("error: {e:#}");
             return ExitCode::from(2);
         }
     };
+    let scope = match scope_request.map(|request| report_scope::apply(&mut run, &common, request)) {
+        Some(Err(code)) => return code,
+        Some(Ok(applied)) => Some(applied),
+        None => None,
+    };
     let results = &run.results;
 
     let _ = match common.format {
         OutputFormat::Pretty => report::report_lint_pretty_run(&run, verbosity),
         OutputFormat::Json => {
-            if let Err(code) = emit_structured(report::report_lint_json_run(&run)) {
+            if let Err(code) = emit_structured(report_scope::render(&run, scope, OutputFormat::Json)) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
@@ -475,7 +508,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
         OutputFormat::Toon => {
-            if let Err(code) = emit_structured(report::report_lint_toon_run(&run)) {
+            if let Err(code) = emit_structured(report_scope::render(&run, scope, OutputFormat::Toon)) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);

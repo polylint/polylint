@@ -27,11 +27,13 @@ use tracing::instrument;
 use crate::fs::PathClean as _;
 use crate::process::{Cmd, Error as ProcessError, StatusError};
 
+mod hunks;
 mod index;
 mod revision;
 #[cfg(test)]
 mod testutil;
 
+pub use self::hunks::{ChangedHunks, Hunk, changed_hunks};
 pub(crate) use self::index::{
     StagedEntry, add, checkout_index_paths, is_safe_relative_path, list_staged_entries, list_submodule_gitlinks,
     stage_contents_from, staged_blob_hashes, staged_blobs, worktree_digest,

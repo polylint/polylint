@@ -98,6 +98,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0081](0081-polylint-js-types-published-type-facts.md) | skif's Type-Aware Analysis Is the Published Crate `polylint-js-types` | Accepted |
 | [0082](0082-poly-lock-follows-moved-hook-source-tags.md) | `poly lock` Follows Moved Hook Source Tags | Accepted |
 | [0083](0083-changed-since-narrows-a-run-to-a-revision-range.md) | `--changed-since` Narrows a Run to a Revision Range | Accepted |
+| [0084](0084-report-scope-filters-findings-by-changed-lines.md) | `--report-scope` Filters Findings by Changed Lines | Accepted |
 
 ## Conventions
 

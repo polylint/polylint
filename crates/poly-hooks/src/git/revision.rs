@@ -86,6 +86,23 @@ fn git_stdout(summary: &str, root: &Path, args: &[&str]) -> Result<Option<String
         .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string()))
 }
 
+/// The top-level directory of the repository `root` is in.
+pub(super) fn repository_top(root: &Path) -> Result<PathBuf, Error> {
+    git_stdout("find the repository root", root, &["rev-parse", "--show-toplevel"])?
+        .map(PathBuf::from)
+        .ok_or_else(|| {
+            Error::ChangedSince(format!(
+                "{} is not inside a git repository, so --changed-since has nothing to compare",
+                root.display()
+            ))
+        })
+}
+
+/// Whether `rev` and `to` share a merge base.
+pub(super) fn has_merge_base(rev: &str, to: &str, root: &Path) -> Result<bool, Error> {
+    Ok(git_stdout("find the merge base", root, &["merge-base", rev, to])?.is_some())
+}
+
 /// The files changed between `merge-base(rev, to)` and `to` that exist in the working tree.
 ///
 /// Fails, never falls back to "everything", when `root` is not in a git repository, when
@@ -96,12 +113,7 @@ fn git_stdout(summary: &str, root: &Path, args: &[&str]) -> Result<Option<String
 pub fn changed_since(rev: &str, to: &str, root: &Path) -> Result<ChangedFiles, Error> {
     validate_revision(rev)?;
     validate_revision(to)?;
-    let Some(top) = git_stdout("find the repository root", root, &["rev-parse", "--show-toplevel"])? else {
-        return Err(Error::ChangedSince(format!(
-            "{} is not inside a git repository, so --changed-since has nothing to compare",
-            root.display()
-        )));
-    };
+    let top = repository_top(root)?;
     for name in [rev, to] {
         let spec = format!("{name}^{{commit}}");
         let resolved = git_stdout("resolve a revision", root, &["rev-parse", "--verify", "--quiet", &spec])?;
@@ -123,7 +135,7 @@ pub fn changed_since(rev: &str, to: &str, root: &Path) -> Result<ChangedFiles, E
         }
     }
 
-    let has_merge_base = git_stdout("find the merge base", root, &["merge-base", rev, to])?.is_some();
+    let has_merge_base = has_merge_base(rev, to, root)?;
     if !has_merge_base
         && git_stdout(
             "detect a shallow clone",
@@ -138,7 +150,6 @@ pub fn changed_since(rev: &str, to: &str, root: &Path) -> Result<ChangedFiles, E
         )));
     }
 
-    let top = PathBuf::from(top);
     let files = get_changed_files(rev, to, root)?
         .into_iter()
         .map(|relative| top.join(relative))

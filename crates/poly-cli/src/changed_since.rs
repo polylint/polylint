@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use crate::{CommonArgs, EXIT_NOT_VERIFIED};
 
 /// The end of the range when `--to` is not given.
-const DEFAULT_TO: &str = "HEAD";
+pub(crate) const DEFAULT_TO: &str = "HEAD";
 
 /// The files `--changed-since` selects, as paths relative to the working directory where they
 /// sit under it. `Ok(None)` when the flag is absent.

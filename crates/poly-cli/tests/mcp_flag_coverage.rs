@@ -53,6 +53,11 @@ const COVERAGE: &[(&str, Coverage)] = &[
         Excluded("CLI only for now: the MCP tools take explicit `paths`"),
     ),
     ("to", Excluded("the end of the `--changed-since` range")),
+    (
+        "report-scope",
+        Excluded("CLI only: scopes a `--changed-since` run, which the MCP tools do not take"),
+    ),
+    ("hunk-context", Excluded("widens `--report-scope hunks`")),
     ("check", Excluded("removed flag, kept hidden for its error message")),
     ("timings", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
