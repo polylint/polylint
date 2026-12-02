@@ -7,6 +7,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`poly lint --format sarif` writes a SARIF 2.1.0 log.** One document on stdout, for GitHub code scanning and IDE
+  viewers, validated against the official schema. Each finding is a result with a rule index, a mapped level
+  (`info` and `hint` are both `note`) and a relative location; suppressed findings carry `suppressions`; skipped
+  files, run errors and degraded tools are invocation notifications, and `executionSuccessful` is false when the run
+  exits 2. `poly fmt`, `poly cache`, `poly components` and `poly rules list` reject `--format sarif` with an error.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

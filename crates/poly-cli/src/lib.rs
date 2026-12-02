@@ -125,6 +125,27 @@ pub enum OutputFormat {
     Json,
     /// TOON (Token-Oriented Object Notation).
     Toon,
+    /// SARIF 2.1.0, for `poly lint` only.
+    Sarif,
+}
+
+impl OutputFormat {
+    /// The error for a command that does not write SARIF, or `Ok` for any other format.
+    ///
+    /// `OutputFormat` is shared by every command with a `--format` flag, but a SARIF log describes
+    /// lint findings only; the other commands call this before they render.
+    ///
+    /// # Errors
+    ///
+    /// When the format is [`OutputFormat::Sarif`].
+    pub fn reject_sarif(self, command: &str) -> anyhow::Result<()> {
+        match self {
+            Self::Sarif => anyhow::bail!(
+                "`--format sarif` is only supported by `poly lint`, not `poly {command}`; use pretty, json or toon"
+            ),
+            Self::Pretty | Self::Json | Self::Toon => Ok(()),
+        }
+    }
 }
 
 /// Flags shared by `lint` and `fmt`.
@@ -465,6 +486,31 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             report::eprint_lint_errors(&run.errors);
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
+        OutputFormat::Sarif => {
+            let root = match std::env::current_dir() {
+                Ok(root) => root,
+                Err(error) => {
+                    eprintln!("error: cannot resolve the working directory for SARIF paths: {error}");
+                    return ExitCode::from(EXIT_NOT_VERIFIED);
+                }
+            };
+            let context = report::SarifContext {
+                tool_version: env!("CARGO_PKG_VERSION"),
+                root: &root,
+                execution_successful: !matches!(
+                    Verdict::of_lint(&run, run_request(&common).max_skips),
+                    Verdict::NotVerified(_)
+                ),
+            };
+            if let Err(code) = emit_structured(report::report_lint_sarif_run(&run, &context)) {
+                return ExitCode::from(code);
+            }
+            report::eprint_discovery_note(&run.discovery, verbosity);
+            report::eprint_skip_note(&run.skipped, verbosity);
+            report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
+            report::eprint_lint_errors(&run.errors);
+            results.iter().map(|r| r.diagnostics.len()).sum()
+        }
     };
 
     // Reported here, folded into the exit code at the end: a strictness flag
@@ -578,6 +624,10 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_VERIFIED);
     }
     let common = &args.common;
+    if let Err(error) = common.format.reject_sarif("fmt") {
+        eprintln!("error: {error}");
+        return ExitCode::from(2);
+    }
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
@@ -599,6 +649,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
+                OutputFormat::Sarif => unreachable!("rejected before the run"),
                 OutputFormat::Pretty => report::report_format_pretty_run(&run, !write, verbosity),
                 OutputFormat::Json => {
                     if let Err(code) = emit_structured(report::report_format_json_run(&run)) {

@@ -144,6 +144,7 @@ fn run_test(dirs: Vec<String>) -> Result<ExitCode> {
 }
 
 fn run_list(args: RulesListArgs) -> Result<ExitCode> {
+    args.format.reject_sarif("rules list")?;
     let report = report_for(&args.dirs, false)?;
     let document = RulesListDocument {
         dirs: &report.dirs,
@@ -158,6 +159,7 @@ fn run_list(args: RulesListArgs) -> Result<ExitCode> {
         }
         OutputFormat::Json => report::render_json(&document),
         OutputFormat::Toon => report::render_toon(&document),
+        OutputFormat::Sarif => unreachable!("rejected above"),
     };
     match crate::emit_structured(rendered) {
         Ok(()) => Ok(ExitCode::SUCCESS),
