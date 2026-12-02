@@ -52,6 +52,10 @@ pub struct NestingWalk<'g> {
     grammar: &'g str,
     threshold: usize,
     depths: Vec<usize>,
+    /// Whether each entered node is a function/type boundary (`NestRole::Reset`), aligned with
+    /// `depths`. A finding names the nearest boundary, not the nearest ancestor with a `name`
+    /// field — a Java `for (int item : xs)` has one, and it is not the symbol under test.
+    scopes: Vec<bool>,
     /// Findings in pre-order.
     pub findings: Vec<NestingFinding>,
 }
@@ -63,6 +67,7 @@ impl<'g> NestingWalk<'g> {
             grammar,
             threshold,
             depths: Vec::new(),
+            scopes: Vec::new(),
             findings: Vec::new(),
         }
     }
@@ -72,15 +77,18 @@ impl<'g> NestingWalk<'g> {
         let depth = self.depths.last().copied().unwrap_or(0);
         let next_depth = next_depth(node, ancestors, self.grammar, role, depth);
         self.depths.push(next_depth);
+        self.scopes.push(role == NestRole::Reset);
         if next_depth > self.threshold && next_depth > depth {
+            let symbol = self.scopes[..self.scopes.len() - 1]
+                .iter()
+                .rposition(|is_scope| *is_scope)
+                .and_then(|index| ancestors.get(index))
+                .and_then(|ancestor| super::symbol::name_range(*ancestor));
             self.findings.push(NestingFinding {
                 depth: next_depth,
                 start_byte: node.start_byte(),
                 end_byte: node.end_byte(),
-                symbol: ancestors
-                    .iter()
-                    .rev()
-                    .find_map(|ancestor| super::symbol::name_range(*ancestor)),
+                symbol,
             });
         }
     }
@@ -88,6 +96,7 @@ impl<'g> NestingWalk<'g> {
     /// Called on leaving the node last entered and not yet left.
     pub fn leave(&mut self) {
         self.depths.pop();
+        self.scopes.pop();
     }
 }
 
@@ -321,6 +330,28 @@ function outer(items: number[]) {
         // threshold 4 (needs strict >).
         assert_eq!(max_depth("rust", tree.root_node()), 4);
         assert!(analyze("rust", tree.root_node(), 4).is_empty());
+    }
+
+    #[test]
+    fn a_finding_names_the_enclosing_method_not_the_loop_variable() {
+        // A Java enhanced-for declares a `name` field (`item`), which used to be the first
+        // ancestor with a name; the symbol must be the method under test.
+        let java = "class C {\n    void deep(int[] xs) {\n        for (int item : xs) {\n            if (item > 0) {\n                if (item > 1) {}\n            }\n        }\n    }\n}\n";
+        let tree = parse("java", java);
+        let mut findings = analyze("java", tree.root_node(), 2);
+        assert_eq!(findings.len(), 1);
+        let (start, end) = findings.remove(0).symbol.expect("the method's name");
+        assert_eq!(&java[start..end], "deep");
+    }
+
+    #[test]
+    fn an_arrow_function_takes_its_binding_name_not_a_parameter() {
+        let source = "const f = (x) => {\n  if (x) {\n    if (x) {}\n  }\n};\n";
+        let tree = parse("javascript", source);
+        let mut findings = analyze("javascript", tree.root_node(), 1);
+        assert_eq!(findings.len(), 1);
+        let (start, end) = findings.remove(0).symbol.expect("the binding's name");
+        assert_eq!(&source[start..end], "f");
     }
 
     #[test]

@@ -58,6 +58,15 @@ fn declared_name(node: Node) -> Option<(usize, usize)> {
 
 fn is_declaration(node: Node) -> bool {
     let kind = node.kind();
+    // A function or lambda *expression* declares no name of its own: `const f = () => {}` takes
+    // the binding's name, which `bound_name` resolves. Treating it as a declaration returned its
+    // first parameter or body identifier instead.
+    if matches!(
+        kind,
+        "arrow_function" | "function_expression" | "generator_function" | "lambda"
+    ) {
+        return false;
+    }
     NAMED_KIND_PARTS.iter().any(|part| kind.contains(part))
 }
 
