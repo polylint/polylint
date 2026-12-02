@@ -84,6 +84,14 @@ fn an_exited_output_reports_its_code_and_names_the_failure() {
 }
 
 #[test]
+fn a_nonzero_code_that_does_not_fit_a_unix_status_is_still_a_failure() {
+    let output = ToolOutput::exited(256, Vec::new(), Vec::new());
+
+    assert!(!output.status.success(), "256 must not collapse to the success status");
+    assert!(!output.failure("t").to_string().ends_with("status 0"));
+}
+
+#[test]
 fn budgets_pick_the_override_of_their_kind() {
     let slow = ToolBudget::new(None, 10);
     let budgets = ToolBudgets {
