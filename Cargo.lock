@@ -6122,6 +6122,7 @@ dependencies = [
  "poly-config",
  "poly-core",
  "poly-frontend-api",
+ "poly-grammar",
  "poly-hooks",
  "poly-host-services",
  "poly-mcp",

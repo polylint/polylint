@@ -149,6 +149,15 @@ pub fn main() -> ExitCode {
     let debug = cli.global.debug;
     let mcp_config = cli.global.config.clone();
     cli.global.install();
+    // The grammar cache and mirror are process-wide, and the pack accepts a mirror only through
+    // the environment. Establish both here, after the flags are parsed (offline is known) and
+    // before any worker pool exists, so a later lookup never mutates the environment. A library
+    // embedder that calls poly_core directly must call `poly_grammar::prepare()` itself before
+    // starting threads.
+    if let Err(error) = poly_grammar::prepare() {
+        eprintln!("error: {error}");
+        return ExitCode::from(2);
+    }
     match cli.command {
         Command::Lint(args) => run_lint(args),
         Command::Fmt(args) => run_fmt(args),
