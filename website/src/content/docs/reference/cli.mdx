@@ -182,8 +182,9 @@ they exist to close is a consumer reading a clean-looking list and concluding th
 ```
 
 `status` is `clean`, `findings` or `not_verified`, the outcome the [exit code](#exit-codes) reports (0, 1, 2)
-for a run whose exit code depends only on the run. `findings` says whether the run found anything even when
-`status` is `not_verified`, which the exit code cannot say. Each `reasons` entry has a closed `kind`
+for a run whose exit code depends only on the run. `findings` says whether the run found anything the exit code
+counts — an error-severity lint finding or formatting drift — even when `status` is `not_verified`; warning-severity
+findings alone leave it `false`, exactly as they leave the exit code at 0. Each `reasons` entry has a closed `kind`
 (`run_errors`, `component_missing`, `skips_over_budget`, `workspace_tool_failed`), the `detail` the CLI prints and,
 where it counts something, a `count`. `skips_over_budget` is judged under `--deny-skips` / `--max-skips`. The
 document carries no exit code: a whole-project tool failing after the document is written, a serialization

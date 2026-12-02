@@ -16,9 +16,10 @@ JSON had to reproduce the verdict logic and parse prose to learn why a run was n
 
 - **The document carries `verdict: {status, findings, reasons}`.** `status` is `clean`, `findings` or
   `not_verified`, the outcome the exit code reports for a run whose exit code depends only on the run. `findings` is
-  true when the run found anything, also under `not_verified`. Each reason has a closed `kind`, the `detail` the CLI
-  prints and an optional `count`. Reason kinds: `run_errors`, `component_missing`, `skips_over_budget`,
-  `workspace_tool_failed`.
+  true when the run has an error-severity lint finding or formatting drift, the same threshold the exit code uses,
+  also under `not_verified`; warning-severity findings alone leave it false. Each reason has a closed `kind`, the
+  `detail` the CLI prints and an optional `count`. Reason kinds: `run_errors`, `component_missing`,
+  `skips_over_budget`, `workspace_tool_failed`.
 - **The document carries no exit code.** The exit code also depends on what a document cannot contain: a
   whole-project tool failing after the document is written, a serialization failure and `--fail-on`. The document
   states the verdict and the CLI maps it.
