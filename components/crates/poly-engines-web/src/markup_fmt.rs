@@ -74,7 +74,7 @@ pub struct MarkupFmtEngine;
 /// Bumped suffix to +opts-1 after exposing full LanguageOptions (options were
 /// previously ignored — existing caches must be invalidated).
 const VERSION: &str =
-    "0.28.0+opts-2+tmpltarget-2+embedded-oxc-3+rev:0601085+syntax-skip-2+script-fmt-2+tmpl-guard-1+embed-dedent-1";
+    "0.28.0+opts-2+tmpltarget-2+embedded-oxc-3+rev:0601085+syntax-skip-2+script-fmt-2+tmpl-guard-1+embed-dedent-2";
 
 /// Reason reported when a general-purpose template does not render markup.
 const NON_MARKUP_TEMPLATE_SKIP: &str = "template does not render markup";
@@ -169,7 +169,7 @@ impl Engine for MarkupFmtEngine {
             embedded_scratch.globals.line_length = hints.print_width;
             let embedded_scratch = &*embedded_scratch;
             if let Some(ext) = script_ext(&src.language, &src.content, code, &hints) {
-                let dedented = dedent(code);
+                let dedented = dedent(code, EmbedKind::Script);
                 let formatted = super::oxc::with_arena(|allocator| {
                     super::oxc::format_embedded_js(
                         allocator,
@@ -193,7 +193,7 @@ impl Engine for MarkupFmtEngine {
             {
                 return Ok(Cow::Borrowed(code));
             }
-            let dedented = dedent(code);
+            let dedented = dedent(code, EmbedKind::Style);
             let formatted = super::oxc::with_arena(|allocator| {
                 let options = super::malva::oxc_css_options(embedded_scratch, css_variant(hints.ext));
                 oxc_formatter_css::format(allocator, dedented.as_deref().unwrap_or(code), options)
@@ -224,6 +224,13 @@ impl Engine for MarkupFmtEngine {
     }
 }
 
+/// The kind of embedded body handed to [`dedent`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmbedKind {
+    Script,
+    Style,
+}
+
 /// `code` without the indentation its lines share, or `None` when there is none to remove or removing
 /// it could change a value.
 ///
@@ -231,11 +238,12 @@ impl Engine for MarkupFmtEngine {
 /// formatter returns. Lines the formatter keeps verbatim, such as the inside of a block comment,
 /// would otherwise carry the old indentation into the result and gain one level per pass. The first
 /// line is measured only when it starts with whitespace, as markup_fmt's own `detect_indent` does,
-/// since text right after the opening tag has none. A template literal or a backslash line
-/// continuation carries its leading whitespace into a value, so a body holding either is left as
-/// written.
-fn dedent(code: &str) -> Option<String> {
-    if code.contains('`') || code.contains("\\\n") || code.contains("\\\r\n") {
+/// since text right after the opening tag has none. A template literal (scripts only; a backtick in
+/// a stylesheet is an ordinary character) or a backslash line continuation carries its leading
+/// whitespace into a value, so a body holding either is left as written.
+fn dedent(code: &str, kind: EmbedKind) -> Option<String> {
+    let template_literal = kind == EmbedKind::Script && code.contains('`');
+    if template_literal || code.contains("\\\n") || code.contains("\\\r\n") {
         return None;
     }
     let leading = |line: &str| line.bytes().take_while(|byte| matches!(byte, b' ' | b'\t')).count();
@@ -657,6 +665,7 @@ mod tests {
             "<div>\n  <style>\n    /* a\n       b */\n    a{}\n  </style>\n</div>\n",
             "<div>\n  <style>\n    /*\n     * a\n     */\n    a{}\n  </style>\n</div>\n",
             "<div>\n  <script>\n    /* a\n       b */\n    a()\n  </script>\n</div>\n",
+            "<div>\n  <style>\n    /* one\n       two `code` here\n       three */\n    a{}\n  </style>\n</div>\n",
         ] {
             let once = formatted_text(Language::Html, "a.html", input);
             assert_eq!(formatted_text(Language::Html, "a.html", &once), once, "{input:?}");
@@ -671,11 +680,20 @@ mod tests {
 
     #[test]
     fn dedent_removes_shared_indentation_and_keeps_values() {
-        assert_eq!(dedent("\n    a {}\n\n      b\n  ").as_deref(), Some("\na {}\n\n  b\n"));
-        assert_eq!(dedent("a {}\n    b\n    c").as_deref(), Some("a {}\nb\nc"));
-        assert_eq!(dedent("\na {}\n"), None);
-        assert_eq!(dedent("\n  const a = `\n  x`;\n"), None);
-        assert_eq!(dedent("\n  a { content: \"x\\\n  y\" }\n"), None);
+        let style = EmbedKind::Style;
+        let script = EmbedKind::Script;
+        assert_eq!(
+            dedent("\n    a {}\n\n      b\n  ", style).as_deref(),
+            Some("\na {}\n\n  b\n")
+        );
+        assert_eq!(dedent("a {}\n    b\n    c", style).as_deref(), Some("a {}\nb\nc"));
+        assert_eq!(dedent("\na {}\n", style), None);
+        assert_eq!(dedent("\n  const a = `\n  x`;\n", script), None);
+        assert_eq!(dedent("\n  a { content: \"x\\\n  y\" }\n", style), None);
+        assert_eq!(
+            dedent("\n  /* `code` */\n  a {}\n", style).as_deref(),
+            Some("\n/* `code` */\na {}\n")
+        );
     }
 
     #[test]
