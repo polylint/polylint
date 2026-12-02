@@ -310,7 +310,7 @@ impl Directive {
             return Some(Self {
                 scope,
                 rules: RuleSet::parse(list),
-                reason: reason_text(reason).to_owned(),
+                reason: reason_text(reason, opens_block_comment(prefix)).to_owned(),
                 column: prefix.chars().count() as u32 + 1,
                 comment_only: is_comment_only_prefix(prefix),
             });
@@ -319,9 +319,29 @@ impl Directive {
     }
 }
 
-/// The prose of a directive's reason. Trailing block-comment terminators are
-/// stripped, so the reason of `/* poly: allow[X] why */` is `why`.
-fn reason_text(reason: &str) -> &str {
+/// Whether the comment opener ending `prefix` starts a block comment, whose
+/// reason ends at the closing delimiter even when code follows it on the line.
+fn opens_block_comment(prefix: &str) -> bool {
+    let prefix = prefix.trim_end();
+    ["/*", "<!--"].iter().any(|opener| prefix.ends_with(opener)) || prefix.ends_with('*')
+}
+
+/// The prose of a directive's reason.
+///
+/// A block comment ends at its closing delimiter, so the reason of
+/// `/* poly: allow[X] why */` is `why`; when code follows the comment on the
+/// same line (`… why */ run();`), the reason is still `why`. A line comment
+/// runs to the end of the line, so only a trailing terminator is stripped.
+fn reason_text(reason: &str, block_comment: bool) -> &str {
+    if block_comment {
+        if let Some(end) = TERMINATORS
+            .iter()
+            .filter_map(|terminator| reason.find(terminator))
+            .min()
+        {
+            return reason[..end].trim();
+        }
+    }
     let mut reason = reason.trim();
     for terminator in TERMINATORS {
         reason = reason.strip_suffix(terminator).unwrap_or(reason).trim_end();
@@ -807,5 +827,14 @@ mod tests {
         let mut suppressed = Vec::new();
         suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
         assert_eq!(suppressed[0].justification.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn a_block_comment_reason_ends_at_the_closing_delimiter_on_a_shared_line() {
+        let suppressions = Suppressions::parse("console.log(x); /* poly: allow[no-console] debug shim */ run();\n");
+        let mut diagnostics = vec![diag(Some("no-console"), Some(1))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(suppressed[0].justification.as_deref(), Some("debug shim"));
     }
 }
