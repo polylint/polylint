@@ -45,8 +45,11 @@ pub fn get_changed_files(old: &str, new: &str, root: &Path) -> Result<Vec<PathBu
         cmd.current_dir(root)
             .arg("diff")
             .arg("--name-only")
-            .arg("--diff-filter=ACDMRT")
+            .arg("--diff-filter=ACMRT")
             .arg("--no-ext-diff")
+            // Repo-relative paths whatever the caller's `diff.relative` config says, so every
+            // result can be joined to the repository top exactly once.
+            .arg("--no-relative")
             .arg("-z")
             .arg(range)
             .arg("--")
@@ -338,6 +341,42 @@ mod tests {
 
         assert_eq!(names(root, &changed), vec!["edit.txt", "new.txt"]);
         assert!(!changed.two_dot_fallback);
+    }
+
+    #[test]
+    fn a_deleted_file_recreated_untracked_is_not_a_changed_file() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        write_file(root, "keep.txt", "1");
+        write_file(root, "gone.txt", "1");
+        let base = commit_all(root, "base");
+        std::fs::remove_file(root.join("gone.txt")).expect("remove");
+        commit_all(root, "delete");
+        // The path exists in the worktree again, but the range still says it was deleted.
+        write_file(root, "gone.txt", "recreated, untracked");
+
+        let changed = changed_since(&base, "HEAD", root).expect("changed_since");
+
+        assert!(
+            !names(root, &changed).contains(&"gone.txt".to_owned()),
+            "a deletion must not become runnable because an untracked file reused the path"
+        );
+    }
+
+    #[test]
+    fn a_relative_diff_config_does_not_shift_paths_under_the_caller() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        std::fs::create_dir(root.join("pkg")).expect("pkg dir");
+        write_file(root, "pkg/a.txt", "1");
+        let base = commit_all(root, "base");
+        write_file(root, "pkg/a.txt", "2");
+        commit_all(root, "change");
+        git_run(root, &["config", "diff.relative", "true"]);
+
+        let changed = changed_since(&base, "HEAD", &root.join("pkg")).expect("changed_since");
+
+        assert_eq!(names(root, &changed), vec!["pkg/a.txt"]);
     }
 
     #[test]
