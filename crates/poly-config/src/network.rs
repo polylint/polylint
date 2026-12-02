@@ -123,7 +123,22 @@ fn cache_from(value: Option<&str>) -> Option<PathBuf> {
 /// entries are skipped.
 #[must_use]
 pub fn component_store_dirs() -> Vec<PathBuf> {
-    stores_from(std::env::var_os(COMPONENT_STORE_ENV).as_deref())
+    component_store_override().unwrap_or_default()
+}
+
+/// The stores named by `POLY_COMPONENT_STORE`, or `None` when the variable is unset.
+///
+/// A set-but-empty variable is an explicit override with no stores, which is not the same as
+/// leaving the caller's configured stores in place.
+#[must_use]
+pub fn component_store_override() -> Option<Vec<PathBuf>> {
+    store_override_from(std::env::var_os(COMPONENT_STORE_ENV).as_deref())
+}
+
+/// [`component_store_override`] over an already-read value, so the set-but-empty case is testable
+/// without mutating the process environment.
+fn store_override_from(value: Option<&std::ffi::OsStr>) -> Option<Vec<PathBuf>> {
+    value.map(|v| stores_from(Some(v)))
 }
 
 fn stores_from(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
@@ -135,6 +150,17 @@ fn stores_from(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_set_but_empty_store_variable_is_an_empty_override() {
+        use std::ffi::OsStr;
+        assert_eq!(store_override_from(None), None);
+        assert_eq!(store_override_from(Some(OsStr::new(""))), Some(Vec::new()));
+        assert_eq!(
+            store_override_from(Some(OsStr::new("/a::/b"))),
+            Some(vec![PathBuf::from("/a"), PathBuf::from("/b")])
+        );
+    }
 
     #[test]
     fn truthiness_matches_the_documented_words() {

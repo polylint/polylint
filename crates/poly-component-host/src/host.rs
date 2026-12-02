@@ -12,7 +12,7 @@ use alef_component_runtime::{
 };
 use anyhow::Context;
 use poly_component_protocol::{Describe, WireEngineDesc};
-use poly_config::network::{component_cache_dir, component_store_dirs, component_url};
+use poly_config::network::{component_cache_dir, component_store_override, component_url};
 
 use crate::engine::ComponentEngine;
 use crate::ensure::Shared;
@@ -216,10 +216,7 @@ impl ComponentHost {
         if let Some(progress) = options.progress {
             downloads = downloads.with_progress(move |done, total| progress(done, total));
         }
-        let store_dirs = match component_store_dirs() {
-            from_env if !from_env.is_empty() => from_env,
-            _ => options.stores,
-        };
+        let store_dirs = component_store_override().unwrap_or(options.stores);
         let settings = ManagerSettings {
             services: options.services,
             sidecars: options.sidecars,
