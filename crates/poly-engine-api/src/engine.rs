@@ -13,7 +13,7 @@ use crate::language::Language;
 
 mod facets;
 
-pub use facets::{Batching, CatalogTakeover, PlanPolicy, ProjectAnalysis};
+pub use facets::{Batching, CatalogTakeover, PlanPolicy, ProjectAnalysis, RuleCatalog, RuleDescriptor};
 
 /// Which config table an [`OptionKeys`] declaration describes.
 ///
@@ -573,6 +573,7 @@ pub enum FormatOutput {
 /// - [`Batching`] ([`Engine::batching`]): one call over many files.
 /// - [`ProjectAnalysis`] ([`Engine::project_analysis`]): whole-project analysis.
 /// - [`PlanPolicy`] ([`Engine::plan_policy`]): coverage claims and planner policy.
+/// - [`RuleCatalog`] ([`Engine::rule_catalog`]): listing every rule without linting a file.
 /// - [`CatalogTakeover`] ([`Engine::catalog_takeover`]): a catalog backend displacing or joining
 ///   the tier-one formatter.
 ///
@@ -795,6 +796,12 @@ pub trait Engine: Send + Sync {
     /// This engine's [`CatalogTakeover`] facet: how a catalog backend displaces or joins the
     /// language's tier-one formatter. `None` (the default) for every engine outside the catalog tier.
     fn catalog_takeover(&self) -> Option<&dyn CatalogTakeover> {
+        None
+    }
+
+    /// This engine's [`RuleCatalog`] facet: its rules, listed without linting a file. `None` (the
+    /// default) for an engine that cannot enumerate them in process.
+    fn rule_catalog(&self) -> Option<&dyn RuleCatalog> {
         None
     }
 }

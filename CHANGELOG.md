@@ -7,6 +7,16 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`poly rules list --all` lists the rules of every lint engine.** Without `--all` the command lists ast-grep rules
+  only; with it, each engine that can enumerate its rules in process (ruff, and ast-grep through its rule files) is
+  listed with every rule's id (`ruff/F401`), default severity, description, documentation URL and language. An engine
+  that cannot enumerate, including every component-hosted one, appears with `"enumerable": false` and a reason instead
+  of being omitted. Ids follow `<engine>/<code>`, and `<engine>:<language>/<code>` for an engine registered for several
+  languages; stable ids on findings themselves (#268) are not part of this change. Engines gain an optional
+  `RuleCatalog` facet (ADR 0072) to opt in.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

@@ -61,6 +61,7 @@ use ruff_linter::source_kind::SourceKind;
 use ruff_python_ast::PySourceType;
 use ruff_text_size::Ranged;
 
+mod catalog;
 mod format;
 mod option_keys;
 mod plugins;
@@ -521,6 +522,10 @@ impl Engine for RuffEngine {
     /// [`poly_engine_api::host_hooks::ruff_context`]) so a cache lookup never needs this engine.
     fn host_hook(&self) -> poly_engine_api::host_hooks::HostHook {
         poly_engine_api::host_hooks::HostHook::RuffContext
+    }
+
+    fn rule_catalog(&self) -> Option<&dyn poly_engine_api::engine::RuleCatalog> {
+        Some(self)
     }
 
     fn lint(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
