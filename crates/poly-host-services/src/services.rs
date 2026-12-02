@@ -365,23 +365,23 @@ fn workspace_reply(report: &poly_frontend_api::dto::WorkspaceReport) -> anyhow::
 /// A lint run as the three renderings and the error flag. A render failure is an error, never an
 /// empty document: a caller that gets a well-formed empty one cannot tell it from a clean run.
 fn lint_reply(run: &LintRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
-    let document = LintDocument::from_run(run);
+    let document = LintDocument::from_run_with_budget(run, max_skips);
     Ok(RunReply {
-        is_error: Verdict::of_lint(run, max_skips).is_error(),
+        is_error: Verdict::from(document.verdict.clone()).is_error(),
         document: serde_json::to_value(&document).map_err(render_error)?,
-        json: poly_core::report::report_lint_json_run(run).map_err(render_error)?,
-        toon: poly_core::report::report_lint_toon_run(run).map_err(render_error)?,
+        json: poly_core::report::render_json(&document).map_err(render_error)?,
+        toon: poly_core::report::render_toon(&document).map_err(render_error)?,
     })
 }
 
 /// A format run, as [`lint_reply`].
 fn format_reply(run: &FormatRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
-    let document = FormatDocument::from_run(run);
+    let document = FormatDocument::from_run_with_budget(run, max_skips);
     Ok(RunReply {
-        is_error: Verdict::of_format(run, max_skips).is_error(),
+        is_error: Verdict::from(document.verdict.clone()).is_error(),
         document: serde_json::to_value(&document).map_err(render_error)?,
-        json: poly_core::report::report_format_json_run(run).map_err(render_error)?,
-        toon: poly_core::report::report_format_toon_run(run).map_err(render_error)?,
+        json: poly_core::report::render_json(&document).map_err(render_error)?,
+        toon: poly_core::report::render_toon(&document).map_err(render_error)?,
     })
 }
 

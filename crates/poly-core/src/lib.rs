@@ -74,8 +74,9 @@ pub use registry::{
 pub use report::Verbosity;
 pub use resolve::{ConfigSet, ExcludeRule};
 pub use runner::{
-    DISABLED_SKIP_PREFIX, DegradedTool, EngineDebug, FILTERED_SKIP, FormatError, FormatResult, FormatRun,
-    GENERATED_SKIP, LOCKFILE_SKIP, LintError, LintResult, LintRun, MISSING_TOOL_REASON, NO_ENGINE_SKIP,
-    NO_LINT_RULES_SKIP_PREFIX, RunDebug, RunOptions, SkippedFile, SuppressedDiagnostic, SuppressionReason, format,
-    format_run, is_withdrawal_reason, lint, lint_run, needs_components,
+    COMPONENT_MISSING_SKIP_PREFIX, DISABLED_SKIP_PREFIX, DegradedKind, DegradedTool, EngineDebug, ErrorKind,
+    FILTERED_SKIP, FormatError, FormatResult, FormatRun, GENERATED_SKIP, LOCKFILE_SKIP, LintError, LintResult, LintRun,
+    MISSING_TOOL_REASON, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, RunDebug, RunOptions, SkipKind, SkippedFile,
+    SuppressedDiagnostic, SuppressionReason, format, format_run, is_withdrawal_reason, lint, lint_run,
+    needs_components,
 };

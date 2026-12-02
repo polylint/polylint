@@ -446,7 +446,10 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     let _ = match common.format {
         OutputFormat::Pretty => report::report_lint_pretty_run(&run, verbosity),
         OutputFormat::Json => {
-            if let Err(code) = emit_structured(report::report_lint_json_run(&run)) {
+            if let Err(code) = emit_structured(report::render_json(&report::LintDocument::from_run_with_budget(
+                &run,
+                run_request(&common).max_skips,
+            ))) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
@@ -456,7 +459,10 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
         OutputFormat::Toon => {
-            if let Err(code) = emit_structured(report::report_lint_toon_run(&run)) {
+            if let Err(code) = emit_structured(report::render_toon(&report::LintDocument::from_run_with_budget(
+                &run,
+                run_request(&common).max_skips,
+            ))) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
@@ -601,7 +607,9 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             let _ = match common.format {
                 OutputFormat::Pretty => report::report_format_pretty_run(&run, !write, verbosity),
                 OutputFormat::Json => {
-                    if let Err(code) = emit_structured(report::report_format_json_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_json(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);
@@ -611,7 +619,9 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
                     run.results.iter().filter(|r| r.changed).count()
                 }
                 OutputFormat::Toon => {
-                    if let Err(code) = emit_structured(report::report_format_toon_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_toon(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);

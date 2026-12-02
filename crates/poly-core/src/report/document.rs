@@ -16,6 +16,7 @@
 
 use serde::Serialize;
 
+use super::verdict::RunVerdict;
 use crate::ConfigFingerprint;
 use crate::components::ComponentsReport;
 use crate::discover::DiscoveryReport;
@@ -112,6 +113,9 @@ pub struct LintDocument {
     pub degraded: Vec<DegradedTool>,
     /// The run's own account of what it covered.
     pub summary: RunSummary,
+    /// Whether the run verified what it was asked to, and why not when it did not. `status` is the
+    /// outcome the process exit code reports for a run whose exit code depends only on the run.
+    pub verdict: RunVerdict,
     /// The configurations that governed this run, indexed by each result's
     /// `config` field.
     ///
@@ -129,8 +133,14 @@ pub struct LintDocument {
 }
 
 impl LintDocument {
-    /// Build the document from a whole run.
+    /// Build the document from a whole run, with no limit on skipped files.
     pub fn from_run(run: &LintRun) -> Self {
+        Self::from_run_with_budget(run, None)
+    }
+
+    /// Build the document from a whole run whose skips are limited to `budget`
+    /// (`--max-skips`), the limit its verdict is judged under.
+    pub fn from_run_with_budget(run: &LintRun, budget: Option<usize>) -> Self {
         Self {
             results: super::structured::lint_results_for_output(run),
             errors: run.errors.clone(),
@@ -144,6 +154,7 @@ impl LintDocument {
                 errored: run.errors.len(),
                 missing_components: run.components.missing.len(),
             },
+            verdict: RunVerdict::of_lint(run, budget),
             configs: run.configs.clone(),
             components: run.components.clone(),
         }
@@ -174,6 +185,9 @@ pub struct FormatDocument {
     pub discovery: DiscoveryReport,
     /// The run's own account of what it covered.
     pub summary: RunSummary,
+    /// Whether the run verified what it was asked to, and why not when it did not. `status` is the
+    /// outcome the process exit code reports for a run whose exit code depends only on the run.
+    pub verdict: RunVerdict,
     /// The configurations that governed this run, indexed by each result's
     /// `config` field.
     ///
@@ -191,8 +205,14 @@ pub struct FormatDocument {
 }
 
 impl FormatDocument {
-    /// Build the document from a whole run.
+    /// Build the document from a whole run, with no limit on skipped files.
     pub fn from_run(run: &FormatRun) -> Self {
+        Self::from_run_with_budget(run, None)
+    }
+
+    /// Build the document from a whole run whose skips are limited to `budget`
+    /// (`--max-skips`), the limit its verdict is judged under.
+    pub fn from_run_with_budget(run: &FormatRun, budget: Option<usize>) -> Self {
         Self {
             results: super::structured::format_results_for_output(run),
             errors: run.errors.clone(),
@@ -205,6 +225,7 @@ impl FormatDocument {
                 errored: run.errors.len(),
                 missing_components: run.components.missing.len(),
             },
+            verdict: RunVerdict::of_format(run, budget),
             configs: run.configs.clone(),
             components: run.components.clone(),
         }

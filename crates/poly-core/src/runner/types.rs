@@ -381,6 +381,8 @@ pub struct FormatRun {
 /// One file the formatter could not process, and why.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::FormatErrorView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::FormatErrorView"))]
 pub struct FormatError {
     /// File that could not be formatted.
     pub path: PathBuf,
@@ -395,6 +397,8 @@ pub struct FormatError {
 /// change to the other.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::LintErrorView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::LintErrorView"))]
 pub struct LintError {
     /// File that could not be linted.
     pub path: PathBuf,

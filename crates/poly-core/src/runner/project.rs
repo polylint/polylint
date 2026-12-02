@@ -39,7 +39,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::plan::build_severity_remap;
 use super::selection::EngineSelection;
-use super::skips::{SkippedFile, is_lock_file};
+use super::skips::{ONLY_SELECTS_NOTHING_SKIP_PREFIX, SkippedFile, is_lock_file};
 use super::types::{LintError, LintResult};
 use crate::components::ResolvedComponents;
 use crate::config::{EngineConfig, Kind};
@@ -376,7 +376,9 @@ fn only_selects_nothing(
     let current = value.map_or_else(|| "unset".to_owned(), |v| format!("\"{v}\""));
     Some(SkippedFile {
         path: root_for(configs, config_id),
-        reason: format!("`--only {asked}` selects nothing here: `[{table}] {key}` is {current}"),
+        reason: format!(
+            "{ONLY_SELECTS_NOTHING_SKIP_PREFIX}{asked}` selects nothing here: `[{table}] {key}` is {current}"
+        ),
     })
 }
 

@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use poly_config::BaseConfigResolver;
-use poly_core::{Config, FormatRun, LintRun, RunOptions, Severity, SkippedFile};
+use poly_core::report::{RunVerdict, VerdictStatus};
+use poly_core::{Config, FormatRun, LintRun, RunOptions};
 use poly_frontend_api::wire::{OnMissingMode, RunRequest};
 
 use crate::ops::install_policy;
@@ -77,28 +78,9 @@ pub fn validate(request: &RunRequest) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The skipped files that put a run over `budget` (`max_skips`), or nothing when it stays
-/// within it or names no budget.
-///
-/// A file left unchecked by an instruction the caller wrote — `only` / `skip`, or
-/// `enabled = false` — is not charged. The budget catches coverage the run lost *without saying
-/// so*, and an instruction that names itself in the report is the opposite of that.
-#[must_use]
-pub fn over_budget(skipped: &[SkippedFile], budget: Option<usize>) -> Vec<&SkippedFile> {
-    let Some(budget) = budget else {
-        return Vec::new();
-    };
-    let charged: Vec<&SkippedFile> = skipped
-        .iter()
-        .filter(|entry| !poly_core::is_withdrawal_reason(&entry.reason))
-        .collect();
-    if charged.len() <= budget {
-        return Vec::new();
-    }
-    charged
-}
+pub use poly_core::report::over_budget;
 
-/// What a finished run proved.
+/// What a finished run proved: the document's [`RunVerdict`] without its machine detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// Everything named was checked and nothing needs attention.
@@ -113,70 +95,24 @@ impl Verdict {
     /// The verdict on a lint run under a skip `budget`.
     #[must_use]
     pub fn of_lint(run: &LintRun, budget: Option<usize>) -> Self {
-        let error_findings = run
-            .results
-            .iter()
-            .any(|result| result.diagnostics.iter().any(|d| d.severity == Severity::Error));
-        Self::classify(
-            run.errors.len(),
-            run.components.blocking(),
-            &over_budget(&run.skipped, budget),
-            budget,
-            error_findings,
-        )
+        RunVerdict::of_lint(run, budget).into()
     }
 
     /// The verdict on a format run under a skip `budget`: drift is the finding.
     #[must_use]
     pub fn of_format(run: &FormatRun, budget: Option<usize>) -> Self {
-        let drift = run.results.iter().any(|result| result.changed);
-        Self::classify(
-            run.errors.len(),
-            run.components.blocking(),
-            &over_budget(&run.skipped, budget),
-            budget,
-            drift,
-        )
-    }
-
-    fn classify(
-        errors: usize,
-        blocking_components: bool,
-        over_budget: &[&SkippedFile],
-        budget: Option<usize>,
-        findings: bool,
-    ) -> Self {
-        let mut reasons = Vec::new();
-        if errors > 0 {
-            reasons.push(format!("the run failed on {}", poly_core::report::files(errors)));
-        }
-        if blocking_components {
-            reasons.push("a needed component is not installed".to_owned());
-        }
-        if !over_budget.is_empty() {
-            reasons.push(format!(
-                "{} skipped (limit {})",
-                poly_core::report::files(over_budget.len()),
-                budget.unwrap_or_default()
-            ));
-        }
-        if !reasons.is_empty() {
-            Self::NotVerified(reasons)
-        } else if findings {
-            Self::Findings
-        } else {
-            Self::Clean
-        }
+        RunVerdict::of_format(run, budget).into()
     }
 
     /// The CLI exit code: 0 clean, 1 findings, 2 not verified.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
-            Self::Clean => 0,
-            Self::Findings => 1,
-            Self::NotVerified(_) => 2,
+            Self::Clean => VerdictStatus::Clean,
+            Self::Findings => VerdictStatus::Findings,
+            Self::NotVerified(_) => VerdictStatus::NotVerified,
         }
+        .exit_code()
     }
 
     /// The MCP `isError` flag: only a run that did not verify is a tool error. Findings are the
@@ -184,6 +120,16 @@ impl Verdict {
     #[must_use]
     pub fn is_error(&self) -> bool {
         matches!(self, Self::NotVerified(_))
+    }
+}
+
+impl From<RunVerdict> for Verdict {
+    fn from(verdict: RunVerdict) -> Self {
+        match verdict.status {
+            VerdictStatus::NotVerified => Self::NotVerified(verdict.reasons.into_iter().map(|r| r.detail).collect()),
+            VerdictStatus::Findings => Self::Findings,
+            VerdictStatus::Clean => Self::Clean,
+        }
     }
 }
 

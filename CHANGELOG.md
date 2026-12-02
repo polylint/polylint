@@ -7,6 +7,16 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **A `verdict` object and typed reason kinds in the `--format json` / `toon` document.** `verdict` carries `status`
+  (`clean`, `findings` or `not_verified`, the outcome the exit code reports), `findings` (true even when the run is
+  not verified, so errors in some files and findings in others report both) and `reasons`, each with a closed `kind`
+  (`run_errors`, `component_missing`, `skips_over_budget`, `workspace_tool_failed`), the `detail` the CLI prints and a
+  `count`. Every `skipped`, `degraded` and `errors` entry also gets a `kind` beside its unchanged text, so a consumer
+  no longer matches message prefixes. The verdict is computed in `poly-core`; the exit codes do not change. The MCP
+  server returns the same document. See ADR 0090.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

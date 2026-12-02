@@ -24,6 +24,7 @@ mod fast;
 mod fmt_entry;
 mod format_file;
 mod generated;
+mod kinds;
 mod lint_file;
 mod lint_pass;
 mod plan;
@@ -44,6 +45,7 @@ pub use degraded::{DegradedTool, MISSING_TOOL_REASON};
 use fast::{FastPath, Replay, Resolution, flush_stat_indexes, log_fast_path};
 use format_file::format_one;
 use generated::acts_on_generated;
+pub use kinds::{DegradedKind, ErrorKind, SkipKind};
 use lint_file::lint_one;
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
 #[doc(hidden)]
@@ -51,8 +53,8 @@ pub use project::with_extra_project_engines;
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
 pub use skips::{
-    BINARY_SKIP, DISABLED_SKIP_PREFIX, FILTERED_SKIP, GENERATED_SKIP, LOCKFILE_SKIP, NO_ENGINE_SKIP,
-    NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX, is_withdrawal_reason,
+    BINARY_SKIP, COMPONENT_MISSING_SKIP_PREFIX, DISABLED_SKIP_PREFIX, FILTERED_SKIP, GENERATED_SKIP, LOCKFILE_SKIP,
+    NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX, is_withdrawal_reason,
 };
 use skips::{SizeLimits, unmatched_explicit_paths};
 // The suppression record lives beside the filters that produce it; re-exported

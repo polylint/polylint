@@ -287,11 +287,18 @@ Each result also carries run-level `errors` and `skipped` arrays and a `summary`
 {
   "results": [...],
   "errors": [],
-  "skipped": [{ "path": "main.zig", "reason": "no lint rules for Zig" }],
+  "skipped": [{ "path": "main.zig", "reason": "no lint rules for Zig", "kind": "no_lint_rules" }],
   "summary": { "checked": 12, "skipped": 1, "errored": 0 },
+  "verdict": { "status": "clean", "findings": false, "reasons": [] },
   "configs": [{ "hash": "1/9f2c4a1b7e3d05f8" }]
 }
 ```
+
+`verdict` says whether the run verified what it was asked to: `status` is `clean`, `findings` or
+`not_verified`, `findings` stays true when a not-verified run also found something, and `reasons` lists
+typed causes (`run_errors`, `component_missing`, `skips_over_budget`). It is what sets `isError`: `not_verified`
+is a tool error, findings are the answer. Every `skipped`, `degraded` and `errors` entry carries a machine
+`kind` beside its text; see the [CLI reference](/polylint/reference/cli/#the-json--toon-document).
 
 `configs` fingerprints every configuration that governed the run; each result's `config` field
 indexes into it (omitted when `0`). An entry also carries `withheld` when the config's exec-capable
