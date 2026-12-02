@@ -7737,6 +7737,7 @@ dependencies = [
  "poly-config",
  "poly-core",
  "poly-frontend-api",
+ "poly-grammar",
  "poly-hooks",
  "poly-host-services",
  "poly-mcp",
@@ -8194,8 +8195,13 @@ name = "poly-grammar"
 version = "0.36.1"
 dependencies = [
  "poly-config",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tar",
  "thiserror 2.0.21",
  "tree-sitter-language-pack",
+ "zstd",
 ]
 
 [[package]]

@@ -29,6 +29,7 @@ pub fn print_listing(listing: &Listing) {
     }
     if listing.components.is_empty() {
         println!("no downloadable components needed");
+        print_grammars(listing);
         return;
     }
     let width = listing.components.iter().map(|c| c.name.len()).max().unwrap_or(0);
@@ -67,6 +68,20 @@ pub fn print_listing(listing: &Listing) {
     }
     if let Some(missing) = listing.missing.as_ref().filter(|m| !m.is_empty()) {
         println!("missing: {} (run `poly components sync`)", missing.join(", "));
+    }
+    print_grammars(listing);
+}
+
+fn print_grammars(listing: &Listing) {
+    let width = listing.grammars.iter().map(|g| g.name.len()).max().unwrap_or(0);
+    for grammar in &listing.grammars {
+        match &grammar.detail {
+            Some(detail) => println!("grammar {:<width$}  {}  [{detail}]", grammar.name, grammar.state),
+            None => println!("grammar {:<width$}  {}", grammar.name, grammar.state),
+        }
+    }
+    if listing.grammars.iter().any(|g| !g.usable && g.state == "missing") {
+        println!("missing grammars: run `poly components sync`");
     }
 }
 

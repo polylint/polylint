@@ -74,6 +74,7 @@ poly-component-index.workspace = true
 poly-config.workspace = true
 poly-core.workspace = true
 poly-frontend-api.workspace = true
+poly-grammar.workspace = true
 poly-hooks.workspace = true
 poly-host-services.workspace = true
 # Optional: the in-process MCP server (rmcp + tokio). See the `bundled-mcp` feature.

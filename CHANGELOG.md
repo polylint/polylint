@@ -7,6 +7,21 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Security
+
+- **Tree-sitter grammars are verified against digests the release embeds.** A grammar is a native library loaded into
+  the process, but its SHA-256 came from a manifest the language pack downloads at run time. Each release now embeds
+  the digest of the pack's archive for every platform (`crates/poly-grammar/grammar-digests.json`, refreshed with
+  `mise run grammars:digests`), and a grammar is neither downloaded nor loaded until the pack's cache records that
+  digest; any other is refused as `untrusted` ([ADR 0159](adrs/0159-grammars-are-verified-against-digests-the-release-embeds.md)).
+  A cache written by an older poly keeps working once its manifest matches.
+
+### Added
+
+- **`poly components status`, `sync` and `import` cover grammars.** `status` lists the tier-2 grammars the paths need
+  and where each stands, `sync` downloads the missing ones (`--offline` only checks, exit 2), and `import` installs the
+  pack's `parsers-<platform>.tar.zst` for air-gapped hosts, rejecting an archive whose digest is not the embedded one.
+
 ### Fixed
 
 - **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched

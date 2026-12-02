@@ -782,7 +782,7 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
         return;
     }
     let grammars: Vec<&str> = grammars.into_iter().collect();
-    if let Err(error) = tree_sitter_language_pack::prefetch(&grammars) {
+    if let Err(error) = poly_grammar::prefetch(&grammars) {
         tracing::warn!(%error, "tier-2 grammar prefetch failed; falling back to lazy load");
     }
 }

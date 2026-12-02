@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "pack_version": "1.28.0",
+  "platforms": {
+    "linux-aarch64": {
+      "sha256": "712b078142776c51afa4ffec699f594f5cb80259e4a55d2b8b5c3568129a58fb",
+      "size": 23034748
+    },
+    "linux-x86_64": {
+      "sha256": "d3a8d86f8fdda5febf434ee2f0496d64c3052fea58b055f64b8cd2d901ff5757",
+      "size": 23733146
+    },
+    "macos-arm64": {
+      "sha256": "4609cff6804657b0dad79ccfa03d7882930f5d58a2cd610bd46b77b120760f0d",
+      "size": 26684034
+    },
+    "macos-x86_64": {
+      "sha256": "d678fb13f2536606d39145b9d736ed503a0d65ace7085b4174a544a27c88e7a2",
+      "size": 22822128
+    },
+    "windows-aarch64": {
+      "sha256": "8a547f3cb5768fc6d79048d122b3dfd4da822cdbdf00bc0f55487f642215d413",
+      "size": 22039731
+    },
+    "windows-x86_64": {
+      "sha256": "650902f43ca423ebb017a8acbdcbc00e7c7af580e06399cdc2cfb42607538932",
+      "size": 22340196
+    }
+  }
+}
