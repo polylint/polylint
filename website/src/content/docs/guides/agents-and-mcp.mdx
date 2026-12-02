@@ -160,7 +160,7 @@ runs the whole-project phase in fix mode. Both take the same parameters:
 - `format` — `json` (the default) or `toon`. It selects only the paired **text** block;
   `structured_content` is always JSON.
 
-The result is the CLI's `--format json` document — `results`, `errors`, `skipped`, `summary`,
+The result is the CLI's `--format json` document — `schema_version`, `poly_version`, `results`, `errors`, `skipped`, `summary`,
 `configs`, and optionally `suppressed`, `components`, `degraded` and `discovery` — plus a `poly` identity
 block.
 `scope: workspace` returns the whole-project report (`passed`, `fixed`, `tools[]`); a failing tool is

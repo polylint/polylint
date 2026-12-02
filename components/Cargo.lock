@@ -8243,7 +8243,6 @@ dependencies = [
  "poly-engine-api",
  "poly-frontend-api",
  "poly-workspace",
- "schemars 1.2.3",
  "serde",
  "serde_json",
  "tracing",

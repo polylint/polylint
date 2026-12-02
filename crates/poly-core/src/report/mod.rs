@@ -51,6 +51,7 @@ mod layout;
 mod lint;
 mod notes;
 mod render;
+mod schema;
 mod shared;
 mod structured;
 pub mod theme;
@@ -69,6 +70,12 @@ pub use notes::{
     eprint_degraded_note, eprint_discovery_note, eprint_skip_note, render_discovery_note, render_skip_note,
 };
 pub use render::{RenderError, render_json, render_toon};
+#[cfg(feature = "schemars")]
+pub use schema::generated_schema;
+pub use schema::{
+    FORMAT_DOCUMENT_SCHEMA, LINT_DOCUMENT_SCHEMA, POLY_VERSION, SCHEMA_VERSION, format_document_schema,
+    lint_document_schema,
+};
 pub use shared::{Verbosity, strip_ansi};
 pub use structured::{
     report_format_json, report_format_json_run, report_format_toon, report_format_toon_run, report_lint_json,
