@@ -62,9 +62,10 @@ A change to what is hashed or how changes the algorithm tag, so a consumer can t
 
 `WireDiagnostic` gains `rule_id` and `fingerprint` as its last two fields, both `#[serde(default)]`. The encoding is
 positional (ADR 0058), and a decoder fills missing trailing fields with their defaults, so a finding from a component
-built before them (nine fields) still decodes, and the host derives both values. The protocol version stays 3: no
-existing field moves. A host older than this change cannot decode the longer array, so a component built against this
-protocol is paired with a host that carries it, as for any wire change.
+built before them (nine fields) still decodes, and the host derives both values. The protocol version is bumped to
+4: a positional decoder cannot skip a longer trailing array, so a protocol-3 host would fail every response from a
+component built against this change. The handshake compares the version, so the mismatch is rejected at load time
+instead of at the first finding.
 
 ## Consequences
 
