@@ -15,6 +15,7 @@ pub mod declined;
 pub mod desc;
 pub mod engine;
 pub mod engine_guard;
+pub mod finding_id;
 pub mod glob_set;
 pub mod host_hooks;
 pub mod language;

@@ -19,6 +19,17 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
   `Span` stays a plain struct.
 
+### Added
+
+- **Stable rule ids and finding fingerprints (#268).** Every finding of a lint run carries `rule_id`
+  (`<engine>/<code>`, `<engine>:<language>/<code>` for an engine registered for several languages such as `biome`,
+  `<engine>/unknown` without a code) and `fingerprint` (`poly1:` plus a blake3 digest of the rule id, the
+  run-root-relative path, the whitespace-normalised first span line and an occurrence index), computed by the runner for
+  every engine. The fingerprint is the same on every machine and when the finding moves to another line, and changes when
+  its line text changes. Both are optional additive fields on `Diagnostic` (`with_rule_id`, `with_fingerprint`), in the
+  JSON and TOON documents and, as trailing optional fields, on the component wire; components that send neither keep
+  working. See ADR 0095.
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the

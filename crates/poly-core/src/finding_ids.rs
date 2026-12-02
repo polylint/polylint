@@ -1,0 +1,118 @@
+//! Stamps the stable `rule_id` and `fingerprint` of every finding of a run (ADR 0095).
+//!
+//! Engines never compute either: a component that predates the fields sends neither, and a fingerprint
+//! computed per engine would not be uniform. The runner stamps them once, after the findings of a file are
+//! merged and ordered, from the file as it is on disk.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path};
+use std::sync::OnceLock;
+
+use poly_engine_api::finding_id::{fingerprint, normalize_line, rule_id};
+
+use crate::Diagnostic;
+use crate::Language;
+use crate::runner::LintResult;
+
+/// Names of the engines registered for more than one language, linked or served by a component.
+///
+/// A property of the registry alone, so an id never changes shape with the files of a run. Cross-cutting
+/// engines declare no languages and are never in it.
+fn multi_language_engines() -> &'static BTreeSet<String> {
+    static NAMES: OnceLock<BTreeSet<String>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut languages: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for engine in crate::registered_engines() {
+            if engine.capabilities().lint {
+                languages
+                    .entry(engine.name().to_owned())
+                    .or_default()
+                    .extend(engine.languages().iter().map(|language| language.id().to_owned()));
+            }
+        }
+        for component in &poly_component_index::index().components {
+            for desc in component.engines.iter().filter(|desc| desc.capabilities.lint) {
+                languages
+                    .entry(desc.name.clone())
+                    .or_default()
+                    .extend(desc.languages.iter().cloned());
+            }
+        }
+        languages
+            .into_iter()
+            .filter(|(_, served)| served.len() > 1)
+            .map(|(name, _)| name)
+            .collect()
+    })
+}
+
+/// The id of the rule `diagnostic` reports in a file of `language`: the one its engine set, else derived
+/// from the engine, the language (only for an engine registered for several) and the code.
+fn derive_rule_id(diagnostic: &Diagnostic, language: Option<&str>) -> String {
+    if let Some(set) = diagnostic.rule_id.as_deref().filter(|id| !id.is_empty()) {
+        return set.to_owned();
+    }
+    let qualifier = language.filter(|_| multi_language_engines().contains(&diagnostic.engine));
+    rule_id(&diagnostic.engine, qualifier, diagnostic.code.as_deref())
+}
+
+/// `path` relative to `base` when it is under it, spelled with `/` and without `.` components.
+fn slash_path(path: &Path, base: Option<&Path>) -> String {
+    let relative = base.and_then(|base| path.strip_prefix(base).ok()).unwrap_or(path);
+    relative
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+            Component::ParentDir => Some("..".to_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Normalised text of the first line of the diagnostic's span, empty without a span or past the file.
+fn span_line_text(diagnostic: &Diagnostic, lines: &[&str]) -> String {
+    diagnostic
+        .span
+        .and_then(|span| usize::try_from(span.start_line).ok()?.checked_sub(1))
+        .and_then(|index| lines.get(index))
+        .map(|line| normalize_line(line))
+        .unwrap_or_default()
+}
+
+/// Set `rule_id` and `fingerprint` on every diagnostic of `result`, whose diagnostics are already in
+/// report order, so the occurrence index of identical findings follows the source order.
+///
+/// `root` is the run root (the working directory when `None`); the path in the fingerprint is relative to it.
+fn stamp_result(result: &mut LintResult, root: Option<&Path>) {
+    if result.diagnostics.is_empty() {
+        return;
+    }
+    let cwd = std::env::current_dir().ok();
+    let path = slash_path(&result.path, root.or(cwd.as_deref()));
+    let language = Language::from_path(&result.path);
+    let content = std::fs::read(&result.path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    let lines: Vec<&str> = content
+        .as_deref()
+        .map(|text| text.lines().collect())
+        .unwrap_or_default();
+    let mut seen: BTreeMap<(String, String), u32> = BTreeMap::new();
+    for diagnostic in &mut result.diagnostics {
+        let id = derive_rule_id(diagnostic, language.as_ref().map(Language::id));
+        let text = span_line_text(diagnostic, &lines);
+        let counter = seen.entry((id.clone(), text.clone())).or_insert(0);
+        diagnostic.fingerprint = Some(fingerprint(&id, &path, &text, *counter));
+        *counter += 1;
+        diagnostic.rule_id = Some(id);
+    }
+}
+
+/// [`stamp_result`] for every result of a run.
+pub(crate) fn stamp(results: &mut [LintResult], root: Option<&Path>) {
+    for result in results {
+        stamp_result(result, root);
+    }
+}
+
+#[cfg(test)]
+mod tests;

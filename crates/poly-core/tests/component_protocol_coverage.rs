@@ -82,9 +82,11 @@ fn arb_diagnostic() -> impl Strategy<Value = Diagnostic> {
         arb_opt_string(),
         prop::collection::vec(edit, 0..4),
         prop::collection::btree_map(any::<String>(), any::<String>(), 0..4),
+        arb_opt_string(),
+        arb_opt_string(),
     )
         .prop_map(
-            |(engine, code, severity, title, description, span, url, fix, metadata)| {
+            |(engine, code, severity, title, description, span, url, fix, metadata, rule_id, fingerprint)| {
                 Diagnostic::new(engine, severity, title)
                     .with_code(code)
                     .with_description(description)
@@ -92,6 +94,8 @@ fn arb_diagnostic() -> impl Strategy<Value = Diagnostic> {
                     .with_url(url)
                     .with_fix(fix)
                     .with_metadata(metadata)
+                    .with_rule_id(rule_id)
+                    .with_fingerprint(fingerprint)
             },
         )
 }
@@ -110,6 +114,8 @@ proptest! {
         prop_assert_eq!(back.metadata, d.metadata);
         prop_assert_eq!(back.span, d.span);
         prop_assert_eq!(back.code, d.code);
+        prop_assert_eq!(back.rule_id, d.rule_id);
+        prop_assert_eq!(back.fingerprint, d.fingerprint);
     }
 }
 
@@ -121,9 +127,9 @@ fn unset_optionals_stay_present_on_the_wire() {
     let wire = wire_diagnostic(&d, "e");
     assert_eq!(wire.engine, None);
     let bytes = encoded_diagnostic(&wire);
-    // `fixarray(9)`: engine, code, severity, title, description, span, url, fix, metadata.
+    // `fixarray(11)`: engine, code, severity, title, description, span, url, fix, metadata, rule_id, fingerprint.
     let slots = [
-        0x99, 0xc0, 0xc0, 0xa4, b'H', b'i', b'n', b't', 0xa1, b't', 0xc0, 0xc0, 0xc0, 0x90, 0x80,
+        0x9b, 0xc0, 0xc0, 0xa4, b'H', b'i', b'n', b't', 0xa1, b't', 0xc0, 0xc0, 0xc0, 0x90, 0x80, 0xc0, 0xc0,
     ];
     assert_eq!(bytes, slots);
 }

@@ -49,7 +49,9 @@ pub struct WireEdit {
     pub replacement: String,
 }
 
-/// A normalized lint finding. Every field is always present on the wire.
+/// A normalized lint finding. Every field is always present on the wire, except the last two,
+/// which a component built before they existed leaves off the end of the array and which then
+/// read as absent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct WireDiagnostic {
@@ -72,6 +74,12 @@ pub struct WireDiagnostic {
     pub fix: Vec<WireEdit>,
     /// Tool-specific extras.
     pub metadata: BTreeMap<String, String>,
+    /// Stable rule id; absent, the host derives it from the engine and code.
+    #[serde(default)]
+    pub rule_id: Option<String>,
+    /// Finding fingerprint; the host computes its own whatever a component sends.
+    #[serde(default)]
+    pub fingerprint: Option<String>,
 }
 
 /// A file whose content is the entire `body` of the call.
