@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use poly_cache::ResultCache;
+use poly_cache::CacheStore;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -49,7 +49,7 @@ pub(super) fn run_plans(
     files: &[DiscoveredFile],
     run: &RunInputs<'_>,
     only: Option<&FxHashSet<&'static str>>,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
 ) {
     let schedule = Schedule {
         plans,
@@ -119,7 +119,7 @@ struct Schedule<'a, 'r> {
     only: Option<&'a FxHashSet<&'static str>>,
     run_scope: scope::RunScope,
     environments: Environments,
-    cache: &'a ResultCache,
+    cache: &'a dyn CacheStore,
 }
 
 impl Schedule<'_, '_> {
@@ -185,7 +185,7 @@ impl Schedule<'_, '_> {
             .as_ref()
             .filter(|dirs| dirs.narrows_to_targets)
             .and_then(|dirs| run_scope.targets(dirs.absolute(&root), &loaded));
-        match report_for(plan, &root, &loaded, targets.as_deref(), &environment, cache) {
+        match report_for(plan, &root, &loaded, targets.as_deref(), &environment, *cache) {
             Ok(ProjectReport::Checked(reported)) => Settled::Ran(Box::new(Ran { dirs, loaded, reported })),
             Ok(ProjectReport::Declined(reason)) => Settled::Declined(SkippedFile {
                 path: root,

@@ -149,6 +149,7 @@ mod plans {
     use crate::config::{EngineConfig, GlobalDefaults};
     use crate::engine::{Capabilities, Engine, FormatOutput};
     use crate::filter::SeverityRemap;
+    use poly_cache::ResultCache;
 
     /// A formatter that changes nothing, counts its runs, and declines every file when told to.
     struct Formatter {
@@ -343,6 +344,7 @@ mod narrowed_lint {
     use crate::config::EngineConfig;
     use crate::engine::{Capabilities, Edit, Engine, Severity};
     use crate::filter::PerFileIgnores;
+    use poly_cache::ResultCache;
 
     /// Reports one fixable finding on a file that still starts with `x`, when `finds`.
     struct Linter {

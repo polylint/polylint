@@ -479,7 +479,7 @@ poly mcp --allow-outside-workspace  # let tool calls name paths outside the star
 | `poly hooks uninstall` | `--hook-type <TYPE>`; restores a kept `<hook>.legacy` |
 | `poly cache gc` | `--max-age <DAYS>`, `--max-size <SIZE>` (`500M`, `2G`) |
 | `poly mcp` | `--allow-outside-workspace` (off by default: `paths`, `dirs` and `config` of tool calls must resolve inside the directory the server started in) |
-| `poly cache …` | `--cache-dir <DIR>` (before or after the subcommand) operates on another cache directory; `--format pretty\|json\|toon` |
+| `poly cache …` | `--cache-dir <DIR>` (before or after the subcommand) operates on another cache directory; `--format pretty\|json\|toon`; the commands see the local directory cache only, never a store a library host supplied |
 
 See [Git hooks](/polylint/guides/hooks/) for the full `[hooks]` surface, and
 [Agents and MCP](/polylint/guides/agents-and-mcp/) for the MCP tool reference. In short: the MCP server

@@ -10,7 +10,7 @@ use crate::discover::{DiscoveredFile, DiscoveryReport, discover_reporting};
 use crate::filter::{PerFileIgnores, is_generated_lockfile, match_bases};
 use crate::resolve::ConfigSet;
 use crate::timings;
-use poly_cache::{Namespace, ResultCache};
+use poly_cache::{CacheStore, LocalDirStore, LogOnceStore, Namespace};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
@@ -131,7 +131,7 @@ fn lint_run_here(
 ) -> anyhow::Result<LintRun> {
     start_timings(opts);
     configure_pool(opts);
-    let cache = open_cache(config, !opts.no_cache)?;
+    let cache = open_cache(config, opts)?;
     let phase = timings::phase("config resolve");
     let configs = build_config_set(paths, config, opts)?;
     let selection = EngineSelection::new(&opts.only, &opts.skip);
@@ -188,7 +188,7 @@ fn lint_run_here(
     let (mut linted, errs) = lint_files(&ctx, &files, resolutions, &checked);
     drop(phase);
     let phase = timings::phase("cache flush");
-    flush_stat_indexes(&cache);
+    flush_stat_indexes(&*cache);
     drop(phase);
     log_fast_path(fast.as_ref(), "lint");
     let env = RunEnv {
@@ -525,7 +525,7 @@ fn format_run_here(
 ) -> anyhow::Result<FormatRun> {
     start_timings(opts);
     configure_pool(opts);
-    let cache = open_cache(config, !opts.no_cache)?;
+    let cache = open_cache(config, opts)?;
     let explicit: FxHashSet<&std::path::Path> = paths.iter().map(PathBuf::as_path).collect();
     let phase = timings::phase("config resolve");
     let configs = build_config_set(paths, config, opts)?;
@@ -581,7 +581,7 @@ fn format_run_here(
     let (results, errors) = format_files(&ctx, &files, resolutions);
     drop(phase);
     let phase = timings::phase("cache flush");
-    flush_stat_indexes(&cache);
+    flush_stat_indexes(&*cache);
     drop(phase);
     log_fast_path(fast.as_ref(), "format");
     let env = RunEnv {
@@ -601,7 +601,7 @@ fn format_prefill(
     files: &[DiscoveredFile],
     resolutions: &[Resolution],
     plan: &RunPlan,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     limits: &SizeLimits,
 ) -> batch::BatchPrefill {
     let unresolved: Vec<DiscoveredFile> = files
@@ -686,7 +686,7 @@ fn assemble_format_run(
     }
 }
 
-fn digest_if_enabled<T>(cache: &ResultCache, compute: impl FnOnce() -> T) -> Option<T> {
+fn digest_if_enabled<T>(cache: &dyn CacheStore, compute: impl FnOnce() -> T) -> Option<T> {
     cache.enabled().then(compute)
 }
 
@@ -738,15 +738,25 @@ const WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 
 static POOL_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The result cache of the run: `[cache] dir` when the config names one, else the cache of the run's
-/// root, the process working directory or the root [`rooted`] entered (a child started there would
-/// have opened that one).
-fn open_cache(config: &Config, enabled: bool) -> anyhow::Result<ResultCache> {
+/// The result store of the run: the one the caller supplied in [`RunOptions::cache_store`], unless
+/// the cache is off (`--no-cache`, `[cache] enabled = false`); else the local directory cache,
+/// at `[cache] dir` when the config names one and otherwise at the cache of the run's root, the
+/// process working directory or the root [`rooted`] entered (a child started there would have
+/// opened that one).
+fn open_cache(config: &Config, opts: &RunOptions) -> anyhow::Result<Arc<dyn CacheStore>> {
+    let enabled = !opts.no_cache && config.cache_enabled;
+    if enabled && let Some(store) = &opts.cache_store {
+        return Ok(Arc::new(LogOnceStore::new(Arc::clone(store))));
+    }
     let start = match poly_engine_api::run_root::get() {
         Some(root) => root.to_path_buf(),
         None => std::env::current_dir().map_err(|e| anyhow::anyhow!("could not read current directory: {e}"))?,
     };
-    ResultCache::open_for_run(config.cache_dir.as_deref(), &start, enabled && config.cache_enabled)
+    Ok(Arc::new(LocalDirStore::open_for_run(
+        config.cache_dir.as_deref(),
+        &start,
+        enabled,
+    )?))
 }
 
 /// Size the global pool once. A rooted run brings a pool of its own ([`rooted`]).

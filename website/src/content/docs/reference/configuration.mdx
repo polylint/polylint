@@ -475,6 +475,12 @@ slot keyed by the repository's git common dir. Every `git worktree` of one repos
 one result cache, and a new worktree's first run reuses what the others already computed. The hook
 staged snapshot is per-run working state, so it stays in a separate slot per worktree.
 
+A program that embeds `poly-core` can keep results somewhere else: `RunOptions::cache_store` takes any
+`poly_cache::CacheStore`, such as the bounded in-memory `MemoryStore`, and a run with one writes no cache directory.
+A store that cannot be written costs only the cache: the failure is logged once and the run goes on. The host that
+supplies a shared store owns who may write to it, because poly applies cached results, `--fix` edits included,
+without authenticating them. `--no-cache` and `enabled = false` bypass a supplied store too.
+
 ## `[commit]`
 
 | Key | Type | Meaning |

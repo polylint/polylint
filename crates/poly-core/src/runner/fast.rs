@@ -27,7 +27,8 @@
 //! [`lint_cache_salt`]: crate::engine::Engine::lint_cache_salt
 
 use poly_cache::{
-    ContentDigest, FileStat, Namespace, PathKey, PlanKey, Record, ResultCache, Segment, StatIndex, Verdict,
+    CacheStore, ContentDigest, FileStat, LocalFastPath, Namespace, PathKey, PlanKey, Record, Segment, StatIndex,
+    Verdict,
 };
 use poly_engine_api::desc::hooks;
 use rustc_hash::FxHashMap;
@@ -60,7 +61,7 @@ enum VouchedBy {
 }
 
 pub(super) struct FastPath<'a> {
-    cache: &'a ResultCache,
+    local: &'a LocalFastPath,
     index: &'a StatIndex,
     tally: Tally,
     /// Per config id, each planned language's scope and engines. Nested so a
@@ -202,7 +203,7 @@ impl<'a> FastPath<'a> {
     /// `flags(config_id)` supplies the per-config run switches that change a
     /// verdict without changing any engine.
     pub(super) fn new(
-        cache: &'a ResultCache,
+        cache: &'a dyn CacheStore,
         namespace: Namespace,
         plan: &'a RunPlan,
         flags: &dyn Fn(usize) -> u8,
@@ -212,6 +213,7 @@ impl<'a> FastPath<'a> {
         if !cache.enabled() {
             return None;
         }
+        let local = cache.local()?;
         let mut slots: Vec<FxHashMap<Language, Slot<'a>>> = Vec::new();
         for ((config_id, language), engines) in plan.iter() {
             let mut scope = PlanKey::builder(namespace);
@@ -239,8 +241,8 @@ impl<'a> FastPath<'a> {
             );
         }
         Some(Self {
-            cache,
-            index: cache.stat_index(namespace),
+            local,
+            index: local.stat_index(namespace),
             tally: Tally::default(),
             slots,
             limits,
@@ -284,11 +286,11 @@ impl<'a> FastPath<'a> {
 
     /// The stat and keys for `file`, without consulting the index.
     pub(super) fn probe(&self, file: &DiscoveredFile) -> Option<Probe<'a>> {
-        let stat = self.cache.file_stat(&file.path).ok()?;
+        let stat = self.local.file_stat(&file.path).ok()?;
         let slot = self.slot(file)?;
         let mut keys = Vec::with_capacity(slot.bases.len());
         Self::engine_keys(slot, file, &FileContent::new(file), &mut keys);
-        let path = self.cache.path_key(&file.path);
+        let path = self.local.path_key(&file.path);
         let prior = self.index.get(&path);
         Some(Probe {
             path,
@@ -323,7 +325,7 @@ impl<'a> FastPath<'a> {
     }
 
     pub(super) fn resolve(&self, file: &DiscoveredFile) -> Resolution<'a> {
-        let Ok(stat) = self.cache.file_stat(&file.path) else {
+        let Ok(stat) = self.local.file_stat(&file.path) else {
             return Resolution::Unavailable;
         };
         let Some(slot) = self.slot(file) else {
@@ -337,7 +339,7 @@ impl<'a> FastPath<'a> {
         {
             return Resolution::Unavailable;
         }
-        let path = self.cache.path_key(&file.path);
+        let path = self.local.path_key(&file.path);
         let raw = self.index.get(&path);
         let prior = raw.filter(|record| record.answers(&slot.scope));
         let content = FileContent::new(file);
@@ -580,8 +582,9 @@ pub(super) fn encode_payload(diagnostics: &[Diagnostic]) -> Vec<u8> {
 
 /// Persist the verdicts recorded this run. Failing to is never the run's failure:
 /// the next run simply finds fewer records.
-pub(super) fn flush_stat_indexes(cache: &ResultCache) {
-    if let Err(error) = cache.flush_stat_indexes() {
+pub(super) fn flush_stat_indexes(cache: &dyn CacheStore) {
+    let Some(local) = cache.local() else { return };
+    if let Err(error) = local.flush_stat_indexes() {
         tracing::warn!("failed to store the stat index: {error:#}");
     }
 }

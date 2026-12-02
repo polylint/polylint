@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **A library host can supply the result cache.** `poly_cache::CacheStore` (`get`, `put`, and an optional local stat fast
+  path) is the storage seam, set per run in `RunOptions::cache_store`. `LocalDirStore` (the former `ResultCache`, which
+  stays as an alias) is the default with an unchanged layout, so existing caches stay valid; `MemoryStore` is a bounded
+  in-process store that writes nothing to disk. A failed write is logged once and the run goes on without a cache. A
+  shared store is a trust boundary the host owns. `poly cache` still operates on the local directory only, and says so
+  (ADR 0083).
+
 ### Fixed
 
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
