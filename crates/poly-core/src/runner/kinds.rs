@@ -1,4 +1,4 @@
-//! The machine `kind` carried beside every skip, degraded tool and error reason (ADR 0090).
+//! The machine `kind` carried beside every skip, degraded tool and error reason (ADR 0089).
 //!
 //! The reasons stay prose for people. A consumer that has to decide what to do with a skipped file
 //! reads the `kind` instead of matching message prefixes, so the prefixes are an implementation

@@ -1,5 +1,5 @@
 //! The run's **verdict**: whether it verified what it was asked to, stated in the document
-//! (ADR 0090).
+//! (ADR 0089).
 //!
 //! The CLI maps the verdict to its exit code (0 clean, 1 findings, 2 not verified) and the MCP
 //! server to `isError`. Both used to compute it from the run privately, and a consumer of the JSON

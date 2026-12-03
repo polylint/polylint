@@ -15,7 +15,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   (`run_errors`, `component_missing`, `skips_over_budget`, `workspace_tool_failed`), the `detail` the CLI prints and a
   `count`. Every `skipped`, `degraded` and `errors` entry also gets a `kind` beside its unchanged text, so a consumer
   no longer matches message prefixes. The verdict is computed in `poly-core`; the exit codes do not change. The MCP
-  server returns the same document. See ADR 0090.
+  server returns the same document. See ADR 0089.
 
 ### Fixed
 
