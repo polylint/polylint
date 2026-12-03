@@ -15,12 +15,31 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   target and fails, listing the targets, when the component lock has none for it. Without `--plan` the missing
   artifacts are downloaded and verified into the normal caches; with `--offline` it checks and exits 2 naming what is
   missing. A tool the lock does not pin is listed under `unresolved` (run `poly lock`).
+- **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
+  `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
+  the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots
+  the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
+  uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
+  (ADR 0083).
 
 ### Fixed
 
+- **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
+  files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
+  and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
+  exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
+  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree — that
+  check runs only with `[engines.rumdl] cross_file_links = true` and `MD051` enabled, and is otherwise off.
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
   whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
   backtick guard now applies to scripts only, where it protects template literals.
+- **The dependency refresh no longer leaves engine versions stale, and the built-in Rust ast-grep pack matches the
+  grammar-orchard Rust grammar.** The 2026-11-30 bump moved `tree-sitter-language-pack` to 1.28 (whose Rust and Python
+  grammars are the grammar-orchard forks) and `mago`/`jsonschema` to 1.62/0.63, but `treesitter`, `astgrep`, `quality`,
+  `mago` and `jsonschema` still reported the old versions: `engine_versions_track_cargo_lock` failed and cached output
+  would not have been invalidated. The orchard grammar wraps an item's attributes in an `attributes` field, which broke
+  the test-context carve-out in five Rust rules and `allow-attribute-without-reason`; they now read that field. The
+  OpenCode plugin test also expects the pinned MCP launcher added in #239.
 
 ## [0.36.1] - 2026-11-19
 
