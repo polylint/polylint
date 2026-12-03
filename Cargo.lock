@@ -6085,6 +6085,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -6111,6 +6112,7 @@ dependencies = [
  "ignore",
  "insta",
  "json5",
+ "jsonschema",
  "libc",
  "mimalloc",
  "owo-colors",
@@ -6122,6 +6124,7 @@ dependencies = [
  "poly-config",
  "poly-core",
  "poly-frontend-api",
+ "poly-grammar",
  "poly-hooks",
  "poly-host-services",
  "poly-mcp",
@@ -6149,6 +6152,7 @@ dependencies = [
  "criterion",
  "flate2",
  "hex",
+ "poly-cache",
  "poly-component-index",
  "poly-component-protocol",
  "poly-config",
@@ -6223,6 +6227,7 @@ dependencies = [
  "globset",
  "ignore",
  "insta",
+ "jsonschema",
  "libc",
  "owo-colors",
  "poly-cache",
@@ -6231,6 +6236,7 @@ dependencies = [
  "poly-component-index",
  "poly-component-protocol",
  "poly-config",
+ "poly-core",
  "poly-engine-api",
  "poly-engines",
  "poly-engines-astgrep",
@@ -6244,6 +6250,7 @@ dependencies = [
  "poly-engines-sql",
  "poly-engines-typos",
  "poly-engines-uncomment",
+ "poly-frontend-api",
  "poly-grammar",
  "proptest",
  "rayon",
@@ -6516,6 +6523,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "salsa",
  "serde",
+ "strum",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -6614,10 +6622,19 @@ dependencies = [
 name = "poly-grammar"
 version = "0.36.1"
 dependencies = [
+ "anyhow",
+ "poly-cache",
  "poly-config",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tar",
+ "tempfile",
  "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-language-pack",
+ "zstd",
 ]
 
 [[package]]
@@ -6672,7 +6689,6 @@ dependencies = [
  "poly-engines-astgrep",
  "poly-frontend-api",
  "poly-workspace",
- "schemars 1.2.3",
  "serde",
  "serde_json",
  "tempfile",
@@ -6712,6 +6728,7 @@ dependencies = [
  "poly-cache",
  "poly-catalog",
  "poly-config",
+ "poly-frontend-api",
  "poly-hooks",
  "serde_json",
  "tempfile",

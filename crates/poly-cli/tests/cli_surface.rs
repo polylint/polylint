@@ -46,6 +46,11 @@ fn lint_help() {
 }
 
 #[test]
+fn metrics_help() {
+    insta::assert_snapshot!("metrics_help", help(&["metrics", "--help"]));
+}
+
+#[test]
 fn fmt_help() {
     insta::assert_snapshot!("fmt_help", help(&["fmt", "--help"]));
 }

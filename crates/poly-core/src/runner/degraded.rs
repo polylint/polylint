@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 
 use crate::discover::DiscoveredFile;
 use crate::language::Language;
@@ -27,14 +27,17 @@ pub const MISSING_TOOL_REASON: &str = "not found on PATH";
 /// Counting it as skipped would fail every `--deny-skips` gate on a host without the toolchain,
 /// which is exactly the host ADR 0014 promises keeps working. A file the run did skip or failed on
 /// is reported there and left out of here, so a file is never named twice for one cause.
+///
+/// Serializes with a `kind` ([`DegradedKind`](crate::DegradedKind)) beside the reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::DegradedToolView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::DegradedToolView"))]
+#[non_exhaustive]
 pub struct DegradedTool {
     /// The binary poly looked for (`rustfmt`, `shellcheck`).
     pub tool: String,
     /// The language whose files it should have handled, serialized by its config id (`rust`).
-    #[serde(serialize_with = "language_id")]
-    #[cfg_attr(feature = "schemars", schemars(with = "String"))]
     pub language: Language,
     /// Why the tool did not run: [`MISSING_TOOL_REASON`].
     pub reason: String,
@@ -42,8 +45,16 @@ pub struct DegradedTool {
     pub files: Vec<PathBuf>,
 }
 
-fn language_id<S: Serializer>(language: &Language, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(language.id())
+impl DegradedTool {
+    /// `tool` was not found for `language`, so `files` were handled without it for `reason`.
+    pub fn new(tool: impl Into<String>, language: Language, reason: impl Into<String>, files: Vec<PathBuf>) -> Self {
+        Self {
+            tool: tool.into(),
+            language,
+            reason: reason.into(),
+            files,
+        }
+    }
 }
 
 /// The degraded tools of a run, one entry per `(tool, language)`, ordered by tool then language.
@@ -74,12 +85,7 @@ pub(super) fn degraded_tools(
         .into_iter()
         .map(|((tool, _), (language, mut files))| {
             files.sort();
-            DegradedTool {
-                tool: tool.to_owned(),
-                language: language.clone(),
-                reason: MISSING_TOOL_REASON.to_owned(),
-                files,
-            }
+            DegradedTool::new(tool, language.clone(), MISSING_TOOL_REASON, files)
         })
         .collect()
 }
@@ -156,6 +162,7 @@ mod tests {
                 "tool": "shellcheck",
                 "language": "shell",
                 "reason": "not found on PATH",
+                "kind": "missing_native_tool",
                 "files": ["run.sh"],
             })
         );

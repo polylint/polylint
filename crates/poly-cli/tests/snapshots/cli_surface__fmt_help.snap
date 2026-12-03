@@ -29,6 +29,29 @@ Options:
           fail when the committed tree was not already formatted. Files the formatter could not
           process exit 2 either way
 
+      --changed-since <REV>
+          Only process the files changed since this revision: those changed between `merge-base(REV,
+          --to)` and `--to` (default `HEAD`), kept only where normal discovery would reach them
+          (excludes, generated files and per-file ignores apply).
+          
+          Committed changes only: staged, unstaged and untracked edits are not in the range. A
+          renamed file counts as its new path and a deleted file is not processed. A range that
+          changed nothing exits 0 with a note. Outside a git repository, with a revision that does
+          not resolve, or in a shallow clone missing the revision or a merge base, the run exits 2
+          instead of processing everything. The run is path-scoped, so the whole-project phase is
+          skipped unless `--workspace always` is given.
+
+      --offline
+          Never use the network: no component, grammar, catalog-tool, remote `extends` or
+          hook-source fetches. Also set by `POLY_OFFLINE=1`
+
+      --to <REV>
+          End of the `--changed-since` range (default `HEAD`)
+
+      --trust
+          Honour this repository's config keys that run programs for this run, as if `poly trust`
+          had been run. Also set by `POLY_TRUST=1`
+
       --format <FORMAT>
           Output format
 
@@ -38,41 +61,6 @@ Options:
           - toon:   TOON (Token-Oriented Object Notation)
           
           [default: pretty]
-
-      --log-format <FORMAT>
-          How stderr log lines are rendered. `json` emits one object per line, for a log collector;
-          it changes nothing about the report on stdout
-
-          Possible values:
-          - text: Human-readable lines, coloured by `--color`
-          - json: One JSON object per line, for a log collector. Never coloured
-          
-          [default: text]
-
-      --no-cache
-          Disable the result cache
-
-      --offline
-          Never use the network: no component, grammar, catalog-tool, remote `extends` or
-          hook-source fetches. Also set by `POLY_OFFLINE=1`
-
-  -j, --jobs <JOBS>
-          Number of parallel jobs (default: all logical cores)
-
-      --trust
-          Honour this repository's config keys that run programs for this run, as if `poly trust`
-          had been run. Also set by `POLY_TRUST=1`
-
-      --exclude <GLOB>
-          Gitignore-style glob to exclude from discovery (repeatable). Merged with the config's
-          `[discovery] exclude`. Example: `--exclude 'test_apps/**'`.
-          
-          Matching is gitignore-style, which means a pattern that does not start with `/` matches a
-          directory of that name **at any depth**, not only at the root: `--exclude 'e2e/**'` prunes
-          the top-level `e2e/` and also `src/test/java/io/xberg/e2e/`, where `e2e` is just a package
-          name. Anchor the pattern with a leading slash to mean only the top-level directory:
-          `--exclude '/e2e/**'`. Run `poly doctor` to see which rules are matching at more than one
-          depth.
 
   -q, --quiet
           Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
@@ -85,9 +73,8 @@ Options:
           download and run progress); warnings still print. Mutually exclusive with `--verbose` and
           `--debug`.
 
-      --fix
-          Apply fixes in place: autofixes for `lint`, formatting for `fmt`. The default is a dry run
-          that reports what would change and writes nothing
+      --no-cache
+          Disable the result cache
 
   -v, --verbose
           Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and
@@ -100,12 +87,38 @@ Options:
           
           The top of the verbosity ladder, so it implies `--verbose`.
 
+  -j, --jobs <JOBS>
+          Number of parallel jobs (default: all logical cores)
+
+      --exclude <GLOB>
+          Gitignore-style glob to exclude from discovery (repeatable). Merged with the config's
+          `[discovery] exclude`. Example: `--exclude 'test_apps/**'`.
+          
+          Matching is gitignore-style, which means a pattern that does not start with `/` matches a
+          directory of that name **at any depth**, not only at the root: `--exclude 'e2e/**'` prunes
+          the top-level `e2e/` and also `src/test/java/io/xberg/e2e/`, where `e2e` is just a package
+          name. Anchor the pattern with a leading slash to mean only the top-level directory:
+          `--exclude '/e2e/**'`. Run `poly doctor` to see which rules are matching at more than one
+          depth.
+
+      --fix
+          Apply fixes in place: autofixes for `lint`, formatting for `fmt`. The default is a dry run
+          that reports what would change and writes nothing
+
       --include-excluded
           Check explicitly named files or directory roots even when they match the exclude set.
           
           This is an explicit safety override for one-off inspection, and it beats `[discovery]
           force_exclude`. Exclusions below an included directory remain active. To pin the opposite
           for one run, use `--set discovery.force_exclude=true`.
+
+      --sandbox
+          Sandbox mode: nothing from the repository decides what runs or what is fetched. Implies
+          `--offline`; starts no subprocess (native tools, catalog tools, recipes, whole-project
+          tools and hooks do not run and their files are skipped with the reason `sandbox`); refuses
+          remote `extends` and local ones outside the checkout; treats every repository as
+          untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`, which a repository
+          config cannot loosen. Also set by `POLY_SANDBOX=1`
 
       --fix-generated
           Rewrite hash-stamped generated files too.

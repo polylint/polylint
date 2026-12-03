@@ -67,7 +67,7 @@ fn a_record_survives_a_flush_and_reload_intact() {
     put(&index, "a.py", original.clone());
     index.flush().unwrap();
 
-    assert_eq!(index_in(&dir).get(&path("a.py")), Some(&original));
+    assert_eq!(index_in(&dir).get(&path("a.py")).as_deref(), Some(&original));
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn a_file_modified_inside_the_racy_window_is_kept_but_never_trusted_by_stat() {
     put(&index, "a.py", record(fresh, b"x"));
     index.flush().unwrap();
 
-    let stored = index_in(&dir).get(&path("a.py")).cloned().unwrap();
+    let stored = index_in(&dir).get(&path("a.py")).unwrap().into_owned();
     assert!(!stored.trusts(&fresh));
     assert_eq!(
         stored.digest,
@@ -406,7 +406,7 @@ fn a_stat_from_another_checkout_is_trusted_only_after_a_content_check() {
 
     let own = StatIndex::load(checkout_file(&dir, "b"))
         .get(&path("a.py"))
-        .cloned()
+        .map(std::borrow::Cow::into_owned)
         .unwrap();
     assert!(own.trusts(&inode_less(CHECKOUT_B)), "the content check vouched for B");
     assert_eq!(own.segments, seeded.segments, "B reuses A's segments");

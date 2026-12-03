@@ -282,8 +282,8 @@ fn apply_fixes(
             .pass
             .diagnostics
             .iter()
-            .filter(|d| !d.fix.is_empty())
-            .map(|d| d.fix.as_slice())
+            .map(|d| d.applicable_edits(ctx.unsafe_fixes))
+            .filter(|edits| !edits.is_empty())
             .collect();
         match apply_edits(&content, &edit_groups) {
             Some((next, applied)) if next != content => {

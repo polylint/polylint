@@ -833,6 +833,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9bda8e21c04aca2ae33ffc2fd8c23134f3cac46db123ba97bd9d3f3b8a4a85e1"
 
 [[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
+
+[[package]]
 name = "dupe"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2180,6 +2186,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
+name = "poly-buildinfo"
+version = "0.36.1"
+
+[[package]]
+name = "poly-cache"
+version = "0.36.1"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "dunce",
+ "etcetera",
+ "poly-buildinfo",
+ "rustc-hash",
+ "rustix",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "poly-catalog"
 version = "0.36.1"
 dependencies = [
@@ -2195,10 +2220,10 @@ dependencies = [
  "alef-component-abi",
  "alef-component-runtime",
  "anyhow",
+ "poly-cache",
  "poly-component-protocol",
  "poly-config",
  "poly-engine-api",
- "rustix",
  "serde_json",
  "tracing",
 ]

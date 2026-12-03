@@ -102,6 +102,15 @@ pub struct GlobalArgs {
     /// The top of the verbosity ladder, so it implies `--verbose`.
     #[arg(long, global = true)]
     pub debug: bool,
+
+    /// Sandbox mode: nothing from the repository decides what runs or what is fetched.
+    /// Implies `--offline`; starts no subprocess (native tools, catalog tools, recipes,
+    /// whole-project tools and hooks do not run and their files are skipped with the reason
+    /// `sandbox`); refuses remote `extends` and local ones outside the checkout; treats every
+    /// repository as untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`,
+    /// which a repository config cannot loosen. Also set by `POLY_SANDBOX=1`.
+    #[arg(long, global = true)]
+    pub sandbox: bool,
 }
 
 static GLOBAL: OnceLock<GlobalArgs> = OnceLock::new();
@@ -110,7 +119,9 @@ impl GlobalArgs {
     /// Record these flags for the rest of the process. First call wins.
     pub fn install(self) {
         poly_config::network::set_offline(self.offline);
-        poly_config::trust::set_mode(if self.trust || poly_config::trust::env_requests_trust() {
+        poly_config::sandbox::set_enabled(self.sandbox);
+        let trust_all = (self.trust || poly_config::trust::env_requests_trust()) && !poly_config::sandbox::enabled();
+        poly_config::trust::set_mode(if trust_all {
             poly_config::trust::TrustMode::TrustAll
         } else {
             poly_config::trust::TrustMode::Enforce
