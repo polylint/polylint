@@ -25,7 +25,9 @@ pub(super) type Provider = fn() -> Result<(PathBuf, String), String>;
 #[derive(Debug)]
 pub(super) struct Provisioned {
     binary: String,
-    version: String,
+    /// The version probed without a run executor. A run with its own executor probes through that
+    /// executor instead (`ProbeMemo`), so a rejection there is not remembered for the process.
+    version: OnceLock<Option<String>>,
     identity: String,
 }
 
@@ -77,24 +79,31 @@ pub(super) fn select<'a>(
     }
     let downloaded = memo
         .get_or_init(|| match provider() {
-            Ok((path, identity)) => {
-                let binary = path.to_string_lossy().into_owned();
-                let version = probe_at(spec, &binary, &binary)?;
-                Some(Provisioned {
-                    binary,
-                    version,
-                    identity,
-                })
-            }
+            Ok((path, identity)) => Some(Provisioned {
+                binary: path.to_string_lossy().into_owned(),
+                version: OnceLock::new(),
+                identity,
+            }),
             Err(message) => {
                 warn!("shellcheck is not on PATH and the pinned download is unavailable: {message}");
                 None
             }
         })
         .as_ref()?;
+    let version = match poly_engine_api::tool_executor::ToolRunConfig::current() {
+        Some(config) => config
+            .probes()
+            .get_or_probe(&format!("native:download:{}", downloaded.binary), || {
+                probe_at(spec, &downloaded.binary, &downloaded.binary)
+            })?,
+        None => downloaded
+            .version
+            .get_or_init(|| probe_at(spec, &downloaded.binary, &downloaded.binary))
+            .clone()?,
+    };
     Some(Selected {
         binary: &downloaded.binary,
-        salt: format!("downloaded:{}:{}", downloaded.version, downloaded.identity),
+        salt: format!("downloaded:{version}:{}", downloaded.identity),
     })
 }
 

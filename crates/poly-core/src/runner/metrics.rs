@@ -7,6 +7,8 @@
 use std::path::PathBuf;
 
 use anyhow::Context;
+use std::sync::Arc;
+
 use poly_cache::{Namespace, ResultCache};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -70,7 +72,7 @@ pub fn metrics_run(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> any
 fn metrics_run_here(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> anyhow::Result<MetricsRun> {
     super::start_timings(opts);
     configure_pool(opts);
-    let cache = open_cache(config, !opts.no_cache)?;
+    let cache = open_cache(config, opts)?;
     let configs = build_config_set(paths, config, opts)?;
     let (files, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     // The same path named twice, or a file inside a named directory, is one file: measuring it
@@ -130,7 +132,7 @@ impl super::rooted::Relativize for MetricsRun {
 }
 
 struct Env<'a> {
-    cache: &'a ResultCache,
+    cache: &'a Arc<dyn poly_cache::CacheStore>,
     configs: &'a ConfigSet,
     limits: SizeLimits,
     act_on_generated: Vec<bool>,

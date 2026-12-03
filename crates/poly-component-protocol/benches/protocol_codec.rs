@@ -30,6 +30,9 @@ fn diagnostic(i: usize) -> WireDiagnostic {
         url: Some("https://example.invalid/rules/unused".to_owned()),
         fix: Vec::new(),
         metadata: BTreeMap::new(),
+        fixes: Vec::new(),
+        rule_id: None,
+        fingerprint: None,
     }
 }
 

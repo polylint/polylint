@@ -104,19 +104,17 @@ pub(super) fn invalid_utf8_result(f: &DiscoveredFile, error: std::str::Utf8Error
         path: f.path.clone(),
         config: f.config_id,
         suppressed: Vec::new(),
-        diagnostics: vec![Diagnostic {
-            engine: "poly".to_owned(),
-            code: Some("invalid-utf8".to_owned()),
-            severity: Severity::Error,
-            title: format!("file is not valid UTF-8 at byte {invalid_at}"),
-            description: Some(format!(
+        diagnostics: vec![
+            Diagnostic::new(
+                "poly",
+                Severity::Error,
+                format!("file is not valid UTF-8 at byte {invalid_at}"),
+            )
+            .with_code("invalid-utf8".to_owned())
+            .with_description(format!(
                 "text linting was skipped: {sequence}, starting at byte {invalid_at}"
             )),
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }],
+        ],
         fix_withheld_generated: false,
         fixed: 0,
         skipped: Some(super::INVALID_UTF8_SKIP.to_owned()),

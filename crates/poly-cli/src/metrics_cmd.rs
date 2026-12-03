@@ -66,6 +66,7 @@ pub fn run_metrics(args: MetricsArgs) -> ExitCode {
         no_cache: args.no_cache,
         jobs: args.jobs,
         fix_generated: false,
+        unsafe_fixes: false,
         debug: flags.debug,
     };
     let (paths, config, opts, _) = match prepare_request(&args.paths, &[], request) {

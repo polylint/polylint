@@ -6085,6 +6085,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -6111,6 +6112,7 @@ dependencies = [
  "ignore",
  "insta",
  "json5",
+ "jsonschema",
  "libc",
  "mimalloc",
  "owo-colors",
@@ -6232,6 +6234,7 @@ dependencies = [
  "poly-component-index",
  "poly-component-protocol",
  "poly-config",
+ "poly-core",
  "poly-engine-api",
  "poly-engines",
  "poly-engines-astgrep",
@@ -6245,6 +6248,7 @@ dependencies = [
  "poly-engines-sql",
  "poly-engines-typos",
  "poly-engines-uncomment",
+ "poly-frontend-api",
  "poly-grammar",
  "proptest",
  "rayon",
@@ -6673,7 +6677,6 @@ dependencies = [
  "poly-engines-astgrep",
  "poly-frontend-api",
  "poly-workspace",
- "schemars 1.2.3",
  "serde",
  "serde_json",
  "tempfile",
@@ -6713,6 +6716,7 @@ dependencies = [
  "poly-cache",
  "poly-catalog",
  "poly-config",
+ "poly-frontend-api",
  "poly-hooks",
  "serde_json",
  "tempfile",

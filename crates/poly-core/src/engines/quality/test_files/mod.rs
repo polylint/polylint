@@ -234,22 +234,16 @@ pub fn check(path: &Path, language: &Language, settings: &TestFileSettings) -> a
             language.display_name()
         ),
     };
-    Ok(Some(Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some(CODE.to_owned()),
-        severity: Severity::Warning,
-        title,
-        description: None,
-        span: Some(Span {
-            start_line: 1,
-            start_col: 1,
-            end_line: 1,
-            end_col: 1,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }))
+    Ok(Some(
+        Diagnostic::new("quality", Severity::Warning, title)
+            .with_code(CODE.to_owned())
+            .with_span(Span {
+                start_line: 1,
+                start_col: 1,
+                end_line: 1,
+                end_col: 1,
+            }),
+    ))
 }
 
 /// Judge `path` against the runner conventions for `language`.

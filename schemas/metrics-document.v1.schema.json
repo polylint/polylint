@@ -104,9 +104,13 @@
     },
     "Skipped": {
       "type": "object",
-      "required": ["path", "reason"],
+      "required": ["path", "kind", "reason"],
       "properties": {
         "path": { "type": "string" },
+        "kind": {
+          "description": "Why, as a closed set (`no_engine`, `no_lint_rules`, `generated`, `binary`, …); the lint document's `skipped[].kind` names every value.",
+          "type": "string"
+        },
         "reason": { "type": "string" }
       },
       "additionalProperties": false

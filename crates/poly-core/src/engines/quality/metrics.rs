@@ -149,22 +149,20 @@ pub fn nesting_diagnostic(
     content: &str,
     max: i64,
 ) -> Diagnostic {
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some("nesting-too-deep".to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title: format!("nesting depth is {} (max {max})", finding.depth),
-        description: Some("extract a helper function to flatten this branch".to_owned()),
-        span: Some(span_of(index, finding.start_byte, finding.end_byte)),
-        url: None,
-        fix: Vec::new(),
-        metadata: measured(
-            finding.depth,
-            max,
-            "depth",
-            super::symbol::text(content, finding.symbol),
-        ),
-    }
+    Diagnostic::new(
+        "quality",
+        crate::engine::Severity::Warning,
+        format!("nesting depth is {} (max {max})", finding.depth),
+    )
+    .with_code("nesting-too-deep".to_owned())
+    .with_description("extract a helper function to flatten this branch".to_owned())
+    .with_span(span_of(index, finding.start_byte, finding.end_byte))
+    .with_metadata(measured(
+        finding.depth,
+        max,
+        "depth",
+        super::symbol::text(content, finding.symbol),
+    ))
 }
 
 /// Like [`nesting_diagnostic`], the configured ceiling is carried into the
@@ -177,22 +175,20 @@ pub fn complexity_diagnostic(
     content: &str,
     max: i64,
 ) -> Diagnostic {
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some("cyclomatic-complexity".to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title: format!("cyclomatic complexity is {} (max {max})", finding.complexity),
-        description: Some("split this function into smaller pieces".to_owned()),
-        span: Some(span_of(index, finding.start_byte, finding.end_byte)),
-        url: None,
-        fix: Vec::new(),
-        metadata: measured(
-            finding.complexity,
-            max,
-            "complexity",
-            super::symbol::text(content, finding.symbol),
-        ),
-    }
+    Diagnostic::new(
+        "quality",
+        crate::engine::Severity::Warning,
+        format!("cyclomatic complexity is {} (max {max})", finding.complexity),
+    )
+    .with_code("cyclomatic-complexity".to_owned())
+    .with_description("split this function into smaller pieces".to_owned())
+    .with_span(span_of(index, finding.start_byte, finding.end_byte))
+    .with_metadata(measured(
+        finding.complexity,
+        max,
+        "complexity",
+        super::symbol::text(content, finding.symbol),
+    ))
 }
 
 /// The `value`, `threshold`, `unit` and (for a function or type) `symbol` metadata keys every
@@ -230,22 +226,15 @@ fn diagnostic(
     end_col: u32,
     metadata: std::collections::BTreeMap<String, String>,
 ) -> Diagnostic {
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some(code.to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title,
-        description: None,
-        span: Some(crate::engine::Span {
+    Diagnostic::new("quality", crate::engine::Severity::Warning, title)
+        .with_code(code.to_owned())
+        .with_span(crate::engine::Span {
             start_line,
             start_col,
             end_line,
             end_col,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata,
-    }
+        })
+        .with_metadata(metadata)
 }
 
 #[cfg(test)]

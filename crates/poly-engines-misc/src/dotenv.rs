@@ -135,11 +135,7 @@ impl Engine for DotenvEngine {
         {
             let replacement = render_line_entries(&fixed_entries);
             if replacement != *src.content {
-                first.fix.push(Edit {
-                    start_byte: 0,
-                    end_byte: src.content.len(),
-                    replacement,
-                });
+                first.set_fix(vec![Edit::new(0, src.content.len(), replacement)]);
             }
         }
 
@@ -261,22 +257,14 @@ fn warning_to_diagnostic(entries: &[LineEntry], selection: &RuleSelection, warni
         .unwrap_or(0);
     let line = line_number as u32;
 
-    Diagnostic {
-        engine: "dotenv".to_owned(),
-        code: Some(code),
-        severity,
-        title: tidy_message(warning.message()),
-        description: None,
-        span: Some(Span {
+    Diagnostic::new("dotenv", severity, tidy_message(warning.message()))
+        .with_code(code)
+        .with_span(Span {
             start_line: line,
             start_col: 1,
             end_line: line,
             end_col: line_len.saturating_add(1),
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }
+        })
 }
 
 /// Collapse runs of whitespace: a key written `B = 4` is reported as `B ` (trailing space kept), which
