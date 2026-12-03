@@ -116,6 +116,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0100](0100-run-cancellation-and-deadline.md) | Run Cancellation and Deadline | Accepted |
 | [0102](0102-source-tree.md) | A `SourceTree` for Runs That Have No Checkout | Accepted |
 | [0101](0101-per-run-timings-and-events.md) | A Run Reports Its Own Timings and Streams Its Progress | Accepted |
+| [0104](0104-per-run-engine-sources.md) | Per-Run Engine Sources | Accepted |
 
 ## Conventions
 

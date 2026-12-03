@@ -11,6 +11,13 @@
 //! run ([`pin`]); a caller that loads a config for the run enters it on its own thread
 //! ([`RunContext::enter`]). Where nothing is pinned every reader answers the process statics, so a
 //! run without a context behaves exactly as before.
+//!
+//! The context also carries per-run state a layer above this one attaches by type, one value per
+//! type: an **extension**, composed with [`RunContextBuilder::extension_with`] and read back with
+//! [`RunContext::extension`], or a **service** attached whole with [`RunContextBuilder::service`]
+//! and read back with [`RunContext::service`]. Both are how a crate above this one injects run
+//! state without a process-wide static: `poly-engine-api`'s `EngineSources` is one, and it is the
+//! supported path for adding engines to a run (ADR 0104).
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -58,8 +65,9 @@ pub struct RunContext {
 /// Typed values that crates above `poly-config` attach to a [`RunContext`], one per type.
 ///
 /// `poly-config` is the lowest crate that every layer reads, so a seam whose type lives higher up
-/// (the tool executor of `poly-engine-api`) cannot be a named field here. It is stored by its
-/// `TypeId` instead and read back with [`RunContext::extension`].
+/// (the tool executor of `poly-engine-api`, a host's engine sources) cannot be a named field here.
+/// It is stored by its `TypeId` instead and read back with [`RunContext::extension`] or
+/// [`RunContext::service`].
 #[derive(Clone, Default)]
 struct Extensions(HashMap<TypeId, Arc<dyn Any + Send + Sync>>);
 
@@ -72,6 +80,10 @@ impl std::fmt::Debug for Extensions {
 impl Extensions {
     fn get<T: Any>(&self) -> Option<&T> {
         self.0.get(&TypeId::of::<T>())?.downcast_ref()
+    }
+
+    fn insert<T: Any + Send + Sync>(&mut self, value: Arc<T>) {
+        self.0.insert(TypeId::of::<T>(), value);
     }
 }
 
@@ -146,6 +158,18 @@ impl RunContext {
         self.overrides.clone()
     }
 
+    /// The per-run service of type `T` the host attached, if any.
+    ///
+    /// Services are how a crate above this one injects run state without a process-wide static:
+    /// the crate defines the service type, attaches it with [`RunContextBuilder::service`], and
+    /// reads it back here. A service lives in the same one-per-type slot as an extension, so
+    /// `poly-engine-api`'s `EngineSources` can be read either way; [`RunContext::extension`] is the
+    /// composing form a layer uses when it owns the type.
+    #[must_use]
+    pub fn service<T: Any>(&self) -> Option<&T> {
+        self.extensions.get()
+    }
+
     /// Pin this context on the calling thread until the returned guard is dropped, so a config
     /// loaded or a run started there reads this context. Restores the previous one on drop.
     pub fn enter(self: &Arc<Self>) -> Entered {
@@ -207,8 +231,28 @@ impl RunContextBuilder {
     pub fn extension_with<T: Any + Clone + Default + Send + Sync>(mut self, change: impl FnOnce(&mut T)) -> Self {
         let mut value = self.extensions.get::<T>().cloned().unwrap_or_default();
         change(&mut value);
-        self.extensions.0.insert(TypeId::of::<T>(), Arc::new(value));
+        self.extensions.insert(Arc::new(value));
         self
+    }
+
+    /// Attach a per-run service of type `T`, replacing any service of that type attached before.
+    ///
+    /// The run reads it back with [`RunContext::service`]. A crate above this one defines the
+    /// service and, where a host should not have to name the type, an extension trait that builds
+    /// it (see `poly_engine_api::EngineSourceBuilder`).
+    #[must_use]
+    pub fn service<T: Any + Send + Sync>(mut self, service: Arc<T>) -> Self {
+        self.extensions.insert(service);
+        self
+    }
+
+    /// The service of type `T` attached to this builder so far, if any.
+    ///
+    /// Lets an extension trait add to a service that accumulates (a list of engine sources) rather
+    /// than replace it.
+    #[must_use]
+    pub fn attached<T: Any>(&self) -> Option<&T> {
+        self.extensions.get()
     }
 
     /// The finished context.
