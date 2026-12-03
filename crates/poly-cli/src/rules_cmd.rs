@@ -23,7 +23,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use poly_core::{Config, report};
 use poly_frontend_api::dto::{RuleInfo, RulesReport};
-use poly_host_services::ops::rules_report_for;
+use poly_host_services::ops::{AllRulesReport, all_rules_report_for, rules_report_for};
 use serde::Serialize;
 
 use crate::OutputFormat;
@@ -60,6 +60,12 @@ pub struct RulesListArgs {
     /// The built-in pack is listed regardless, unless `[rules] builtin = false`.
     #[arg(value_name = "DIR")]
     pub dirs: Vec<String>,
+
+    /// List the rules of every lint engine, not just ast-grep's: id, engine, language, default
+    /// severity, description and documentation URL where the engine can enumerate them in process.
+    /// An engine that cannot is listed with `enumerable: false`.
+    #[arg(long)]
+    pub all: bool,
 
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
@@ -145,6 +151,9 @@ fn run_test(dirs: Vec<String>) -> Result<ExitCode> {
 
 fn run_list(args: RulesListArgs) -> Result<ExitCode> {
     args.format.reject_sarif("rules list")?;
+    if args.all {
+        return run_list_all(&args);
+    }
     let report = report_for(&args.dirs, false)?;
     let document = RulesListDocument {
         dirs: &report.dirs,
@@ -164,6 +173,62 @@ fn run_list(args: RulesListArgs) -> Result<ExitCode> {
     match crate::emit_structured(rendered) {
         Ok(()) => Ok(ExitCode::SUCCESS),
         Err(code) => Ok(ExitCode::from(code)),
+    }
+}
+
+/// `poly rules list --all`: every lint engine's rules under the nearest config.
+fn run_list_all(args: &RulesListArgs) -> Result<ExitCode> {
+    let cwd = std::env::current_dir().context("failed to resolve the working directory")?;
+    let config = Config::load_with(&cwd, &crate::config_sources::resolver()?).context("failed to load config")?;
+    let document = all_rules_report_for(&config, &args.dirs);
+
+    let rendered = match args.format {
+        OutputFormat::Pretty => {
+            print_pretty_all(&document);
+            return Ok(ExitCode::SUCCESS);
+        }
+        OutputFormat::Json => report::render_json(&document),
+        OutputFormat::Toon => report::render_toon(&document),
+        OutputFormat::Sarif => unreachable!("rejected above"),
+    };
+    match crate::emit_structured(rendered) {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(code) => Ok(ExitCode::from(code)),
+    }
+}
+
+/// Render the `--all` table: one row per rule, then the engines that cannot list theirs.
+fn print_pretty_all(document: &AllRulesReport) {
+    let rules: Vec<_> = document.engines.iter().flat_map(|engine| &engine.rules).collect();
+    let id_width = rules.iter().map(|rule| rule.id.len()).max().unwrap_or(2).max(2);
+    println!(
+        "{id:<id_width$}  {severity:<8}  DESCRIPTION",
+        id = "ID",
+        severity = "SEVERITY"
+    );
+    for rule in &rules {
+        println!(
+            "{id:<id_width$}  {severity:<8}  {description}",
+            id = rule.id,
+            severity = rule.default_severity,
+            description = rule.description.as_deref().unwrap_or(""),
+        );
+    }
+    println!(
+        "\n{total} from {engines}",
+        total = report::rules(rules.len()),
+        engines = report::quantity(
+            document.engines.iter().filter(|engine| engine.enumerable).count(),
+            "engine",
+            "engines"
+        ),
+    );
+    for engine in document.engines.iter().filter(|engine| !engine.enumerable) {
+        println!(
+            "not enumerable: {name} ({reason})",
+            name = engine.engine,
+            reason = engine.reason.as_deref().unwrap_or("unknown"),
+        );
     }
 }
 

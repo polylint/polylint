@@ -15,7 +15,7 @@
 use std::path::PathBuf;
 
 use super::{
-    BatchSupport, Diagnostic, Engine, FormatOutput, ProjectInputs, ProjectReport, ProjectRequest, SourceFile,
+    BatchSupport, Diagnostic, Engine, FormatOutput, ProjectInputs, ProjectReport, ProjectRequest, Severity, SourceFile,
     WireSelection,
 };
 use crate::config::EngineConfig;
@@ -271,6 +271,31 @@ pub trait CatalogTakeover: Engine {
     }
 }
 
+/// One rule an engine can report, as [`RuleCatalog::rules`] lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleDescriptor {
+    /// The rule's code: the `code` of every [`Diagnostic`] the rule produces.
+    pub code: String,
+    /// The language the rule applies to, when the engine serves more than one and the rule belongs
+    /// to one of them; `None` for a rule of a single-language engine or one that applies to all.
+    pub language: Option<String>,
+    /// The severity the engine reports the rule at before any `[lint.<language>.<engine>.rules.<code>]`
+    /// override.
+    pub default_severity: Severity,
+    /// One line saying what the rule flags.
+    pub description: Option<String>,
+    /// The rule's documentation page, when the engine knows one.
+    pub url: Option<String>,
+}
+
+/// Rule enumeration ([`Engine::rule_catalog`]): a backend that can list every rule it may report
+/// without linting a file. A backend that cannot (it wraps an external tool, or lives in a
+/// component) has no such facet and is listed as not enumerable.
+pub trait RuleCatalog: Engine {
+    /// Every rule this backend can report, in a stable order.
+    fn rules(&self) -> Vec<RuleDescriptor>;
+}
+
 /// Each facet's questions asked of any engine: the engine's facet answers when it has one, the
 /// facet's default otherwise.
 impl dyn Engine + '_ {
@@ -383,6 +408,11 @@ impl dyn Engine + '_ {
     pub fn supersedes_generic_formatter(&self) -> bool {
         self.plan_policy()
             .is_some_and(|facet| facet.supersedes_generic_formatter())
+    }
+
+    /// [`RuleCatalog::rules`], or `None` for an engine that cannot enumerate its rules.
+    pub fn enumerate_rules(&self) -> Option<Vec<RuleDescriptor>> {
+        self.rule_catalog().map(|facet| facet.rules())
     }
 
     /// [`CatalogTakeover::takes_over_tier_one`], or `false` for an engine without the facet.

@@ -13,7 +13,7 @@ pub enum Coverage {
 }
 
 /// Every method of `poly_core::engine::Engine` and of its facets (`Batching`, `ProjectAnalysis`,
-/// `PlanPolicy`, `CatalogTakeover`), and how it is served.
+/// `PlanPolicy`, `CatalogTakeover`, `RuleCatalog`), and how it is served.
 pub const ENGINE_METHODS: &[(&str, Coverage)] = &[
     ("name", Coverage::Index("WireEngineDesc.name")),
     ("languages", Coverage::Index("WireEngineDesc.languages")),
@@ -91,5 +91,13 @@ pub const ENGINE_METHODS: &[(&str, Coverage)] = &[
     (
         "catalog_takeover",
         Coverage::HostSide("facet accessor; a component engine exposes every facet and serves its methods"),
+    ),
+    (
+        "rule_catalog",
+        Coverage::HostSide("facet accessor; a component engine has no rule catalog and is listed as not enumerable"),
+    ),
+    (
+        "rules",
+        Coverage::HostSide("answered only by an engine linked into the host; no wire request carries it yet"),
     ),
 ];
