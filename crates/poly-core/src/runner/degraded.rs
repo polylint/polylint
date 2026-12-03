@@ -33,6 +33,7 @@ pub const MISSING_TOOL_REASON: &str = "not found on PATH";
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(into = "super::kinds::DegradedToolView")]
 #[cfg_attr(feature = "schemars", schemars(with = "super::kinds::DegradedToolView"))]
+#[non_exhaustive]
 pub struct DegradedTool {
     /// The binary poly looked for (`rustfmt`, `shellcheck`).
     pub tool: String,
@@ -42,6 +43,18 @@ pub struct DegradedTool {
     pub reason: String,
     /// The files handled without it, sorted.
     pub files: Vec<PathBuf>,
+}
+
+impl DegradedTool {
+    /// `tool` was not found for `language`, so `files` were handled without it for `reason`.
+    pub fn new(tool: impl Into<String>, language: Language, reason: impl Into<String>, files: Vec<PathBuf>) -> Self {
+        Self {
+            tool: tool.into(),
+            language,
+            reason: reason.into(),
+            files,
+        }
+    }
 }
 
 /// The degraded tools of a run, one entry per `(tool, language)`, ordered by tool then language.
@@ -72,12 +85,7 @@ pub(super) fn degraded_tools(
         .into_iter()
         .map(|((tool, _), (language, mut files))| {
             files.sort();
-            DegradedTool {
-                tool: tool.to_owned(),
-                language: language.clone(),
-                reason: MISSING_TOOL_REASON.to_owned(),
-                files,
-            }
+            DegradedTool::new(tool, language.clone(), MISSING_TOOL_REASON, files)
         })
         .collect()
 }

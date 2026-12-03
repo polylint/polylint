@@ -6,10 +6,7 @@ use poly_frontend_api::wire::InstallMode;
 use super::*;
 
 fn skip(path: &str, reason: &str) -> SkippedFile {
-    SkippedFile {
-        path: PathBuf::from(path),
-        reason: reason.to_owned(),
-    }
+    SkippedFile::new(PathBuf::from(path), reason.to_owned())
 }
 
 #[test]

@@ -10,17 +10,10 @@ use poly_core::runner::{LintError, LintResult, LintRun, SkippedFile};
 use poly_core::{Diagnostic, DiscoveryReport, Severity};
 
 fn error_finding() -> Diagnostic {
-    Diagnostic {
-        engine: "ruff".to_owned(),
-        code: Some("E999".to_owned()),
-        severity: Severity::Error,
-        title: "syntax error".to_owned(),
-        description: None,
-        span: None,
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+    let mut finding = Diagnostic::new("ruff", Severity::Error, "syntax error");
+    finding.code = Some("E999".to_owned());
+    finding.metadata = BTreeMap::new();
+    finding
 }
 
 fn run() -> LintRun {
@@ -40,14 +33,8 @@ fn run() -> LintRun {
             diagnostics: vec![error_finding()],
             debug: None,
         }],
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("Cargo.lock"),
-            reason: poly_core::LOCKFILE_SKIP.to_owned(),
-        }],
-        errors: vec![LintError {
-            path: PathBuf::from("b.py"),
-            message: "boom".to_owned(),
-        }],
+        skipped: vec![SkippedFile::new("Cargo.lock", poly_core::LOCKFILE_SKIP)],
+        errors: vec![LintError::new("b.py", "boom")],
         checked: 2,
         discovery: DiscoveryReport::default(),
     }

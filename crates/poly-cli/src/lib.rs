@@ -841,17 +841,7 @@ mod tests {
     }
 
     fn diag(severity: Severity) -> Diagnostic {
-        Diagnostic {
-            engine: "test".to_string(),
-            code: None,
-            severity,
-            title: "test finding".to_string(),
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }
+        Diagnostic::new("test", severity, "test finding")
     }
 
     fn result(diagnostics: Vec<Diagnostic>) -> LintResult {

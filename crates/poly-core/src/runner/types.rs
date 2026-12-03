@@ -408,9 +408,20 @@ pub struct FormatError {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(into = "super::kinds::LintErrorView")]
 #[cfg_attr(feature = "schemars", schemars(with = "super::kinds::LintErrorView"))]
+#[non_exhaustive]
 pub struct LintError {
     /// File that could not be linted.
     pub path: PathBuf,
     /// The engine's error, already flattened to a message.
     pub message: String,
+}
+
+impl LintError {
+    /// A failure to lint `path`, with the engine's flattened error `message`.
+    pub fn new(path: impl Into<PathBuf>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
 }

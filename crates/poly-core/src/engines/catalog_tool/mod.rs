@@ -901,17 +901,7 @@ impl CatalogToolEngine {
         } else {
             outcome.message
         };
-        vec![Diagnostic {
-            engine: self.tool.name.clone(),
-            code: None,
-            severity: Severity::Warning,
-            title: snippet,
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }]
+        vec![Diagnostic::new(self.tool.name.clone(), Severity::Warning, snippet)]
     }
 }
 
