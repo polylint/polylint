@@ -79,15 +79,17 @@ impl ComponentHost {
     ///
     /// # Errors
     ///
-    /// When the lock has no entry for `component_id` on this target, or the check itself could not
+    /// When the lock has no entry for `component_id` on this target, the check itself could not
     /// run (an I/O error other than a missing file): the copy is then of unknown state and must
-    /// not be replaced.
+    /// not be replaced; or the host started without a usable cache.
     pub fn check_cache(&self, component_id: &str) -> anyhow::Result<CacheCheck> {
         match self.stores.route(component_id) {
             Route::Store(_) => return Ok(CacheCheck::Intact),
             Route::Rejected(detail) => return Ok(CacheCheck::Corrupt(detail)),
             Route::Cache => {}
         }
+        // A cache the host refused cannot be checked or repaired; say so instead of "not cached".
+        self.cache_manager()?;
         let mut check = self.check_cache_once(component_id)?;
         for _ in 0..REPAIR_RETRIES {
             if !matches!(check, CacheCheck::Corrupt(_)) {

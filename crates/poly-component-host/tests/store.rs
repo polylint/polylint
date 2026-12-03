@@ -274,3 +274,79 @@ fn a_library_others_can_write_makes_the_copy_unusable() {
         unavailable.detail
     );
 }
+
+/// A cache path below a regular file cannot be created, as any user and on any platform.
+fn uncreatable_cache(base: &Path) -> PathBuf {
+    let blocker = base.join("not-a-directory");
+    std::fs::write(&blocker, b"").unwrap();
+    blocker.join("cache")
+}
+
+/// An empty store directory to configure, so the host has a store to fall back on.
+fn empty_store(base: &Path) -> PathBuf {
+    let store = base.join("empty");
+    std::fs::create_dir(&store).unwrap();
+    std::fs::set_permissions(&store, std::fs::Permissions::from_mode(0o755)).unwrap();
+    store
+}
+
+#[test]
+fn a_read_only_store_serves_a_run_whose_cache_cannot_be_created() {
+    let f = Fixture::new();
+    let cache = uncreatable_cache(f.base.path());
+    let host = archive::host(&f.lock, &cache, true, std::slice::from_ref(&f.store)).unwrap();
+    assert_eq!(host.ensure_frontend(ID, false), Availability::Present);
+    assert_eq!(host.serving_root(ID), Some(ServingRoot::Store(f.canonical_store())));
+    assert!(host.manager().is_err(), "there is no cache to maintain");
+}
+
+#[test]
+fn a_component_no_store_holds_stays_unavailable_without_a_cache() {
+    let f = Fixture::new();
+    let cache = uncreatable_cache(f.base.path());
+    let store = empty_store(f.base.path());
+
+    let offline = archive::host(&f.lock, &cache, true, std::slice::from_ref(&store)).unwrap();
+    let Availability::Unavailable(unavailable) = offline.ensure_frontend(ID, true) else {
+        panic!("a component no store holds was reported present");
+    };
+    assert_eq!(unavailable.kind, UnavailableKind::Offline);
+    let message = format!("{:#}", offline.status(ID).expect_err("no cache to report from"));
+    assert!(message.contains("component cache is unavailable"), "{message}");
+    assert_eq!(offline.object_path(ID), None);
+    assert_eq!(offline.serving_root(ID), None);
+
+    let online = archive::host(&f.lock, &cache, false, std::slice::from_ref(&store)).unwrap();
+    let Availability::Unavailable(unavailable) = online.ensure_frontend(ID, true) else {
+        panic!("an install into an unusable cache was reported as installed");
+    };
+    assert_eq!(unavailable.kind, UnavailableKind::DownloadFailed);
+    assert!(
+        unavailable.detail.contains("component cache is unavailable"),
+        "{}",
+        unavailable.detail
+    );
+}
+
+#[test]
+fn an_uncreatable_cache_without_a_store_is_refused_at_open() {
+    let f = Fixture::new();
+    let cache = uncreatable_cache(f.base.path());
+    let message = format!(
+        "{:#}",
+        archive::host(&f.lock, &cache, true, &[]).err().expect("refused")
+    );
+    assert!(message.contains("creating the component cache"), "{message}");
+}
+
+#[test]
+fn a_refused_cache_still_lets_a_store_serve() {
+    // `/usr` exists, is root-owned and is refused by the cache policy (only meaningful as non-root).
+    if rustix::process::geteuid().is_root() || !Path::new("/usr").is_dir() {
+        return;
+    }
+    let f = Fixture::new();
+    let host = archive::host(&f.lock, Path::new("/usr"), true, std::slice::from_ref(&f.store)).unwrap();
+    assert_eq!(host.ensure_frontend(ID, false), Availability::Present);
+    assert!(host.manager().is_err());
+}

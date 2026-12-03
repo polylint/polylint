@@ -163,9 +163,11 @@ mod tests {
         use std::ffi::OsStr;
         assert_eq!(store_override_from(None), None);
         assert_eq!(store_override_from(Some(OsStr::new(""))), Some(Vec::new()));
+        // Joined, not hard-coded, so the separator is the platform's; the empty entry must be skipped.
+        let populated = std::env::join_paths(["a", "", "b"]).unwrap();
         assert_eq!(
-            store_override_from(Some(OsStr::new("/a::/b"))),
-            Some(vec![PathBuf::from("/a"), PathBuf::from("/b")])
+            store_override_from(Some(&populated)),
+            Some(vec![PathBuf::from("a"), PathBuf::from("b")])
         );
     }
 

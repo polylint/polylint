@@ -37,8 +37,10 @@ write. A `POLY_COMPONENT_CACHE` root also runs without the stamp, so a library w
   - Group-writable counts as writable by others for every checked path, though the issue names only others.
   - A store wins over the cache; the first store holding the component wins over later ones. A component absent from
     every store comes from the writable cache and installs there.
-  - The writable cache is still resolved (created 0700 when absent) so installs keep working; a deployment with no
-    writable home sets `POLY_COMPONENT_CACHE`.
+  - The writable cache is still resolved (created 0700 when absent) so installs keep working, but a host with a store
+    also starts when the cache cannot be created or fails the ownership check (a read-only or root-owned home): nothing
+    served from that cache is then read, and a component no store holds stays unavailable instead of being installed. A
+    deployment that installs at runtime, with no writable home, still sets `POLY_COMPONENT_CACHE`.
   - `remove` and `prune` act on the writable cache only; poly never deletes from a store.
 - **The digest is computed once per process.** The answer for a component is memoised per host, so a store's library
   is hashed once and the load reuses alef's own per-process verified copy. Under a `POLY_COMPONENT_CACHE` override

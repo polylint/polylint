@@ -16,8 +16,10 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   tightened or written. A store is accepted when it, its parents and the files of a component are owned by you or root
   and are not writable by group or others. A component whose copy fails that check or verification is unavailable
   instead of replaced from the cache. A library is hashed once per process under a store, and `check_cache` hashes
-  once under a `POLY_COMPONENT_CACHE` override. `poly components status` and `list` print the stores and name the
-  root that serves each component. Default behaviour is unchanged (ADR 0095).
+  once under a `POLY_COMPONENT_CACHE` override. A host with a store starts even when its writable cache cannot be made
+  or is refused; nothing is then read from that cache, and a component no store holds stays unavailable.
+  `poly components status` and `list` print the stores and name the root that serves each component. Default behaviour
+  is unchanged (ADR 0095).
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots

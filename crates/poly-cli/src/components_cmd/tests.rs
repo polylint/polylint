@@ -160,7 +160,7 @@ impl Fixture {
     }
 
     fn root(&self) -> PathBuf {
-        self.host.manager().cache_root().to_path_buf()
+        self.host.manager().unwrap().cache_root().to_path_buf()
     }
 
     fn object(&self, sha: &str) -> PathBuf {

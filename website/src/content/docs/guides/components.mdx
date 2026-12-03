@@ -218,7 +218,10 @@ POLY_COMPONENT_STORE=/opt/poly/components poly components status
   `corrupt` with the reason.
 - `/tmp` and other sticky world-writable directories are refused as a parent. Mount the store
   elsewhere.
-- The writable cache is still created (mode `0700`) when absent, so give the user a writable
+- The writable cache is created (mode `0700`) when absent. When it cannot be created, or fails the
+  ownership check, a run with a store still starts and serves from its stores: nothing is read from
+  that cache, and a component no store holds is reported unavailable (as `offline` when the run is
+  offline). A deployment that installs at runtime still needs a writable cache, so set
   `POLY_COMPONENT_CACHE` when its default location is read-only.
 - `poly components status` and `list` print each store, and name the root that serves each
   component (`root` in the JSON output). `remove` and `prune` act on the writable cache only.

@@ -334,7 +334,7 @@ fn row(env: &Env<'_>, component: &Component, cached: &[alef_component_runtime::C
 
 fn cached_objects(env: &Env<'_>) -> Vec<alef_component_runtime::CachedObject> {
     env.host
-        .and_then(|host| host.manager().list_cached().ok())
+        .and_then(|host| host.manager().ok().and_then(|manager| manager.list_cached().ok()))
         .unwrap_or_default()
 }
 
@@ -489,7 +489,7 @@ pub fn uninstall(env: &Env<'_>, components: &[&Component]) -> anyhow::Result<Act
             actions.push(&component.name, "bundled", host_tool_note(component));
             continue;
         }
-        let report = env.host()?.manager().remove(&component.name)?;
+        let report = env.host()?.manager()?.remove(&component.name)?;
         freed += report.freed_bytes;
         let skipped = report
             .skipped
@@ -537,7 +537,7 @@ pub fn prune_with(
 ) -> anyhow::Result<Actions> {
     let host = env.host()?;
     let mut actions = Actions::new("prune", env);
-    let objects = host.manager().list_cached()?;
+    let objects = host.manager()?.list_cached()?;
     let referenced = prune::locked_digests(env.lock_json);
     let candidates = prune::plan(
         &env.cache_root,
@@ -599,7 +599,7 @@ pub fn import(env: &Env<'_>, archive: &Path) -> anyhow::Result<Actions> {
     let lock_json = env.lock_json.context("no component lock is available for this build")?;
     let bytes = std::fs::read(archive).with_context(|| format!("cannot read {}", archive.display()))?;
     let digest = hex(&Sha256::digest(&bytes));
-    let manager = host.manager();
+    let manager = host.manager()?;
     let entry = manager
         .lock_entries()
         .into_iter()

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use alef_component_runtime::{ComponentError, ComponentStatus};
+use alef_component_runtime::{ComponentDeliveryMode, ComponentError, ComponentStatus};
 
 use crate::host::ComponentHost;
 use crate::integrity::CacheCheck;
@@ -262,6 +262,24 @@ impl ComponentHost {
             Route::Store(_) => return Availability::Present,
             Route::Rejected(detail) => return unavailable(UnavailableKind::VerifyFailed, detail),
             Route::Cache => {}
+        }
+        // Nothing served from a cache the host refused is usable, so a component the stores lack
+        // stays unavailable instead of reading as present. One delivered bundled needs no cache.
+        if let Err(reason) = self.cache_manager() {
+            let bundled = self
+                .manager
+                .lock_entry(component_id)
+                .is_ok_and(|entry| entry.mode == ComponentDeliveryMode::Bundled);
+            if bundled {
+                return Availability::Present;
+            }
+            if self.offline {
+                return unavailable(UnavailableKind::Offline, "");
+            }
+            if !allow_install {
+                return unavailable(UnavailableKind::InstallNever, "");
+            }
+            return unavailable(UnavailableKind::DownloadFailed, format!("{reason:#}"));
         }
         let mut repairing = false;
         match self.manager.status(component_id) {

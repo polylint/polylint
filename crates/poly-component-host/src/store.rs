@@ -72,24 +72,6 @@ impl Stores {
         cell.get_or_init(|| self.resolve(component_id)).clone()
     }
 
-    /// The manager that loads `component_id`: the serving store's, else `cache`.
-    ///
-    /// # Errors
-    ///
-    /// When a store holds a copy that is unsafe or fails verification: it is not loaded and the
-    /// cache is not consulted instead.
-    pub(crate) fn manager_for(
-        &self,
-        component_id: &str,
-        cache: &Arc<ComponentManager>,
-    ) -> anyhow::Result<Arc<ComponentManager>> {
-        match self.route(component_id) {
-            Route::Store(root) => Ok(Arc::clone(&root.manager)),
-            Route::Cache => Ok(Arc::clone(cache)),
-            Route::Rejected(detail) => Err(anyhow::anyhow!(detail)),
-        }
-    }
-
     fn resolve(&self, component_id: &str) -> Route {
         for root in &self.roots {
             match root.serve(component_id) {

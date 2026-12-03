@@ -175,6 +175,10 @@ pub struct ComponentHost {
     pub(crate) verifier: ArtifactCache,
     pub(crate) shared: Arc<Shared>,
     pub(crate) stores: Arc<Stores>,
+    /// Why the writable cache cannot be used, when read-only stores let the host run without it.
+    /// Nothing served from the cache is then loaded: a store-only deployment must not read an
+    /// unvetted root, and a missing component stays unavailable instead of reading as present.
+    pub(crate) cache_unavailable: Option<String>,
     /// Whether alef's verified stamp is trusted under the cache root.
     pub(crate) stamp: bool,
     /// Digests of cached libraries already verified by [`ComponentHost::check_cache`] under a root
@@ -197,8 +201,10 @@ impl ComponentHost {
     ///
     /// When the lock is not valid JSON, has an unsupported schema or repeats an entry, lists
     /// components it embeds no signing key for, or when no target is given and the host has none;
-    /// on unix, when `POLY_COMPONENT_CACHE` names a directory that is not owned by the current user
-    /// (one of the user's own that is writable by group or others is tightened to 0700).
+    /// on unix, when the cache root is not owned by the current user and cannot be tightened to
+    /// 0700, or when it cannot be created, and no store is configured. A host with a store starts
+    /// even when the cache cannot be used: the stores then serve every component, and one they
+    /// lack is unavailable rather than downloaded.
     pub fn new(options: HostOptions) -> anyhow::Result<Self> {
         let lock: ComponentLock =
             serde_json::from_str(&options.lock_json).context("the embedded component lock is not valid")?;
@@ -209,14 +215,22 @@ impl ComponentHost {
                 .to_owned(),
         };
         crate::trust::check_lock(&lock, options.allow_unsigned)?;
-        let cache = crate::cache_dir::resolve(options.cache_root, component_cache_dir())?;
-        let cache_root = cache.path.clone();
-        let verifier = crate::integrity::verifier(&lock, cache_root.clone(), cache.stamp);
+        let store_dirs = component_store_override().unwrap_or(options.stores);
+        let cache_override = component_cache_dir();
+        let requested_cache = cache_override.clone().unwrap_or_else(|| options.cache_root.clone());
+        // A pre-seeded image runs with no writable home, so the cache may be impossible to create
+        // or may belong to root. Stores serve such a run; only a host with nothing else is refused.
+        let (cache_root, stamp, cache_unavailable) = match crate::cache_dir::resolve(options.cache_root, cache_override)
+        {
+            Ok(cache) => (cache.path, cache.stamp, None),
+            Err(error) if store_dirs.is_empty() => return Err(error),
+            Err(error) => (requested_cache, false, Some(format!("{error:#}"))),
+        };
+        let verifier = crate::integrity::verifier(&lock, cache_root.clone(), stamp);
         let mut downloads = DownloadOptions::default();
         if let Some(progress) = options.progress {
             downloads = downloads.with_progress(move |done, total| progress(done, total));
         }
-        let store_dirs = component_store_override().unwrap_or(options.stores);
         let settings = ManagerSettings {
             services: options.services,
             sidecars: options.sidecars,
@@ -228,7 +242,7 @@ impl ComponentHost {
             .offline(options.offline)
             .with_download_options(downloads)
             .with_url_override(|entry| component_url(&entry.url))
-            .with_verified_stamp(cache.stamp);
+            .with_verified_stamp(stamp);
         let manager = settings.apply(manager);
         Ok(Self {
             manager: Arc::new(manager),
@@ -237,7 +251,8 @@ impl ComponentHost {
             offline: options.offline,
             verifier,
             stores: Arc::new(stores),
-            stamp: cache.stamp,
+            cache_unavailable,
+            stamp,
             checked: Mutex::new(HashSet::new()),
             shared: Arc::new(Shared::new(options.gate_loads)),
             init: options.init,
@@ -253,9 +268,21 @@ impl ComponentHost {
     }
 
     /// The underlying manager, for cache maintenance and status.
-    #[must_use]
-    pub fn manager(&self) -> &Arc<ComponentManager> {
-        &self.manager
+    ///
+    /// # Errors
+    ///
+    /// When the host started without a usable cache, which a read-only store allows: there is no
+    /// cache to maintain.
+    pub fn manager(&self) -> anyhow::Result<&Arc<ComponentManager>> {
+        self.cache_manager()
+    }
+
+    /// The cache's manager, or why nothing served from the cache can be used.
+    pub(crate) fn cache_manager(&self) -> anyhow::Result<&Arc<ComponentManager>> {
+        match &self.cache_unavailable {
+            Some(reason) => Err(anyhow::anyhow!("the component cache is unavailable: {reason}")),
+            None => Ok(&self.manager),
+        }
     }
 
     /// Where `component_id` stands in the store that holds it, else in the cache, without loading
@@ -264,10 +291,11 @@ impl ComponentHost {
     ///
     /// # Errors
     ///
-    /// When the lock has no entry for it on this target.
+    /// When the lock has no entry for it on this target, or when the host has no usable cache and
+    /// no store holds it.
     pub fn status(&self, component_id: &str) -> anyhow::Result<ComponentStatus> {
         Ok(match self.stores.route(component_id) {
-            Route::Cache => self.manager.status(component_id)?,
+            Route::Cache => self.cache_manager()?.status(component_id)?,
             Route::Store(root) => root.manager.status(component_id)?,
             Route::Rejected(_) => ComponentStatus::Cached,
         })
@@ -275,7 +303,11 @@ impl ComponentHost {
 
     /// The manager that loads `component_id`: the store's when a store serves it, else the cache's.
     pub(crate) fn manager_for(&self, component_id: &str) -> anyhow::Result<Arc<ComponentManager>> {
-        self.stores.manager_for(component_id, &self.manager)
+        match self.stores.route(component_id) {
+            Route::Store(root) => Ok(Arc::clone(&root.manager)),
+            Route::Cache => self.cache_manager().map(Arc::clone),
+            Route::Rejected(detail) => Err(anyhow::anyhow!(detail)),
+        }
     }
 
     /// The read-only stores this host searches, in order.
@@ -285,14 +317,15 @@ impl ComponentHost {
     }
 
     /// The root that serves `component_id`: the store holding a verified copy, else the cache
-    /// root when it holds the component. `None` when nothing holds it, or a store holds a copy
-    /// that is not usable. Verifies a store's copy the first time it is asked about it.
+    /// root when it holds the component. `None` when nothing holds it, a store holds a copy
+    /// that is not usable, or the host has no usable cache. Verifies a store's copy the first
+    /// time it is asked about it.
     #[must_use]
     pub fn serving_root(&self, component_id: &str) -> Option<ServingRoot> {
         match self.stores.route(component_id) {
             Route::Store(root) => Some(ServingRoot::Store(root.path.clone())),
             Route::Rejected(_) => None,
-            Route::Cache => match self.manager.status(component_id) {
+            Route::Cache => match self.cache_manager().ok()?.status(component_id) {
                 Ok(ComponentStatus::Ready | ComponentStatus::Cached) => {
                     Some(ServingRoot::Cache(self.manager.cache_root().to_path_buf()))
                 }
@@ -306,7 +339,10 @@ impl ComponentHost {
     pub fn object_path(&self, component_id: &str) -> Option<PathBuf> {
         match self.stores.route(component_id) {
             Route::Store(root) => root.manager.cache_path(component_id).ok(),
-            Route::Cache | Route::Rejected(_) => self.manager.cache_path(component_id).ok(),
+            Route::Cache | Route::Rejected(_) => self
+                .cache_manager()
+                .ok()
+                .and_then(|manager| manager.cache_path(component_id).ok()),
         }
     }
 
@@ -343,6 +379,7 @@ impl ComponentHost {
             return Ok(Arc::clone(slot));
         }
         let cache = Arc::clone(&self.manager);
+        let cache_unavailable = self.cache_unavailable.clone();
         let stores = Arc::clone(&self.stores);
         let connector = Arc::clone(&self.connector);
         let shared = Arc::clone(&self.shared);
@@ -355,7 +392,17 @@ impl ComponentHost {
                         shared.may_load(&id),
                         "component `{id}` was not made available before the run was planned; loading never installs"
                     );
-                    connector.connect(&*stores.manager_for(&id, &cache)?, &id)?
+                    let manager = match stores.route(&id) {
+                        Route::Store(root) => Arc::clone(&root.manager),
+                        Route::Rejected(detail) => return Err(anyhow::anyhow!(detail)),
+                        Route::Cache => match &cache_unavailable {
+                            Some(reason) => {
+                                return Err(anyhow::anyhow!("the component cache is unavailable: {reason}"));
+                            }
+                            None => Arc::clone(&cache),
+                        },
+                    };
+                    connector.connect(&manager, &id)?
                 }
             };
             crate::loaded::record(&id);
