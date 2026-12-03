@@ -97,7 +97,8 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0080](0080-engines-keep-their-own-cache-in-polys-cache.md) | Engines Keep Their Own Cache in poly's Cache | Accepted |
 | [0081](0081-polylint-js-types-published-type-facts.md) | skif's Type-Aware Analysis Is the Published Crate `polylint-js-types` | Accepted |
 | [0082](0082-poly-lock-follows-moved-hook-source-tags.md) | `poly lock` Follows Moved Hook Source Tags | Accepted |
-| [0083](0084-the-result-cache-is-a-store-a-host-can-replace.md) | The Result Cache Is a Store a Host Can Replace | Accepted |
+| [0083](0083-run-context.md) | One Per-Run `RunContext` for Run State and Injected Services | Accepted |
+| [0084](0084-the-result-cache-is-a-store-a-host-can-replace.md) | The Result Cache Is a Store a Host Can Replace | Accepted |
 
 ## Conventions
 
