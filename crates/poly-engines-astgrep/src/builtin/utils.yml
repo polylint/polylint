@@ -39,6 +39,11 @@
 # inside a `#[test]`/`#[bench]`-style function. Relational-only on purpose:
 # it is a predicate other rules negate with `not: { matches: ... }`, never a
 # rule that reports on its own.
+# Attributes are read from the `attributes` field of the item rather than as
+# preceding siblings: tree-sitter-rust from `tree-sitter-language-pack` 1.28
+# (the grammar-orchard fork) wraps an item's attributes in one `attributes`
+# node, so a `follows` walk from the item stops at that wrapper. Reading the
+# field works for the wrapper shape and for a bare attribute.
 - id: rust-in-test-context
   language: rust
   rule:
@@ -46,13 +51,15 @@
       stopBy: end
       any:
         - kind: mod_item
-          follows:
+          has:
+            field: attributes
+            stopBy: end
             matches: rust-cfg-test-attribute
-            stopBy: { not: { matches: rust-attribute-or-comment } }
         - kind: function_item
-          follows:
+          has:
+            field: attributes
+            stopBy: end
             matches: rust-test-attribute
-            stopBy: { not: { matches: rust-attribute-or-comment } }
 
 # A node is in Go test context when it sits inside a function, method or
 # `func` literal whose parameters include a `*testing.T`/`B`/`F`/`M` or
