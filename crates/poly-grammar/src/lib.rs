@@ -16,6 +16,8 @@
 //! A grammar the pack has to download or has cached is loaded only when the pack's cache records
 //! the archive digest this release embeds ([`gate`], [`trust`], ADR 0098). [`import_archive`] and
 //! [`status`]/[`sync`] are the offline provisioning and reporting entry points of `poly components`.
+//! The pack's cache directory and manifest URL come from poly's own settings ([`prepare`]):
+//! `POLY_GRAMMAR_CACHE` / `POLY_CACHE_HOME` and `POLY_GRAMMAR_MIRROR`.
 //!
 //! It also owns the per-lint-pass parse sharing between linked engines
 //! ([`SharedParses`], [`shared_tree`]), and the lock that serializes parses with a
@@ -23,12 +25,14 @@
 
 mod gate;
 mod import;
+mod location;
 mod serial;
 mod shared;
 mod status;
 mod trust;
 
 pub use import::{ImportError, Imported, import_archive, is_locked_archive};
+pub use location::{PrepareError, prepare};
 pub use serial::serial_parse;
 pub use shared::{SharedParses, parse_count, shared_tree, with_shared_parses};
 pub use status::{GrammarState, GrammarStatus, status, sync};
@@ -195,6 +199,10 @@ pub fn language(name: &str) -> Option<Language> {
 }
 
 fn resolve(name: &str) -> Result<Language, GrammarError> {
+    location::prepare().map_err(|error| GrammarError::Unavailable {
+        name: name.to_owned(),
+        reason: error.to_string(),
+    })?;
     // Verify the cache before asking the pack to load anything: `has_parser` itself loads a
     // dynamic library, so an untrusted cached parser must be gated first (`require_trusted`
     // never loads one). A bundled or not-yet-downloaded grammar passes without a gate.

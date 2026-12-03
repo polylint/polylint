@@ -1,4 +1,3 @@
-
 [licenses]
 version = 2
 # Workspace crates are never published; the alef-generated component producer crates carry no

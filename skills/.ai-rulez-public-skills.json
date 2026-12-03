@@ -2,15 +2,15 @@
   "source": "plugin/skills",
   "skill_count": 5,
   "files": {
-    "poly-lint-and-format/SKILL.md": "e64f59ae64edffbf2cf4e51043ab530e8fec9c6ce5aa9227d1a34982d95aaac6",
-    "poly-lint-and-format/index.md": "058698c19b5f09d75e988df39cd5d1a88f5f4fa20c43de340e8910e660669981",
-    "poly-mcp/SKILL.md": "b39cabe915283fa80a0d69ef5241527ba266de45e3d1c308e9d4682c394fcbe9",
-    "poly-mcp/index.md": "f6fad951dfcf6aa0a3bfef84448eac28bb3d26501c4d34524f6574188b014388",
-    "poly-orchestrator/SKILL.md": "99c23c1a4714840abaa7c18915cc72a7c84c32e39c5d92b8295628ca58ace518",
-    "poly-orchestrator/index.md": "0d37e188514c43c533a40763a772f239f4fa519e9ee1d5a1d3caaa248dffde59",
-    "poly-overview/SKILL.md": "41f2c0b92f17653d5d9fbcbbafc33101723733c25914150c813056f0cb96e10b",
-    "poly-overview/index.md": "a5d25a550bcc26a6b14c1a5f8af62eb5e2b597e69cc7a132bf4e3e4eb9dc024a",
-    "poly-tiers-and-scope/SKILL.md": "43aa52061d2f9313a268c7962e1bc258e202f81ded79fe699d77e75014ab0cde",
-    "poly-tiers-and-scope/index.md": "64b70772088d969773329e162c388d2791d65e09eabebd2af1f2e05fd31fa64c"
+    "poly-lint-and-format/SKILL.md": "e7783e7b6b5a84eaddd3d3eade2eb05987c6cd7e0a938f0912511ffc2c04dc75",
+    "poly-lint-and-format/index.md": "551649f4f2931194fdb80c0319e5cb8f513044f8cbab6909e6e07e43e45d7f9a",
+    "poly-mcp/SKILL.md": "3f87574f0d087ecb4edc8e733717bda31f9138cec4c3a8d50ef96ab6e068fac1",
+    "poly-mcp/index.md": "fa83446f790da2b6143d945dad65af127b712c5fa84359ddaa9f6254bfb8c480",
+    "poly-orchestrator/SKILL.md": "cd9787c5a610ae49b386714559602ecd4af42f5a5bb5e92e8a1c4ff742878816",
+    "poly-orchestrator/index.md": "b8d48338afcfb5500a4084b9c685c92de29d39f0a13367b1827429b53df9c4ff",
+    "poly-overview/SKILL.md": "ad8c9faf7e5b818e2d4b223a94a0d0e9e7e9e4348785710fbb00d50951797868",
+    "poly-overview/index.md": "c3d0e46fa4927f251b04da6f813cb38c7b17aeda7b18b60551c12f01db468326",
+    "poly-tiers-and-scope/SKILL.md": "de9f6ecd06f40f4fab7aa9cbe617ca4c52f22da9637aea4c82ab95dd32691c58",
+    "poly-tiers-and-scope/index.md": "ef81729f42bad25b45be84989575f7a0ac66b980ca120add084faceaa39d71cc"
   }
 }

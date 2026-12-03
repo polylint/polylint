@@ -90,6 +90,7 @@ fn a_missing_rustfmt_names_the_rust_files_the_generic_tier_formatted() {
                 "tool": "rustfmt",
                 "language": "rust",
                 "reason": "not found on PATH",
+                "kind": "missing_native_tool",
                 "files": ["src/lib.rs"],
             }]),
             "{pass}: {json:#}"
@@ -128,6 +129,7 @@ fn a_missing_shellcheck_names_the_shell_files_linted_without_it() {
             "tool": "shellcheck",
             "language": "shell",
             "reason": "not found on PATH",
+            "kind": "missing_native_tool",
             "files": ["run.sh"],
         }]),
         "{json:#}"

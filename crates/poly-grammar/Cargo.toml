@@ -15,6 +15,8 @@ name = "poly_grammar"
 path = "src/lib.rs"
 
 [dependencies]
+anyhow.workspace = true
+poly-cache.workspace = true
 poly-config.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -24,9 +26,12 @@ thiserror.workspace = true
 tree-sitter-language-pack.workspace = true
 zstd.workspace = true
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 tree-sitter.workspace = true
 
 [lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"

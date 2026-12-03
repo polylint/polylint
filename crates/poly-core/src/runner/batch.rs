@@ -29,9 +29,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use poly_cache::{Namespace, ResultCache};
+use poly_cache::{CacheStore, Namespace, ResultCache};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::fast::Probe;
 use super::plan::{EnginePlan, RunPlan};
@@ -88,6 +88,10 @@ struct PrefillEntry {
 #[derive(Default)]
 pub(super) struct BatchPrefill {
     entries: FxHashMap<PathBuf, PrefillEntry>,
+    /// Files a shard actually ran its engine over, including a shard that failed and left no
+    /// entry. One path per file however many shards covered it: this is what a cancellation
+    /// checkpoint may claim was examined.
+    pub(super) examined: FxHashSet<PathBuf>,
 }
 
 impl BatchPrefill {
@@ -134,7 +138,7 @@ struct Candidate {
 pub(super) fn prefill(
     files: &[DiscoveredFile],
     plan: &RunPlan,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     limits: &SizeLimits,
 ) -> BatchPrefill {
     let mut candidates: Vec<Candidate> = files
@@ -192,9 +196,14 @@ pub(super) fn prefill(
         })
         .collect();
 
+    let examined: FxHashSet<PathBuf> = shards
+        .iter()
+        .flat_map(|(_, shard)| shard.iter().map(|candidate| candidate.path.clone()))
+        .collect();
     let entries: Vec<(PathBuf, PrefillEntry)> = shards.into_par_iter().flat_map(run_shard).collect();
     BatchPrefill {
         entries: entries.into_iter().collect(),
+        examined,
     }
 }
 
@@ -320,6 +329,9 @@ struct LintEntry {
 #[derive(Default)]
 pub(super) struct LintPrefill {
     entries: FxHashMap<PathBuf, Vec<LintEntry>>,
+    /// Files a shallow shard actually ran its engine over, including a failed shard. A file
+    /// several batching engines cover appears once: the count is files, not engine-file pairs.
+    pub(super) examined: FxHashSet<PathBuf>,
 }
 
 impl LintPrefill {
@@ -387,11 +399,15 @@ pub(super) fn prefill_lint(files: &[PendingLint], plan: &RunPlan, limits: &SizeL
         })
         .collect();
 
+    let examined: FxHashSet<PathBuf> = shards
+        .iter()
+        .flat_map(|(_, shard)| shard.iter().map(|candidate| candidate.path.clone()))
+        .collect();
     let mut entries: FxHashMap<PathBuf, Vec<LintEntry>> = FxHashMap::default();
     for (path, entry) in shards.into_par_iter().flat_map(run_lint_shard).collect::<Vec<_>>() {
         entries.entry(path).or_default().push(entry);
     }
-    LintPrefill { entries }
+    LintPrefill { entries, examined }
 }
 
 /// The `(engine index, candidate)` pairs one file contributes: one per planned
@@ -515,7 +531,12 @@ fn sole_batchable_engine(plans: &[EnginePlan]) -> Option<&EnginePlan> {
 }
 
 /// Decide whether one discovered file can join a batch, reading it if so.
-fn candidate_for(file: &DiscoveredFile, plan: &RunPlan, cache: &ResultCache, limits: &SizeLimits) -> Option<Candidate> {
+fn candidate_for(
+    file: &DiscoveredFile,
+    plan: &RunPlan,
+    cache: &dyn CacheStore,
+    limits: &SizeLimits,
+) -> Option<Candidate> {
     let engine_plan = sole_batchable_engine(plan.engines(file.config_id, &file.language))?;
     if limits.skip_reason(file.config_id, None, &file.path).is_some() {
         return None;

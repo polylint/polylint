@@ -504,11 +504,12 @@ pub(super) fn plan_engines_with(
         .map(|engine| {
             let cfg = config.engine_config(language, engine.name(), kind);
             let mut args = cache_args(&cfg);
-            if kind == Kind::Lint {
-                let context = engine.run_context(&cfg);
-                if !context.is_empty() {
-                    args.insert("__run_context".to_string(), toml::Value::String(context));
-                }
+            // Part of every cache key, not just lint: a formatter's run context can differ per
+            // run too (a native tool probed through a different executor), and a key that left it
+            // out could serve one run's formatted output to another.
+            let context = engine.run_context(&cfg);
+            if !context.is_empty() {
+                args.insert("__run_context".to_string(), toml::Value::String(context));
             }
             let serialized_args = ResultCache::serialize_args(&args);
             let severity_remap = build_severity_remap(&cfg);
@@ -767,6 +768,10 @@ fn takes_by_default(tool: &poly_catalog::Tool, config: &poly_config::ToolConfig,
 /// failed the whole prefetch with a warning on every run that saw such a file.
 pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
     if poly_config::network::offline() {
+        return;
+    }
+    if let Err(error) = poly_grammar::prepare() {
+        tracing::warn!(%error, "tier-2 grammar prefetch skipped");
         return;
     }
     let grammars: FxHashSet<&str> = plans

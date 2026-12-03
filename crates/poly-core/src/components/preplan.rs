@@ -66,7 +66,22 @@ enum Hosted {
     Host(Arc<ComponentHost>, bool),
     /// No host could be built; every component is unavailable with this reason.
     Unavailable(String),
+    /// The build embeds no component lock, so nothing can be installed; every component is unavailable
+    /// for that reason alone, which `on_missing = "skip"` may turn into skips.
+    NoLock(String),
 }
+
+/// The error of a build that has no component lock, told apart from a lock that cannot be read.
+#[derive(Debug)]
+struct NoComponentLock(String);
+
+impl std::fmt::Display for NoComponentLock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for NoComponentLock {}
 
 /// The lock this build embeds (`POLY_COMPONENT_LOCK_FILE` at build time); an error for a build
 /// that embeds none.
@@ -74,14 +89,16 @@ enum Hosted {
 pub(super) fn component_lock() -> anyhow::Result<String> {
     super::embedded::embedded_lock()
         .map(str::to_owned)
-        .ok_or_else(|| anyhow::anyhow!("this build embeds no component lock"))
+        .ok_or_else(|| NoComponentLock("this build embeds no component lock".to_owned()).into())
 }
 
 /// The lock a development build reads from `LOCK_ENV` in place of an embedded one.
 #[cfg(feature = "dev-lock")]
 pub(super) fn component_lock() -> anyhow::Result<String> {
     let path = std::env::var_os(LOCK_ENV).ok_or_else(|| {
-        anyhow::anyhow!("this build embeds no component lock (set {LOCK_ENV} for a development lock)")
+        NoComponentLock(format!(
+            "this build embeds no component lock (set {LOCK_ENV} for a development lock)"
+        ))
     })?;
     std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("cannot read the component lock {path:?}: {e}"))
 }
@@ -151,6 +168,7 @@ fn open_host(injected: Option<&ComponentInjection>, index: &ComponentIndex) -> H
     });
     match built {
         Ok(host) => Hosted::Host(Arc::new(host), true),
+        Err(error) if error.is::<NoComponentLock>() => Hosted::NoLock(format!("{error:#}")),
         Err(error) => Hosted::Unavailable(format!("{error:#}")),
     }
 }
@@ -313,7 +331,7 @@ fn hosted_components(
     let mut engines: BTreeMap<&str, Vec<ComponentEngine>> = BTreeMap::new();
     let mut ensured = match &hosted {
         Hosted::Host(host, _) => ensure_all(host, needed.iter().map(|c| c.name.as_str()), allow_install),
-        Hosted::Unavailable(_) => BTreeMap::new(),
+        Hosted::Unavailable(_) | Hosted::NoLock(_) => BTreeMap::new(),
     };
     for component in needed {
         let name = component.name.as_str();
@@ -321,11 +339,13 @@ fn hosted_components(
             Hosted::Host(..) => ensured
                 .remove(name)
                 .unwrap_or_else(|| Availability::Unavailable(no_host(component, "component was not ensured"))),
-            Hosted::Unavailable(detail) => Availability::Unavailable(no_host(component, detail)),
+            Hosted::Unavailable(detail) | Hosted::NoLock(detail) => {
+                Availability::Unavailable(no_host(component, detail))
+            }
         };
         let sha = match &hosted {
             Hosted::Host(host, _) => host.lock_sha256(name),
-            Hosted::Unavailable(_) => None,
+            Hosted::Unavailable(_) | Hosted::NoLock(_) => None,
         }
         .unwrap_or_else(|| NO_LOCK_DIGEST.to_owned());
         let mut built = Vec::new();
@@ -358,7 +378,8 @@ fn hosted_components(
             }
             Availability::Unavailable(unavailable) => {
                 let reason = unavailable.reason(name);
-                let skips = unavailable.kind.is_not_installed();
+                let no_lock_skip = matches!(hosted, Hosted::NoLock(_)) && on_missing == OnMissing::Skip;
+                let skips = unavailable.kind.is_not_installed() || no_lock_skip;
                 report.missing.push(MissingComponent {
                     name: name.to_owned(),
                     kind: unavailable.kind.label().to_owned(),
