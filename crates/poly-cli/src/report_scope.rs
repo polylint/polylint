@@ -1,5 +1,5 @@
 //! `--report-scope files|hunks|lines [--hunk-context N]`: report only the findings in or near
-//! the lines a `--changed-since` range changed (ADR 0084).
+//! the lines a `--changed-since` range changed (ADR 0092).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

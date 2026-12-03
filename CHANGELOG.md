@@ -14,7 +14,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   and `[per-file-ignores]` still apply. Committed changes only: staged, unstaged and untracked edits are not in the range.
   The run is path-scoped (the whole-project phase is skipped unless `--workspace always`). An empty range exits 0 with a
   note; outside a git repository, with an unresolvable revision or in a shallow clone missing the revision or a merge base
-  it exits 2. See ADR 0083.
+  it exits 2. See ADR 0091.
 - **`poly lint --changed-since <rev> --report-scope files|hunks|lines [--hunk-context N]`.** Reports only the findings in or
   near the lines the range changed. `lines` keeps findings whose span intersects an added or modified line; `hunks` keeps
   those overlapping a changed hunk widened by `--hunk-context` lines on each side (default 0); `files` is the unchanged
@@ -23,7 +23,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `in_scope: true`; findings outside the scope are counted, never dropped silently, and a run with only out-of-scope findings
   exits 0. A finding with no location is kept and marked `scope: "project"`. `--report-scope` requires `--changed-since` and
   conflicts with `--fix`; `--hunk-context` requires `--report-scope hunks`. Output without `--report-scope` is unchanged.
-  See ADR 0084.
+  See ADR 0092.
 
 ### Fixed
 

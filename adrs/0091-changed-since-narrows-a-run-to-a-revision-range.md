@@ -1,4 +1,4 @@
-# 0083 — `--changed-since` Narrows a Run to a Revision Range
+# 0091 — `--changed-since` Narrows a Run to a Revision Range
 
 - Status: Accepted
 - Date: 2026-12-01

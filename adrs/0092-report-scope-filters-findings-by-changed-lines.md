@@ -1,12 +1,12 @@
-# 0084 — `--report-scope` Filters Findings by Changed Lines
+# 0092 — `--report-scope` Filters Findings by Changed Lines
 
 - Status: Accepted
 - Date: 2026-12-02
-- Related: ADR 0083, ADR 0026
+- Related: ADR 0091, ADR 0026
 
 ## Context
 
-`--changed-since` (ADR 0083) narrows which files a run lints, but engines still analyse whole files, so a changed file
+`--changed-since` (ADR 0091) narrows which files a run lints, but engines still analyse whole files, so a changed file
 reports every finding in it, including those on lines the change did not touch. Adopting a rule set on a large codebase,
 or gating a change in CI, needs the findings in or near the changed lines.
 
