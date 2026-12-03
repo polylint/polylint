@@ -1,4 +1,4 @@
-# 0090 — Pluggable Artifact Source for Component Installs
+# 0096 — Pluggable Artifact Source for Component Installs
 
 - Status: Accepted
 - Date: 2026-12-02
