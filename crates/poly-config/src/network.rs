@@ -6,7 +6,8 @@
 //! [`offline`] from here, so there is exactly one answer per process.
 //!
 //! The component host consumes [`component_url`] and
-//! [`component_cache_dir`]; they live beside the switch so every network knob
+//! [`component_cache_dir`], and `poly-grammar` consumes [`grammar_mirror`] and
+//! [`grammar_cache_dir`]; they live beside the switch so every network knob
 //! is documented in one place.
 
 use std::path::PathBuf;
@@ -20,6 +21,10 @@ pub const OFFLINE_ENV: &str = "POLY_OFFLINE";
 pub const COMPONENT_MIRROR_ENV: &str = "POLY_COMPONENT_MIRROR";
 /// Environment variable overriding the component cache root.
 pub const COMPONENT_CACHE_ENV: &str = "POLY_COMPONENT_CACHE";
+/// Environment variable naming a mirror base URL for tree-sitter grammar downloads.
+pub const GRAMMAR_MIRROR_ENV: &str = "POLY_GRAMMAR_MIRROR";
+/// Environment variable overriding the tree-sitter grammar cache root.
+pub const GRAMMAR_CACHE_ENV: &str = "POLY_GRAMMAR_CACHE";
 
 static OFFLINE: AtomicBool = AtomicBool::new(false);
 
@@ -124,6 +129,26 @@ fn cache_from(value: Option<&str>) -> Option<PathBuf> {
     value.filter(|v| !v.trim().is_empty()).map(PathBuf::from)
 }
 
+/// The mirror base URL from `POLY_GRAMMAR_MIRROR`, without a trailing slash,
+/// when set and non-empty.
+#[must_use]
+pub fn grammar_mirror() -> Option<String> {
+    mirror_from(std::env::var(GRAMMAR_MIRROR_ENV).ok().as_deref())
+}
+
+/// Rewrite a grammar download `url` onto `mirror` the way [`component_url`]
+/// rewrites a component URL: the origin is replaced and the path kept.
+#[must_use]
+pub fn mirrored_url(url: &str, mirror: &str) -> String {
+    rewrite_url(url, Some(mirror))
+}
+
+/// The grammar cache root from `POLY_GRAMMAR_CACHE`, when set and non-empty.
+#[must_use]
+pub fn grammar_cache_dir() -> Option<PathBuf> {
+    cache_from(std::env::var(GRAMMAR_CACHE_ENV).ok().as_deref())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +178,17 @@ mod tests {
         assert_eq!(rewrite_url("file.tar.gz", mirror.as_deref()), "file.tar.gz");
         assert_eq!(rewrite_url("https://a/b", None), "https://a/b");
         assert_eq!(mirror_from(Some("  ")), None);
+    }
+
+    #[test]
+    fn mirrored_url_replaces_the_origin_of_a_grammar_url() {
+        assert_eq!(
+            mirrored_url(
+                "https://github.com/o/r/releases/download/v1/parsers.json",
+                "http://127.0.0.1:9/g"
+            ),
+            "http://127.0.0.1:9/g/o/r/releases/download/v1/parsers.json"
+        );
     }
 
     #[test]

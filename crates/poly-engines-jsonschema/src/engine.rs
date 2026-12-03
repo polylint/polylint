@@ -12,8 +12,6 @@
 //! the project root, `schema-invalid` (error) for a schema that does not compile, and
 //! `schema-unparseable` (info) for a document that is not valid in its language.
 
-use std::collections::BTreeMap;
-
 use poly_engine_api::config::EngineConfig;
 use poly_engine_api::engine::{
     Capabilities, Diagnostic, Engine, OptionKeys, OptionTable, OptionType, PlanPolicy, Severity, SourceFile, Span,
@@ -47,17 +45,10 @@ fn enabled(cfg: &EngineConfig) -> bool {
 }
 
 fn note(code: &str, severity: Severity, title: String, span: Option<Span>, description: Option<String>) -> Diagnostic {
-    Diagnostic {
-        engine: JsonSchemaEngine.name().to_owned(),
-        code: Some(code.to_owned()),
-        severity,
-        title,
-        description,
-        span,
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+    Diagnostic::new(JsonSchemaEngine.name().to_owned(), severity, title)
+        .with_code(code.to_owned())
+        .with_description(description)
+        .with_span(span)
 }
 
 /// Where a note about the whole file sits: its first character.
