@@ -293,6 +293,7 @@ impl CacheStore for LogOnceStore {
 mod tests {
     use super::*;
     use crate::LocalDirStore;
+    use crate::{ContentDigest, PlanKey, Record, Verdict};
 
     fn key(input: &str) -> CacheKey {
         LocalDirStore::key(
@@ -445,5 +446,30 @@ mod tests {
         let key = key("a");
         store.put(Namespace::Fmt, &key, b"dropped").unwrap();
         assert_eq!(CacheStore::get(&store, Namespace::Fmt, &key), None);
+    }
+
+    /// A store supplied to several runs keeps one stat index per namespace. What an earlier run
+    /// flushed must answer a later run, or every reused store re-reads the file and misses.
+    #[test]
+    fn a_reused_local_store_finds_records_an_earlier_run_flushed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = LocalDirStore::open(dir.path().join("cache"), true).unwrap();
+        let path = PathKey::of(Path::new("a.py"));
+        let record = Record {
+            stat: FileStat::synthetic(3, 1, 1, 1),
+            scope: PlanKey::builder(Namespace::Lint).finish(),
+            confirmed: Vec::new(),
+            digest: ContentDigest::of(b"abc"),
+            verdict: Verdict::Clean,
+            replayable: true,
+            segments: Vec::new(),
+        };
+        store.stat_index(Namespace::Lint).put(path, record.clone());
+        store.flush_stat_indexes().unwrap();
+        assert_eq!(
+            store.stat_index(Namespace::Lint).get(&path).as_deref(),
+            Some(&record),
+            "a run on the reused store answers from what the earlier one flushed"
+        );
     }
 }

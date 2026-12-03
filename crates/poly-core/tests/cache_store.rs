@@ -82,8 +82,14 @@ fn a_memory_store_gives_the_results_of_the_local_store_and_writes_no_cache_direc
     let stored = store.len();
     let second = run(&memory_file, &memory_config, Some(store.clone()));
 
-    // The two projects differ by their temp directory, which the results spell out.
-    let strip = |text: &str, root: &Path| text.replace(&root.display().to_string(), "<root>");
+    // The two projects differ by their temp directory, which the results spell out. A path the
+    // `Debug` renderer escaped (`C:\\dir`) does not contain the `display()` text (`C:\dir`), so
+    // both forms are replaced.
+    let strip = |text: &str, root: &Path| {
+        let plain = root.display().to_string();
+        let escaped = format!("{root:?}").trim_matches('"').to_string();
+        text.replace(&plain, "<root>").replace(&escaped, "<root>")
+    };
     let local_root_of_project = local_file.parent().expect("parent");
     let memory_root_of_project = memory_file.parent().expect("parent");
     assert_eq!(

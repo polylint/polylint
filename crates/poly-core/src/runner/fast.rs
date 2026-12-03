@@ -26,6 +26,8 @@
 //! [`file_context`]: crate::engine::Engine::file_context
 //! [`lint_cache_salt`]: crate::engine::Engine::lint_cache_salt
 
+use std::borrow::Cow;
+
 use poly_cache::{
     CacheStore, ContentDigest, FileStat, LocalFastPath, Namespace, PathKey, PlanKey, Record, Segment, StatIndex,
     Verdict,
@@ -153,12 +155,12 @@ pub(super) struct Probe<'a> {
     keys: Vec<PlanKey>,
     /// The path's record whatever plan wrote it: its segments are reused by engine key, and kept
     /// beside this run's when it is recorded, so a narrowed run (`--only`) evicts nothing.
-    prior: Option<&'a Record>,
+    prior: Option<Cow<'a, Record>>,
 }
 
 /// A record that answers for a file, and where each planned engine's segment sits in it.
 pub(super) struct Hit<'a> {
-    record: &'a Record,
+    record: Cow<'a, Record>,
     /// Per planned engine, the index of its segment, when the record was written by another plan
     /// (a narrowed run's record holding the full run's segments, or the reverse); `None` when the
     /// record's own plan was this one, so its leading segments are this plan's in order.
@@ -171,7 +173,7 @@ impl std::ops::Deref for Hit<'_> {
     type Target = Record;
 
     fn deref(&self) -> &Record {
-        self.record
+        self.record.as_ref()
     }
 }
 
@@ -341,7 +343,7 @@ impl<'a> FastPath<'a> {
         }
         let path = self.local.path_key(&file.path);
         let raw = self.index.get(&path);
-        let prior = raw.filter(|record| record.answers(&slot.scope));
+        let prior = raw.as_ref().filter(|record| record.answers(&slot.scope));
         let content = FileContent::new(file);
         let vouched = KEY_SCRATCH.with_borrow_mut(|keys| {
             Self::engine_keys(slot, file, &content, keys);
@@ -377,10 +379,10 @@ impl<'a> FastPath<'a> {
         content: &FileContent,
         path: PathKey,
         stat: &FileStat,
-        prior: Option<&'a Record>,
+        prior: Option<&Cow<'a, Record>>,
         keys: &[PlanKey],
     ) -> Option<(Hit<'a>, VouchedBy)> {
-        let record = prior?;
+        let record = prior?.as_ref();
         let order = if record.has_keys(keys) {
             if self.whole_plan && record.segments.len() != keys.len() {
                 return None;
@@ -396,7 +398,7 @@ impl<'a> FastPath<'a> {
             )
         };
         let hit = Hit {
-            record,
+            record: prior?.clone(),
             order,
             planned: keys.len(),
         };
@@ -452,7 +454,7 @@ impl<'a> FastPath<'a> {
     pub(super) fn record(&self, probe: &Probe, bytes: &[u8], outcome: Outcome) {
         let digest = ContentDigest::of(bytes);
         if !self.whole_plan
-            && let Some(prior) = probe.prior
+            && let Some(prior) = probe.prior.as_deref()
             && prior.digest == digest
             && (prior.verdict == Verdict::Binary) == (outcome.verdict == Verdict::Binary)
             && prior.replayable == outcome.replayable
@@ -497,7 +499,7 @@ impl<'a> FastPath<'a> {
         let record = if self.whole_plan {
             record
         } else {
-            record.merged(probe.prior)
+            record.merged(probe.prior.as_deref())
         };
         self.index.put(probe.path, record);
     }
@@ -531,7 +533,7 @@ impl Probe<'_> {
     /// The recorded output of each engine that is still valid for `bytes`:
     /// the same bytes, produced under the same engine key, by whichever plan recorded it.
     pub(super) fn reusable(&self, bytes: &[u8]) -> Vec<Option<&[u8]>> {
-        let Some(prior) = self.prior else {
+        let Some(prior) = self.prior.as_deref() else {
             return Vec::new();
         };
         if prior.digest != ContentDigest::of(bytes) {

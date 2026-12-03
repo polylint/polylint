@@ -22,7 +22,10 @@ bytes sit should be a separate choice.
   per file from rayon workers, and a store that wants timeouts, retries or coalescing implements them itself.
 - **The local file-system part is `LocalFastPath`.** It bundles `path_key`, `file_stat`, the stat indexes, their flush
   and the store's directory. A store that returns `None` is keyed by content hash only: the runner builds no stat fast
-  path, flushes nothing, and hands a project check's engine no cache directory of its own.
+  path, flushes nothing, and hands a project check's engine no cache directory of its own. Per-file **lint** results
+  live in the stat index itself (a record's segments are the per-engine lint cache), so such a store caches formatting
+  and whole-project results through `get`/`put` and re-lints every file; a store that wants warm lint runs supplies a
+  `LocalFastPath`.
 - **`ResultCache` is now `LocalDirStore`.** The layout, the `VERSION` sentinel, the presence index and every
   maintenance operation are unchanged, so a cache written by the previous version is read as before. `ResultCache`
   stays as an alias, so no caller has to change. `MemoryStore` is the second store: bounded by entry count,

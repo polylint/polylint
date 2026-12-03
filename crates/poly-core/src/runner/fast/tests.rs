@@ -564,7 +564,7 @@ mod narrowed_lint {
             let cache = ResultCache::open(tree.cache_root.clone(), true).expect("open the cache");
             let index = cache.stat_index(Namespace::Lint);
             let path = cache.path_key(&tree.file.path);
-            let mut record = index.get(&path).expect("the full run's record").clone();
+            let mut record = index.get(&path).expect("the full run's record").into_owned();
             let finder = record
                 .segments
                 .iter_mut()
