@@ -10,7 +10,8 @@ x-ai-rulez:
 
 ## CI
 
-`.github/workflows/ci.yaml` runs five jobs on push/PR to `main`: `cargo fmt --all --check`;
+`.github/workflows/ci.yaml` runs five jobs on push to `main` only (pull requests are reviewed by
+CodeRabbit and verified locally, so a PR never queues runners): `cargo fmt --all --check`;
 `cargo clippy --workspace --exclude conformance --all-targets -- -D warnings` and
 `cargo test --workspace --exclude conformance --no-fail-fast`, both on a Linux/macOS/Windows
 matrix; `dogfood`, which runs the binary against poly's own repo (`poly lint --workspace never .`
@@ -24,6 +25,7 @@ checksum-verified musl mise (`components:release fetch-mise`) with tool installs
 
 The hardening harness (`mise run harden`) is **not** a CI job. It clones large
 third-party trees and its per-rule counts inform a decision rather than pass or fail a commit, so
-it is run deliberately — before a release, or when a rule's severity is in question.
+it is run deliberately as a **release gate** alongside the performance pass, or when a rule's
+severity is in question.
 
 Run `poly fmt .` and `poly lint .` after changes to verify compliance.

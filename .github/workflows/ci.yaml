@@ -1,9 +1,9 @@
 name: ci
 
+# ~keep CI runs on main only. Pull requests are reviewed by CodeRabbit and verified locally; the push
+# run on main is the release gate, so a PR must never queue runners (the macOS queue backs up for days).
 on:
   push:
-    branches: [main]
-  pull_request:
     branches: [main]
   workflow_dispatch: {}
 
