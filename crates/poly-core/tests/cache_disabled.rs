@@ -37,11 +37,20 @@ fn holds_results(path: &Path, namespace: &str) -> bool {
 /// Lint then format `file` under a config whose cache lives at `root`, asserting both runs checked it, and
 /// return the files the cache holds afterwards.
 fn run_with_cache(file: &Path, root: &Path, enabled: bool) -> Vec<PathBuf> {
-    let config = Config {
+    let mut config = Config {
         cache_dir: Some(root.to_path_buf()),
         cache_enabled: enabled,
+        // Grammar lookups would write under the cache home this test asserts stays empty (ADR 0097).
+        rules_builtin_pack: false,
         ..Config::default()
     };
+    config.engines.insert(
+        "quality".into(),
+        poly_config::v2::EngineTable {
+            enabled: Some(false),
+            ..Default::default()
+        },
+    );
     let opts = RunOptions {
         explicit_config: true,
         ..RunOptions::default()
