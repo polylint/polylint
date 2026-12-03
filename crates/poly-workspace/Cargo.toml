@@ -22,6 +22,7 @@ owo-colors.workspace = true
 poly-cache.workspace = true
 poly-catalog.workspace = true
 poly-config.workspace = true
+poly-frontend-api.workspace = true
 poly-hooks.workspace = true
 toml.workspace = true
 tracing.workspace = true
