@@ -491,22 +491,10 @@ fn ignored_options_note(plans: &[ProjectPlan], roots: &[PathBuf], at: usize, out
         return None;
     }
     let engine = plans[at].engine.name();
-    let diagnostic = Diagnostic {
-        engine: engine.to_owned(),
-        code: Some(NESTED_OPTIONS_CODE.to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title: format!(
+    let diagnostic = Diagnostic::new(engine.to_owned(), crate::engine::Severity::Warning, format!(
             "`{engine}` options set here are ignored: the check runs once over the tree of {}, with that config's options",
             roots[outer].display()
-        ),
-        description: Some(
-            "Only `enabled` and the per-rule levels of a nested config apply to its own files.".to_owned(),
-        ),
-        span: None,
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    };
+        )).with_code(NESTED_OPTIONS_CODE.to_owned()).with_description("Only `enabled` and the per-rule levels of a nested config apply to its own files.".to_owned(),);
     Some(ProjectFinding {
         path: roots[at].join(poly_config::CONFIG_FILE_NAMES[0]),
         config_id: plans[at].config_id,

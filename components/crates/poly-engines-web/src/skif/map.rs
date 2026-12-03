@@ -36,26 +36,25 @@ fn diagnostic(finding: &skif::Diagnostic, fix: Vec<Edit>) -> Diagnostic {
             metadata.insert(key.to_owned(), value.clone());
         }
     }
-    Diagnostic {
-        engine: super::ENGINE_NAME.to_owned(),
-        code: Some(finding.rule.as_str().to_owned()),
-        severity: match finding.severity {
+    Diagnostic::new(
+        super::ENGINE_NAME.to_owned(),
+        match finding.severity {
             skif::Severity::Error => Severity::Error,
             skif::Severity::Warning => Severity::Warning,
             _ => Severity::Info,
         },
-        title: finding.message.clone(),
-        description: finding.help.clone(),
-        span: finding.location.span.map(|span| Span {
-            start_line: span.start_line,
-            start_col: span.start_col,
-            end_line: span.end_line,
-            end_col: span.end_col,
-        }),
-        url: None,
-        fix,
-        metadata,
-    }
+        finding.message.clone(),
+    )
+    .with_code(finding.rule.as_str().to_owned())
+    .with_description(finding.help.clone())
+    .with_span(finding.location.span.map(|span| Span {
+        start_line: span.start_line,
+        start_col: span.start_col,
+        end_line: span.end_line,
+        end_col: span.end_col,
+    }))
+    .with_fix(fix)
+    .with_metadata(metadata)
 }
 
 /// The edits of `finding`'s safe fix, when it has one that touches only the file the finding is in.
@@ -74,11 +73,7 @@ fn safe_fix(finding: &skif::Diagnostic, workspace: &Workspace, fs: &dyn FileSyst
     match plan.changes.as_slice() {
         [FileChange::Modify { path, edits, .. }] if *path == finding.location.path => edits
             .iter()
-            .map(|edit| Edit {
-                start_byte: edit.start as usize,
-                end_byte: edit.end as usize,
-                replacement: edit.replacement.clone(),
-            })
+            .map(|edit| Edit::new(edit.start as usize, edit.end as usize, edit.replacement.clone()))
             .collect(),
         _ => Vec::new(),
     }

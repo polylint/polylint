@@ -138,6 +138,10 @@ impl Schedule<'_, '_> {
         if only.is_some_and(|only| !only.contains(plan.engine.name())) {
             return Settled::Skip;
         }
+        // A stopped run settles nothing more; the runner reports the stop after this phase.
+        if poly_config::run_context::check_stopped().is_err() {
+            return Settled::Skip;
+        }
         if let Some(outer) = covering_plan(plans, roots, at) {
             return Settled::Note(ignored_options_note(plans, roots, at, outer));
         }

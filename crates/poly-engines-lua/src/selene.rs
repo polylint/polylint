@@ -165,17 +165,9 @@ fn prepared(settings: &Settings) -> Result<Rc<Prepared>, String> {
 }
 
 fn diagnostic(code: &str, severity: Severity, title: String, span: Option<Span>) -> Diagnostic {
-    Diagnostic {
-        engine: "selene".to_owned(),
-        code: Some(code.to_owned()),
-        severity,
-        title,
-        description: None,
-        span,
-        url: None,
-        fix: Vec::new(),
-        metadata: Default::default(),
-    }
+    Diagnostic::new("selene", severity, title)
+        .with_code(code.to_owned())
+        .with_span(span)
 }
 
 fn span(index: &LineIndex<'_>, start: usize, end: usize) -> Span {

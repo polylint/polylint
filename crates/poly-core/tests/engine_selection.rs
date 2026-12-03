@@ -66,7 +66,7 @@ fn engines_for_file(run: &LintRun, name: &str) -> Vec<String> {
 fn skips(run: &LintRun) -> Vec<(String, String)> {
     run.skipped
         .iter()
-        .map(|SkippedFile { path, reason }| {
+        .map(|SkippedFile { path, reason, .. }| {
             (
                 path.file_name().expect("named file").to_string_lossy().into_owned(),
                 reason.clone(),

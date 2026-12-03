@@ -282,17 +282,9 @@ fn v2_diagnostics(source: &str, spans: &KeySpans<'_>, engine_name: &str) -> Vec<
                 Some(key) => (problem.path.as_str(), key.as_str()),
                 None => problem.path.rsplit_once('.').unwrap_or(("", problem.path.as_str())),
             };
-            Diagnostic {
-                engine: engine_name.to_string(),
-                code: Some(code.to_string()),
-                severity: Severity::Warning,
-                title: problem.message,
-                description: None,
-                span: spans.span(parent, key),
-                url: None,
-                fix: Vec::new(),
-                metadata: std::collections::BTreeMap::new(),
-            }
+            Diagnostic::new(engine_name.to_string(), Severity::Warning, problem.message)
+                .with_code(code.to_string())
+                .with_span(spans.span(parent, key))
         })
         .collect()
 }
@@ -448,17 +440,10 @@ fn diagnostic(finding: Finding, spans: &KeySpans<'_>, engine_name: &str) -> Diag
         Problem::UnknownKey { known, note } => unknown_key_text(&table, &key, &engine, &known, note.as_deref()),
         Problem::InvalidValue { expected, found } => invalid_value_text(&table, &key, &engine, expected, &found),
     };
-    Diagnostic {
-        engine: engine_name.to_string(),
-        code: Some(code.to_string()),
-        severity: Severity::Warning,
-        title,
-        description: Some(description),
-        span: spans.span(&table, &key),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }
+    Diagnostic::new(engine_name.to_string(), Severity::Warning, title)
+        .with_code(code.to_string())
+        .with_description(description)
+        .with_span(spans.span(&table, &key))
 }
 
 /// Code, title and description for a top-level section poly does not have.

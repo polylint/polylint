@@ -7,6 +7,19 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`Diagnostic`, `Edit` and the report structs are `#[non_exhaustive]`.** `poly_engine_api::engine::{Diagnostic, Edit}`
+  and `poly_core::{SkippedFile, LintError, DegradedTool, SuppressedDiagnostic}` plus `report::{RunSummary,
+  LintDocument, FormatDocument}` can no longer be built with a struct literal or matched exhaustively outside their
+  crate, so a field added later is not a breaking change. Build them with the new constructors:
+  `Diagnostic::new(engine, severity, title)` with `with_code`, `with_description`, `with_span`, `with_url`, `with_fix`
+  and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored, missing_components)`;
+  and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
+  `Diagnostic { engine, code, severity, title, description, span, url, fix, metadata }` with
+  `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
+  `Span` stays a plain struct.
+
 ### Added
 
 - **A library host can supply the result cache.** `poly_cache::CacheStore` (`get`, `put`, and an optional local stat fast
@@ -21,6 +34,19 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **A host can cancel a run or give it a deadline.** `poly_config::RunControl` (re-exported from `poly_engine_api`) is
+  passed with `RunContext::builder(trust).control(control)`. `cancel()` stops the run from any thread and
+  `with_deadline(instant)` stops it once the instant passes; the run checks between files and phases, before every
+  write, in the tool wait loop and before a component call, kills only its own tool process groups, and returns
+  `Err` carrying `Stopped::Cancelled` or `Stopped::DeadlineExceeded` plus a `FilesExamined` count, never a partial
+  report. A single in-process engine call, a project engine mid-run and an in-flight sidecar call are not
+  interruptible. An async host (#245) bridges its token by calling `RunControl::cancel()`, for example from a guard
+  dropped with the request future. The default control never stops (ADR 0100).
+- **A run can start its tools through its own `ToolExecutor` and set its own tool budgets.** A library caller sets
+  `RunContextToolsExt::tool_executor` and `tool_budgets` on the `RunContext` builder; native, catalog and recipe tools
+  and their version and presence probes then go through the executor, a budget replaces the default of its kind
+  without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
+  executor. `RunContext` gains `extension::<T>()` (ADR 0099).
 
 ### Fixed
 

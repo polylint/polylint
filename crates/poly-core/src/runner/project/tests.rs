@@ -496,17 +496,8 @@ impl ProjectAnalysis for Counting {
             .iter()
             .filter(|file| req.targets.is_none_or(|targets| targets.contains(&file.path)))
             .map(|file| {
-                let finding = Diagnostic {
-                    engine: "counting".to_owned(),
-                    code: Some("C1".to_owned()),
-                    severity: crate::engine::Severity::Error,
-                    title: "counted".to_owned(),
-                    description: None,
-                    span: None,
-                    url: None,
-                    fix: Vec::new(),
-                    metadata: Default::default(),
-                };
+                let finding =
+                    Diagnostic::new("counting", crate::engine::Severity::Error, "counted").with_code("C1".to_owned());
                 (file.path.clone(), vec![finding])
             })
             .collect())

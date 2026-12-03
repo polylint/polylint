@@ -83,11 +83,11 @@ impl TryFrom<WireEdit> for Edit {
 
     fn try_from(edit: WireEdit) -> Result<Self, Self::Error> {
         let offset = |v: u64| usize::try_from(v).map_err(|_| OffsetOutOfRange(v));
-        Ok(Edit {
-            start_byte: offset(edit.start_byte)?,
-            end_byte: offset(edit.end_byte)?,
-            replacement: edit.replacement,
-        })
+        Ok(Edit::new(
+            offset(edit.start_byte)?,
+            offset(edit.end_byte)?,
+            edit.replacement,
+        ))
     }
 }
 

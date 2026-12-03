@@ -603,26 +603,21 @@ impl Engine for RuffEngine {
                     .map(|f| {
                         f.edits()
                             .iter()
-                            .map(|e| Edit {
-                                start_byte: e.start().to_usize(),
-                                end_byte: e.end().to_usize(),
-                                replacement: e.content().unwrap_or("").to_string(),
+                            .map(|e| {
+                                Edit::new(
+                                    e.start().to_usize(),
+                                    e.end().to_usize(),
+                                    e.content().unwrap_or("").to_string(),
+                                )
                             })
                             .collect()
                     })
                     .unwrap_or_default();
 
-                Diagnostic {
-                    engine: "ruff".to_string(),
-                    code,
-                    severity,
-                    title: message,
-                    description: None,
-                    span,
-                    url: None,
-                    fix,
-                    metadata: Default::default(),
-                }
+                Diagnostic::new("ruff", severity, message)
+                    .with_code(code)
+                    .with_span(span)
+                    .with_fix(fix)
             })
             .collect();
 
