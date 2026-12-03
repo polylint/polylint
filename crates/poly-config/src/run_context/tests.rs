@@ -1,0 +1,159 @@
+use std::sync::{Arc, Barrier};
+use std::thread;
+
+use super::*;
+use crate::{network, overrides, trust};
+
+fn layer(text: &str) -> toml::Table {
+    overrides::parse_set(text).expect("valid --set")
+}
+
+/// What one run reads through the statics' readers.
+fn observed() -> (TrustMode, bool, Option<toml::Table>) {
+    (
+        trust::mode(),
+        network::offline(),
+        overrides::run_overrides().map(|table| table.as_ref().clone()),
+    )
+}
+
+#[test]
+fn the_builder_defaults_offline_off_and_no_overrides() {
+    let context = RunContext::builder(TrustMode::Enforce).build();
+    assert_eq!(context.trust(), TrustMode::Enforce);
+    assert!(!context.offline());
+    assert!(context.overrides().is_none());
+}
+
+#[test]
+fn later_override_layers_win_over_earlier_ones() {
+    let context = RunContext::builder(TrustMode::Unenforced)
+        .overrides([layer("commit.preset=a"), layer("discovery.force_exclude=true")])
+        .overrides([layer("commit.preset=b")])
+        .build();
+    let table = context.overrides().expect("overrides");
+    assert_eq!(table["commit"]["preset"].as_str(), Some("b"));
+    assert_eq!(table["discovery"]["force_exclude"].as_bool(), Some(true));
+}
+
+#[test]
+fn an_entered_context_answers_the_readers_until_the_guard_drops() {
+    let outside = observed();
+    let context = Arc::new(
+        RunContext::builder(TrustMode::TrustAll)
+            .offline(true)
+            .overrides([layer("commit.preset=entered")])
+            .build(),
+    );
+    {
+        let _entered = context.enter();
+        let (mode, offline, overrides) = observed();
+        assert_eq!(mode, TrustMode::TrustAll);
+        assert!(offline);
+        assert_eq!(
+            overrides.expect("overrides")["commit"]["preset"].as_str(),
+            Some("entered")
+        );
+    }
+    assert_eq!(observed(), outside, "the guard restores the process answers");
+}
+
+#[test]
+fn entering_a_context_nests_and_restores_the_outer_one() {
+    let outer = Arc::new(RunContext::builder(TrustMode::Enforce).build());
+    let inner = Arc::new(RunContext::builder(TrustMode::TrustAll).build());
+    let _outer = outer.enter();
+    {
+        let _inner = inner.enter();
+        assert_eq!(trust::mode(), TrustMode::TrustAll);
+    }
+    assert_eq!(trust::mode(), TrustMode::Enforce);
+}
+
+#[test]
+fn leaving_clears_the_pinned_context_until_the_guard_drops() {
+    let outside = observed();
+    let context = Arc::new(RunContext::builder(TrustMode::TrustAll).offline(true).build());
+    let _entered = context.enter();
+    {
+        let _left = RunContext::leave();
+        assert_eq!(observed(), outside, "reads answer the process statics while left");
+    }
+    assert_eq!(
+        trust::mode(),
+        TrustMode::TrustAll,
+        "the guard restores the entered context"
+    );
+}
+
+#[test]
+fn leaving_with_nothing_pinned_restores_nothing() {
+    let outside = observed();
+    {
+        let _left = RunContext::leave();
+        assert_eq!(observed(), outside);
+    }
+    assert_eq!(observed(), outside);
+}
+
+#[test]
+fn from_process_snapshots_the_process_state_and_default_matches_it() {
+    let snapshot = RunContext::from_process();
+    assert_eq!(snapshot.trust(), trust::process_mode());
+    assert_eq!(snapshot.offline(), network::process_offline());
+    assert_eq!(
+        snapshot.overrides().cloned(),
+        overrides::process_overrides().map(|table| table.as_ref().clone())
+    );
+    let default = RunContext::default();
+    assert_eq!(default.trust(), snapshot.trust());
+    assert_eq!(default.offline(), snapshot.offline());
+}
+
+#[test]
+fn overlapping_runs_each_read_their_own_context() {
+    let barrier = Arc::new(Barrier::new(2));
+    let runs = [
+        (TrustMode::Enforce, true, "commit.preset=one"),
+        (TrustMode::TrustAll, false, "commit.preset=two"),
+    ];
+    let handles: Vec<_> = runs
+        .into_iter()
+        .map(|(mode, offline, set)| {
+            let barrier = Arc::clone(&barrier);
+            thread::spawn(move || {
+                let context = Arc::new(
+                    RunContext::builder(mode)
+                        .offline(offline)
+                        .overrides([layer(set)])
+                        .build(),
+                );
+                let _entered = context.enter();
+                barrier.wait();
+                let seen = observed();
+                barrier.wait();
+                (seen, set)
+            })
+        })
+        .collect();
+    for handle in handles {
+        let ((mode, offline, overrides), set) = handle.join().expect("run thread");
+        let expected = runs.iter().find(|run| run.2 == set).expect("run");
+        assert_eq!((mode, offline), (expected.0, expected.1));
+        assert_eq!(overrides, Some(layer(set)));
+    }
+}
+
+#[test]
+fn a_pinned_thread_keeps_its_context_and_other_threads_stay_unpinned() {
+    let context = Arc::new(RunContext::builder(TrustMode::Enforce).offline(true).build());
+    let process = observed();
+    let pinned = thread::spawn(move || {
+        pin(context);
+        (trust::mode(), network::offline())
+    })
+    .join()
+    .expect("pinned thread");
+    assert_eq!(pinned, (TrustMode::Enforce, true));
+    assert_eq!(observed(), process);
+}
