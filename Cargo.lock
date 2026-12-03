@@ -6124,6 +6124,7 @@ dependencies = [
  "poly-config",
  "poly-core",
  "poly-frontend-api",
+ "poly-grammar",
  "poly-hooks",
  "poly-host-services",
  "poly-mcp",
@@ -6151,6 +6152,7 @@ dependencies = [
  "criterion",
  "flate2",
  "hex",
+ "poly-cache",
  "poly-component-index",
  "poly-component-protocol",
  "poly-config",
@@ -6619,7 +6621,11 @@ dependencies = [
 name = "poly-grammar"
 version = "0.36.1"
 dependencies = [
+ "anyhow",
+ "poly-cache",
  "poly-config",
+ "rustix",
+ "tempfile",
  "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-language-pack",

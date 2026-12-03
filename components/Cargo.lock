@@ -7762,10 +7762,10 @@ dependencies = [
  "alef-component-abi",
  "alef-component-runtime",
  "anyhow",
+ "poly-cache",
  "poly-component-protocol",
  "poly-config",
  "poly-engine-api",
- "rustix",
  "serde_json",
  "tracing",
 ]
@@ -8195,6 +8195,8 @@ dependencies = [
 name = "poly-grammar"
 version = "0.36.1"
 dependencies = [
+ "anyhow",
+ "poly-cache",
  "poly-config",
  "thiserror 2.0.21",
  "tree-sitter-language-pack",
