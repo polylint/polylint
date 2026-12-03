@@ -201,11 +201,13 @@ fn lint_run_here(
     let resolutions = resolve_all(fast_path, &files);
     drop(phase);
     let phase = timings::phase_in(run_timings, "batch prefill");
-    let prefilled = match fast_path {
-        Some(_) => lint_prefill(&files, &resolutions, &plan, &setup.size_limits),
-        // A tree with no stat identity is never batched: every accelerator here exists to avoid
-        // a read that a mem tree answers from memory anyway.
-        None => LintPrefill::default(),
+    // A tree with no stat identity is never batched: every accelerator here exists to avoid a
+    // read that a mem tree answers from memory anyway. A run that turned the cache off still
+    // batches, because the prefill itself lives for the run.
+    let prefilled = if crate::source_tree::has_filesystem() {
+        lint_prefill(&files, &resolutions, &plan, &setup.size_limits)
+    } else {
+        LintPrefill::default()
     };
     drop(phase);
     checkpoint(|| prefilled.examined.len())?;
@@ -683,9 +685,11 @@ fn format_run_here(
     let resolutions = resolve_all(fast_path, &files);
     drop(phase);
     let phase = timings::phase_in(run_timings, "batch prefill");
-    let prefilled = match fast_path {
-        Some(_) => format_prefill(&files, &resolutions, &plan, &cache, &size_limits),
-        None => batch::BatchPrefill::default(),
+    // As in the lint phase: a mem tree is never batched, a run with the cache off still is.
+    let prefilled = if crate::source_tree::has_filesystem() {
+        format_prefill(&files, &resolutions, &plan, &cache, &size_limits)
+    } else {
+        batch::BatchPrefill::default()
     };
     drop(phase);
     checkpoint(|| prefilled.examined.len())?;

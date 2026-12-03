@@ -81,7 +81,7 @@ mod injected {
     use poly_component_host::{ComponentHost, ComponentTransport, HostOptions, TransportConnector};
     use poly_component_protocol::PolyComponent;
     use poly_config::v2::{ComponentInstallPolicy, ComponentsConfig};
-    use poly_core::components::ComponentInjection;
+    use poly_core::components::ComponentServices;
     use poly_engines::AstgrepComponent;
 
     use super::*;
@@ -121,7 +121,7 @@ mod injected {
         )
     }
 
-    fn injection(offline: bool) -> (ComponentInjection, tempfile::TempDir) {
+    fn services(offline: bool) -> (ComponentServices, tempfile::TempDir) {
         let cache = tempfile::tempdir().unwrap();
         let mut options = HostOptions::new(lock(), PathBuf::from(cache.path()));
         options.allow_unsigned = true;
@@ -130,7 +130,9 @@ mod injected {
         options.gate_loads = true;
         let host = ComponentHost::new(options).unwrap().with_connector(Arc::new(Connector));
         (
-            ComponentInjection::new(host, poly_component_index::index().clone()),
+            ComponentServices::new()
+                .with_host(Arc::new(host))
+                .with_index(Arc::new(poly_component_index::index().clone())),
             cache,
         )
     }
@@ -140,9 +142,9 @@ mod injected {
         let dir = rules_dir();
         let dirs = dirs(dir.path());
         let config = Config::default();
-        let (injected, _cache) = injection(false);
+        let (services, _cache) = services(false);
         for test in [false, true] {
-            let via_component = rules_report_for(&config, &dirs, test, Some(&injected)).unwrap();
+            let via_component = rules_report_for(&config, &dirs, test, Some(&services)).unwrap();
             assert!(
                 via_component
                     .rules
@@ -158,8 +160,8 @@ mod injected {
     #[test]
     fn test_results_survive_the_round_trip() {
         let dir = rules_dir();
-        let (injected, _cache) = injection(false);
-        let report = rules_report_for(&Config::default(), &dirs(dir.path()), true, Some(&injected)).unwrap();
+        let (services, _cache) = services(false);
+        let report = rules_report_for(&Config::default(), &dirs(dir.path()), true, Some(&services)).unwrap();
         assert_eq!(report.ok, Some(false), "the orphan test file names an unknown rule");
         assert_eq!(report.missing_rule_ids.as_deref(), Some(&["ghost".to_owned()][..]));
         assert_eq!(report.total_rules, Some(1));
@@ -169,8 +171,8 @@ mod injected {
 
     #[test]
     fn an_offline_host_without_the_component_fails_closed() {
-        let (injected, _cache) = injection(true);
-        let error = rules_report_for(&Config::default(), &[], false, Some(&injected)).unwrap_err();
+        let (services, _cache) = services(true);
+        let error = rules_report_for(&Config::default(), &[], false, Some(&services)).unwrap_err();
         assert_eq!(format!("{error:#}"), "component not installed: astgrep (offline)");
     }
 
@@ -181,9 +183,9 @@ mod injected {
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("poly.toml");
         std::fs::write(&config, "[components]\ninstall = \"auto\"\n").unwrap();
-        let (injected, cache) = injection(false);
+        let (services, cache) = services(false);
         let error =
-            poly_host_services::ops::rules_report_with(&[], config.to_str(), false, None, Some(&injected)).unwrap_err();
+            poly_host_services::ops::rules_report_with(&[], config.to_str(), false, None, Some(&services)).unwrap_err();
         assert_eq!(format!("{error:#}"), "component not installed: astgrep (install_never)");
         assert_eq!(
             std::fs::read_dir(cache.path()).map(Iterator::count).unwrap_or(0),
@@ -194,7 +196,7 @@ mod injected {
 
     #[test]
     fn install_never_refuses_to_fetch_the_component() {
-        let (injected, _cache) = injection(false);
+        let (services, _cache) = services(false);
         let config = Config {
             components: ComponentsConfig {
                 install: ComponentInstallPolicy::Never,
@@ -202,7 +204,7 @@ mod injected {
             },
             ..Config::default()
         };
-        let error = rules_report_for(&config, &[], false, Some(&injected)).unwrap_err();
+        let error = rules_report_for(&config, &[], false, Some(&services)).unwrap_err();
         assert_eq!(format!("{error:#}"), "component not installed: astgrep (install_never)");
     }
 }

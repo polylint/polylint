@@ -10,7 +10,9 @@ use alef_component_runtime::ComponentManager;
 use poly_component_host::{ComponentHost, ComponentTransport, HostOptions, TransportConnector};
 use poly_component_index::ComponentIndex;
 use poly_component_protocol::PolyComponent;
-use poly_core::components::ComponentInjection;
+use poly_config::RunContext;
+use poly_config::trust::TrustMode;
+use poly_core::components::RunContextComponentsExt;
 use poly_core::{Config, RunOptions};
 use poly_engines::MiscComponent;
 
@@ -74,7 +76,12 @@ fn options(cache: &Path) -> RunOptions {
         no_cache: true,
         jobs: Some(1),
         explicit_config: true,
-        component_injection: Some(ComponentInjection::new(host, index())),
+        context: Some(Arc::new(
+            RunContext::builder(TrustMode::Unenforced)
+                .component_host(Arc::new(host))
+                .component_index(Arc::new(index()))
+                .build(),
+        )),
         ..RunOptions::default()
     }
 }

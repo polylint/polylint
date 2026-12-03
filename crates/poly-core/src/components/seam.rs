@@ -1,10 +1,12 @@
-//! Per-run inputs to the pre-plan pass: the dev lock variable and the test seam that injects a
-//! host.
+//! Per-run component inputs: the host and index a run uses, and the dev lock variable.
 
 use std::sync::Arc;
 
 use poly_component_host::ComponentHost;
 use poly_component_index::ComponentIndex;
+use poly_config::RunContextBuilder;
+
+use crate::runner::RunOptions;
 
 /// Names a component lock file that stands in for the embedded one, so a development build can
 /// install from a `file://` lock. Compiled only under the `dev-lock` feature: a build without it
@@ -13,43 +15,138 @@ use poly_component_index::ComponentIndex;
 #[cfg(feature = "dev-lock")]
 pub const LOCK_ENV: &str = "POLY_COMPONENT_DEV_LOCK";
 
-/// A host and the index its components are described by, carried in
-/// [`RunOptions`](crate::RunOptions) so a run that uses it shares nothing with any other run.
+/// The component host and the component index one run uses, carried in the run's
+/// [`RunContext`](poly_config::RunContext) (ADR 0106).
 ///
-/// A test seam: the compiled-in index names only components whose families the default build
-/// links, so nothing there is downloadable. The injected host is used as given, so a test
-/// builds it with `gate_loads` and its own connector. Not part of the supported API.
-#[doc(hidden)]
-#[derive(Clone)]
-pub struct ComponentInjection {
-    pub(super) host: Arc<ComponentHost>,
-    pub(super) index: Arc<ComponentIndex>,
+/// Set either with [`RunContextComponentsExt`] on the context builder and pass the same
+/// [`Arc<RunContext>`] as [`RunOptions::context`](crate::RunOptions::context):
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use poly_core::components::RunContextComponentsExt;
+/// # use poly_config::trust::TrustMode;
+/// # fn build(host: Arc<poly_component_host::ComponentHost>) -> poly_config::RunContext {
+/// poly_config::RunContext::builder(TrustMode::Enforce)
+///     .component_host(host)
+///     .build()
+/// # }
+/// ```
+///
+/// The two are independent: a caller may pass a host, an index, both, or neither.
+///
+/// # The host is used as given
+///
+/// A host passed here is the one the run loads through; the run never builds a host of its own
+/// in its place and never calls [`ComponentHost::seal`] on it. The caller therefore owns the
+/// host's lock, cache root, offline flag, connector and load gating. The run still applies its
+/// own `[components] install` / `on_missing` policy and its `--only` / `--skip` selection on top,
+/// because those decide what the run asks the host for, not how the host answers.
+///
+/// A host shared by several runs keeps its components loaded across them: the library, its
+/// initialised connection and the configs registered on it are not downloaded or loaded again,
+/// and each run is announced to the component before its first request, so a component's
+/// per-run memos do not leak into the next run. Two runs handed two hosts share nothing.
+///
+/// With no host, the run builds one from the embedded lock exactly as it does with no context at
+/// all — the CLI's path.
+///
+/// # The index is separate
+///
+/// A run with an index and no host resolves the components it needs from the given index and then
+/// builds a host from the embedded lock; a run with a host and no index resolves them from the
+/// compiled-in index. Either way the index names what the run needs, and the host only serves it.
+#[derive(Clone, Default)]
+pub struct ComponentServices {
+    host: Option<Arc<ComponentHost>>,
+    index: Option<Arc<ComponentIndex>>,
 }
 
-impl ComponentInjection {
-    /// `host` serving the components `index` describes, instead of the embedded index and a
-    /// host built from the embedded lock.
+impl ComponentServices {
+    /// Neither part set: a run with these services behaves as one with no services at all.
     #[must_use]
-    pub fn new(host: ComponentHost, index: ComponentIndex) -> Self {
-        Self {
-            host: Arc::new(host),
-            index: Arc::new(index),
-        }
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Use `host` as the run's component host.
+    #[must_use]
+    pub fn with_host(mut self, host: Arc<ComponentHost>) -> Self {
+        self.host = Some(host);
+        self
+    }
+
+    /// Resolve the run's components against `index` instead of the compiled-in one.
+    #[must_use]
+    pub fn with_index(mut self, index: Arc<ComponentIndex>) -> Self {
+        self.index = Some(index);
+        self
+    }
+
+    /// The host to load through, or `None` to build one from the embedded lock.
+    #[must_use]
+    pub fn host(&self) -> Option<&Arc<ComponentHost>> {
+        self.host.as_ref()
+    }
+
+    /// The index to resolve components against, or `None` for the compiled-in one.
+    #[must_use]
+    pub fn index(&self) -> Option<&Arc<ComponentIndex>> {
+        self.index.as_ref()
+    }
+
+    /// The services `opts` asks for: the extension on its
+    /// [`context`](RunOptions::context), if it carries one.
+    ///
+    /// Read from the options rather than the context pinned on the calling thread, so a run asked
+    /// a question before it starts ([`crate::needs_components`]) answers what it will run with.
+    #[must_use]
+    pub fn of_run(opts: &RunOptions) -> Option<&Self> {
+        opts.context.as_deref()?.extension::<Self>()
     }
 }
 
-/// The component index a run resolves engines against: the injected one, else the compiled-in
-/// index. The pre-plan pass and `--only` / `--skip` validation both read it, so a name the
-/// validation accepts is one the pre-plan pass can serve.
-pub(crate) fn run_index(opts: &crate::RunOptions) -> &ComponentIndex {
-    match opts.component_injection.as_ref() {
-        Some(injected) => &injected.index,
+impl std::fmt::Debug for ComponentServices {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ComponentServices")
+            .field("host", &self.host.is_some())
+            .field("index", &self.index.is_some())
+            .finish()
+    }
+}
+
+/// Builder methods that give a run its component host and index on a [`RunContextBuilder`].
+pub trait RunContextComponentsExt: Sized {
+    /// Load the run's components through `host`, as given; see [`ComponentServices`].
+    #[must_use]
+    fn component_host(self, host: Arc<ComponentHost>) -> Self;
+
+    /// Resolve the run's components against `index`; see [`ComponentServices`].
+    #[must_use]
+    fn component_index(self, index: Arc<ComponentIndex>) -> Self;
+}
+
+impl RunContextComponentsExt for RunContextBuilder {
+    fn component_host(self, host: Arc<ComponentHost>) -> Self {
+        self.extension_with::<ComponentServices>(|services| services.host = Some(host))
+    }
+
+    fn component_index(self, index: Arc<ComponentIndex>) -> Self {
+        self.extension_with::<ComponentServices>(|services| services.index = Some(index))
+    }
+}
+
+/// The component index a run resolves engines against: the one its context carries, else the
+/// compiled-in index. The pre-plan pass and `--only` / `--skip` validation both read it, so a name
+/// the validation accepts is one the pre-plan pass can serve.
+pub(crate) fn run_index(opts: &RunOptions) -> &ComponentIndex {
+    match ComponentServices::of_run(opts).and_then(ComponentServices::index) {
+        Some(index) => index,
         None => poly_component_index::index(),
     }
 }
 
-impl std::fmt::Debug for ComponentInjection {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ComponentInjection").finish_non_exhaustive()
-    }
+/// The host a run loads through when its context passes one; `None` leaves the run to build a
+/// host from the embedded lock.
+pub(crate) fn run_host(opts: &RunOptions) -> Option<&Arc<ComponentHost>> {
+    ComponentServices::of_run(opts).and_then(ComponentServices::host)
 }

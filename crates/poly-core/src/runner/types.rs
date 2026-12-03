@@ -13,7 +13,7 @@ use std::sync::Arc;
 use poly_cache::CacheStore;
 use serde::Serialize;
 
-use crate::components::{ComponentInjection, ComponentsReport};
+use crate::components::ComponentsReport;
 use crate::discover::DiscoveryReport;
 use crate::engine::Diagnostic;
 use crate::language::Language;
@@ -163,6 +163,10 @@ pub struct RunOptions {
     /// context pinned, so overlapping runs in one process cannot see each other's. A caller that
     /// loads the run's [`Config`](crate::Config) should do so with the context entered
     /// ([`RunContext::enter`](poly_config::RunContext::enter)), so the load reads it too.
+    ///
+    /// The context also carries the component host and index a run uses, when it sets them: see
+    /// [`ComponentServices`](crate::components::ComponentServices). `None` — the CLI's default —
+    /// builds a host per run from the embedded lock, as before.
     pub context: Option<Arc<poly_config::RunContext>>,
     /// The sources the run reads, when they are not the filesystem (ADR 0102).
     ///
@@ -173,10 +177,6 @@ pub struct RunOptions {
     /// pinned. Files an engine would need a real path for are reported as skipped with
     /// [`NEEDS_FILESYSTEM_SKIP`](crate::runner::NEEDS_FILESYSTEM_SKIP), never silently dropped.
     pub source_tree: Option<Arc<dyn crate::source_tree::SourceTree>>,
-    /// A host and index standing in for the embedded ones. Test seam; not part of the supported
-    /// API.
-    #[doc(hidden)]
-    pub component_injection: Option<ComponentInjection>,
 }
 
 // Written by hand because rayon's `ThreadPool` does not implement `Debug`; it is reported as its
@@ -201,7 +201,6 @@ impl fmt::Debug for RunOptions {
             .field("root", &self.root)
             .field("context", &self.context)
             .field("pool", &self.pool.as_ref().map(|pool| pool.current_num_threads()))
-            .field("component_injection", &self.component_injection)
             .finish()
     }
 }

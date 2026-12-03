@@ -22,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use poly_component_protocol::{Payload, Request, WireAdrOp, WireAdrPlan, WireAdrWrite, WireFileSlice};
-use poly_core::components::{ComponentInjection, call_engine_component_with_body, engine_project_inputs};
+use poly_core::components::{ComponentServices, call_engine_component_with_body, engine_project_inputs};
 use poly_core::{Config, Kind, Language, RunOptions};
 use poly_engine_api::component_wire::engine_config_to_wire;
 use poly_engine_api::config::EngineConfig;
@@ -108,10 +108,10 @@ impl AdrLog {
     ///
     /// When the root cannot be resolved, no component describes the adrlint engine, or an option has
     /// the wrong type or names a path outside the root.
-    pub fn resolve(config: &Config, root: &Path, injection: Option<&ComponentInjection>) -> Result<Self> {
+    pub fn resolve(config: &Config, root: &Path, services: Option<&ComponentServices>) -> Result<Self> {
         let root = fs::canonicalize(root).with_context(|| format!("resolving the project root {}", root.display()))?;
         let engine_config = config.engine_config(&Language::Markdown, ENGINE, Kind::Lint);
-        let inputs = engine_project_inputs(injection, ENGINE).context("no engine component describes adrlint")?;
+        let inputs = engine_project_inputs(services, ENGINE).context("no engine component describes adrlint")?;
         let declared = inputs
             .dirs
             .context("the adrlint engine declares no ADR directory option")?;
@@ -454,8 +454,8 @@ impl AdrLog {
     /// Asks the engine to plan `op` over `files`: in-process when this build links it, otherwise through
     /// the component that hosts it.
     fn call(&self, op: WireAdrOp, files: Vec<ProjectFile>, config: &Config, opts: &RunOptions) -> Result<WireAdrPlan> {
-        let injection = opts.component_injection.as_ref();
-        if injection.is_none()
+        let services = ComponentServices::of_run(opts);
+        if services.is_none()
             && let Some(planner) = LINKED.get()
         {
             return planner(&op, &self.config, &files);
@@ -476,7 +476,7 @@ impl AdrLog {
             config: engine_config_to_wire(&self.config),
             files: slices,
         };
-        match call_engine_component_with_body(injection, config, ENGINE, &request, &body)? {
+        match call_engine_component_with_body(services, config, ENGINE, &request, &body)? {
             Payload::Adr(plan) => Ok(plan),
             other => bail!("the adrlint component answered Adr with an unexpected payload: {other:?}"),
         }

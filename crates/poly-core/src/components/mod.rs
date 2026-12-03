@@ -12,6 +12,10 @@
 //! `components/` workspace (biome) come from a bundled binary's engine provider, which declares them
 //! with [`register_linked_features`]. With every needed family linked, [`resolve`] finds nothing to do
 //! and never builds a host.
+//!
+//! A caller that owns a host can hand it to a run through the run's `RunContext`: the host and index
+//! a run uses are [`ComponentServices`] (ADR 0106). Without one, [`resolve`] builds a host from the
+//! embedded lock per run, as the CLI does.
 
 mod call;
 #[cfg(not(feature = "dev-lock"))]
@@ -28,10 +32,10 @@ pub use grammars::needed_grammar_names;
 pub use needed::register_linked_features;
 pub(crate) use preplan::{ResolvedComponents, needed, resolve};
 pub use report::{ComponentsReport, MissingComponent};
-pub use seam::ComponentInjection;
 #[cfg(feature = "dev-lock")]
 pub use seam::LOCK_ENV;
 pub(crate) use seam::run_index;
+pub use seam::{ComponentServices, RunContextComponentsExt};
 pub use select::{component_is_linked, default_cache_root, host_options, needed_component_names, sidecar_names};
 
 pub(crate) use needed::{

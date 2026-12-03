@@ -10,7 +10,6 @@ use poly_config::network;
 use poly_config::v2::{ComponentInstallPolicy, OnMissing};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use super::seam::ComponentInjection;
 #[cfg(feature = "dev-lock")]
 use super::seam::LOCK_ENV;
 use super::{
@@ -155,9 +154,11 @@ fn ensure_all<'a>(
     answers.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn open_host(injected: Option<&ComponentInjection>, index: &ComponentIndex) -> Hosted {
-    if let Some(injected) = injected {
-        return Hosted::Host(Arc::clone(&injected.host), false);
+/// The host a run loads through: the one its context passes, as given, else one built from the
+/// embedded lock. A passed host is never sealed: the caller may hand it to another run.
+fn open_host(opts: &RunOptions, index: &ComponentIndex) -> Hosted {
+    if let Some(host) = super::seam::run_host(opts) {
+        return Hosted::Host(Arc::clone(host), false);
     }
     let built = component_lock().and_then(|lock| {
         let mut options = HostOptions::new(lock, super::default_cache_root());
@@ -235,13 +236,12 @@ pub(crate) fn resolve(
     opts: &RunOptions,
     ancestors: &[usize],
 ) -> ResolvedComponents {
-    let injected = opts.component_injection.as_ref();
     let index: &ComponentIndex = super::seam::run_index(opts);
     let needed = needed(index, files, configs, opts, ancestors);
     if needed.components.is_empty() {
         return ResolvedComponents::default();
     }
-    hosted_components(needed, configs, opts, injected, index)
+    hosted_components(needed, configs, opts, index)
 }
 
 /// What [`needed`] found: the components, and the `(config, language)` pairs they were selected
@@ -312,7 +312,6 @@ fn hosted_components(
     needed: Needed<'_>,
     configs: &ConfigSet,
     opts: &RunOptions,
-    injected: Option<&ComponentInjection>,
     index: &ComponentIndex,
 ) -> ResolvedComponents {
     let Needed {
@@ -325,7 +324,7 @@ fn hosted_components(
     let root = &configs.config(0).components;
     let on_missing = opts.on_missing.unwrap_or(root.on_missing);
     let allow_install = opts.install.unwrap_or(root.install) == ComponentInstallPolicy::Auto;
-    let hosted = open_host(injected, index);
+    let hosted = open_host(opts, index);
 
     let mut report = ComponentsReport::default();
     let mut engines: BTreeMap<&str, Vec<ComponentEngine>> = BTreeMap::new();

@@ -17,7 +17,9 @@ use poly_component_protocol::{
     WireFileDiagnostics, WireProjectDirs, WireProjectInputs, WireSeverity, decode_request, encode_describe,
     encode_response,
 };
-use poly_core::components::ComponentInjection;
+use poly_config::RunContext;
+use poly_config::trust::TrustMode;
+use poly_core::components::RunContextComponentsExt;
 use poly_core::{Config, RunOptions};
 
 const TARGET: &str = "test-target";
@@ -137,6 +139,16 @@ impl TransportConnector for Connector {
     }
 }
 
+/// A context whose component services are exactly `host` and `index`.
+fn services(host: ComponentHost, index: ComponentIndex) -> Arc<RunContext> {
+    Arc::new(
+        RunContext::builder(TrustMode::Unenforced)
+            .component_host(Arc::new(host))
+            .component_index(Arc::new(index))
+            .build(),
+    )
+}
+
 #[test]
 fn a_component_served_project_check_reports_its_findings() {
     let cache = tempfile::tempdir().unwrap();
@@ -148,7 +160,7 @@ fn a_component_served_project_check_reports_its_findings() {
         .unwrap()
         .with_connector(Arc::new(Connector));
     let options = RunOptions {
-        component_injection: Some(ComponentInjection::new(host, index())),
+        context: Some(services(host, index())),
         no_cache: true,
         jobs: Some(1),
         explicit_config: true,
@@ -214,7 +226,7 @@ fn a_component_that_declines_the_project_is_a_counted_skip() {
         .unwrap()
         .with_connector(Arc::new(DecliningConnector));
     let options = RunOptions {
-        component_injection: Some(ComponentInjection::new(host, index())),
+        context: Some(services(host, index())),
         no_cache: true,
         jobs: Some(1),
         explicit_config: true,
@@ -335,7 +347,7 @@ fn a_run_on_a_nested_directory_gives_a_component_the_whole_tree_of_the_ancestor_
         .unwrap()
         .with_connector(Arc::new(RecorderConnector));
     let options = RunOptions {
-        component_injection: Some(ComponentInjection::new(host, component_index)),
+        context: Some(services(host, component_index)),
         no_cache: true,
         jobs: Some(1),
         ..RunOptions::default()
@@ -408,7 +420,7 @@ fn a_per_file_component_of_an_ancestor_config_is_neither_ensured_nor_reported() 
         .unwrap()
         .with_connector(Arc::new(RecorderConnector));
     let options = RunOptions {
-        component_injection: Some(ComponentInjection::new(host, component_index)),
+        context: Some(services(host, component_index)),
         no_cache: true,
         jobs: Some(1),
         ..RunOptions::default()
@@ -456,7 +468,7 @@ fn an_ancestor_config_that_owns_a_file_of_the_run_fetches_no_component_for_other
         .unwrap()
         .with_connector(Arc::new(RecorderConnector));
     let options = RunOptions {
-        component_injection: Some(ComponentInjection::new(host, component_index)),
+        context: Some(services(host, component_index)),
         no_cache: true,
         jobs: Some(1),
         ..RunOptions::default()
@@ -560,7 +572,7 @@ fn targets_seen_by(desc: WireEngineDesc) -> TargetsSeen {
         .unwrap()
         .with_connector(Arc::new(RecorderConnector));
     let options = RunOptions {
-        component_injection: Some(ComponentInjection::new(host, component_index)),
+        context: Some(services(host, component_index)),
         no_cache: true,
         jobs: Some(1),
         ..RunOptions::default()
