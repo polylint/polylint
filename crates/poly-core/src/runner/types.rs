@@ -9,6 +9,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use poly_cache::CacheStore;
 use serde::Serialize;
 
 use crate::components::{ComponentInjection, ComponentsReport};
@@ -56,6 +57,14 @@ pub struct RunOptions {
     /// `path` / `code` / `reason` form: a rule's default exclusions can drop thousands of findings.
     /// Inline and `[per-file-ignores]` suppressions always carry the detail.
     pub show_suppressed: bool,
+    /// Let `--fix` apply fixes marked [`Applicability::Unsafe`](crate::engine::Applicability::Unsafe)
+    /// too (`--unsafe-fixes`).
+    ///
+    /// Off by default: `--fix` applies safe fixes only, plus the unsafe ones of an engine whose own
+    /// `unsafe_fixes` option is on. On, it applies the first unsafe fix of a finding that has no safe
+    /// one, for every engine. A [`Applicability::Suggestion`](crate::engine::Applicability::Suggestion)
+    /// is never applied. Does not change what an engine reports, so it is not part of any cache key.
+    pub unsafe_fixes: bool,
     /// Per-run override of `[discovery] generated` (`--skip-generated` /
     /// `--include-generated`).
     ///
@@ -108,6 +117,15 @@ pub struct RunOptions {
     /// Whether a missing component may be downloaded, overriding `[components] install`. `None`
     /// leaves the config in charge. `--offline` still wins.
     pub install: Option<poly_config::v2::ComponentInstallPolicy>,
+    /// Where the run keeps its results, in place of the on-disk cache.
+    ///
+    /// `None` — the default — is the local directory cache (`[cache] dir`, else the per-user cache
+    /// of the checkout). A store given here is used unless the cache is off (`--no-cache`,
+    /// `[cache] enabled = false`); then the run uses none. A store without a local fast path
+    /// ([`CacheStore::local`]) is keyed by content hash only, and runs project checks and engines
+    /// without a cache directory. A failed write is logged once and the run goes on. The store is
+    /// a trust boundary the supplier owns; see [`CacheStore`].
+    pub cache_store: Option<Arc<dyn CacheStore>>,
     /// The directory the run is rooted at, standing in for the process working
     /// directory (ADR 0073). `None` — the CLI's default — is the working directory.
     ///
@@ -395,6 +413,8 @@ pub struct FormatRun {
 /// One file the formatter could not process, and why.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::FormatErrorView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::FormatErrorView"))]
 pub struct FormatError {
     /// File that could not be formatted.
     pub path: PathBuf,
@@ -409,9 +429,22 @@ pub struct FormatError {
 /// change to the other.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::LintErrorView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::LintErrorView"))]
+#[non_exhaustive]
 pub struct LintError {
     /// File that could not be linted.
     pub path: PathBuf,
     /// The engine's error, already flattened to a message.
     pub message: String,
+}
+
+impl LintError {
+    /// A failure to lint `path`, with the engine's flattened error `message`.
+    pub fn new(path: impl Into<PathBuf>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
 }

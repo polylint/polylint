@@ -172,21 +172,11 @@ impl Engine for UncommentEngine {
                 } else {
                     "comment"
                 };
-                Diagnostic {
-                    engine: "uncomment".to_owned(),
-                    code: Some(code.to_owned()),
-                    severity: Severity::Warning,
-                    title: "comment can be removed".to_owned(),
-                    description: (!removal.preview.is_empty()).then(|| removal.preview.clone()),
-                    span: Some(span_of(&index, removal.comment_start, removal.comment_end)),
-                    url: None,
-                    fix: vec![Edit {
-                        start_byte: removal.remove_start,
-                        end_byte: removal.remove_end,
-                        replacement: String::new(),
-                    }],
-                    metadata: BTreeMap::new(),
-                }
+                Diagnostic::new("uncomment", Severity::Warning, "comment can be removed")
+                    .with_code(code.to_owned())
+                    .with_description((!removal.preview.is_empty()).then(|| removal.preview.clone()))
+                    .with_span(span_of(&index, removal.comment_start, removal.comment_end))
+                    .with_fix(vec![Edit::new(removal.remove_start, removal.remove_end, String::new())])
             })
             .collect();
         Ok(diagnostics)

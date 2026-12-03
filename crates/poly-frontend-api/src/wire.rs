@@ -126,6 +126,9 @@ pub struct RunRequest {
     /// `lint` only: list the finding and matched glob of each default path exclusion in `suppressed`.
     #[serde(default)]
     pub show_suppressed: bool,
+    /// Also apply fixes marked unsafe (`lint.run` with `apply`; `poly lint --fix --unsafe-fixes`).
+    #[serde(default)]
+    pub unsafe_fixes: bool,
     /// Attach per-engine debug records (cache hits, timings).
     #[serde(default)]
     pub debug: bool,

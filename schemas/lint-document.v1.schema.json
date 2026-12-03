@@ -1,0 +1,965 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LintDocument",
+  "description": "A whole lint run, as a machine consumer sees it.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "description": "Version of this document's shape. Always present; additive changes keep it, a removed or\nretyped field bumps it (ADR 0086). Names the committed schema the document validates\nagainst: `schemas/{kind}-document.v<N>.schema.json`.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "const": 1
+    },
+    "poly_version": {
+      "description": "Version of the `poly` build that produced the document. Always present. It differs between\nreleases for the same input, so a golden test or baseline must mask it.",
+      "type": "string"
+    },
+    "results": {
+      "description": "Per-file results, including synthetic entries for files the run failed\non or declined, which carry no diagnostics of their own.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LintResult"
+      }
+    },
+    "errors": {
+      "description": "Files the run **failed** on. Redundant with the `error`-carrying entries\nin `results` on purpose: the defect this closes is a consumer reading a\nclean-looking list and concluding the files are fine.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LintError"
+      }
+    },
+    "skipped": {
+      "description": "Files nothing inspected, each with the reason. Redundant with the\n`skipped`-carrying entries in `results` for the same reason `errors` is.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SkippedFile"
+      }
+    },
+    "discovery": {
+      "description": "What discovery left out of the walk: excluded files and directories, the paths the caller\nnamed that matched an exclusion, pruned directories and unidentified files — the note the\nCLI otherwise prints only to stderr. Omitted when discovery has nothing to say.",
+      "$ref": "#/$defs/DiscoveryReport"
+    },
+    "suppressed": {
+      "description": "Diagnostics the run found and then dropped, one entry per finding, each\nnaming the mechanism responsible.\n\nThe three suppression mechanisms — a rule's own declared path\nexclusions, a `[per-file-ignores]` glob, and an in-source\n`poly: allow[…]` directive — used to remove findings with nothing\nanywhere saying so. None of them is a coverage limitation, so none is\ncharged to `--deny-skips`; but a caller instruction still has to name\nitself. **`results` plus `suppressed` is the unfiltered finding set**,\nfrom a single run.\n\nUnlike `errors` and `skipped`, this is **omitted when empty**. Those two\nare coverage claims a consumer must be able to test unconditionally;\nthis is additive detail, and omitting it keeps the document a run\nsuppressed nothing in byte-identical to what consumers already parse.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SuppressedDiagnostic"
+      }
+    },
+    "degraded": {
+      "description": "Native tools that were configured or on by default and not found, each with the files it\nshould have linted (ADR 0075).\n\nThese files were not skipped — the other engines still ran over them — so they are not in\n`skipped` and not charged to `--deny-skips`; see [`DegradedTool`]. Omitted when empty, like\n`suppressed`, so a run on a host with every tool serializes exactly as before.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/DegradedTool"
+      }
+    },
+    "summary": {
+      "description": "The run's own account of what it covered.",
+      "$ref": "#/$defs/RunSummary"
+    },
+    "verdict": {
+      "description": "Whether the run verified what it was asked to, and why not when it did not. `status` is the\noutcome the process exit code reports for a run whose exit code depends only on the run.",
+      "$ref": "#/$defs/RunVerdict"
+    },
+    "configs": {
+      "description": "The configurations that governed this run, indexed by each result's\n`config` field.\n\nTwo runs of an identical binary can enforce different rules — a\n`poly.toml`, a `poly.local.toml`, a nested config or an `extends` base\ncan move underneath it — and both report clean. This is what tells a\nconsumer whether two clean reports are comparable at all. A monorepo run\nlegitimately carries several entries, each naming the directory it\nresolved from, so a difference between sibling packages is attributable\nrather than anomalous.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ConfigFingerprint"
+      }
+    },
+    "components": {
+      "description": "Downloadable engine components the run needed. Omitted when it needed none.",
+      "$ref": "#/$defs/ComponentsReport"
+    },
+    "whole_project": {
+      "description": "The whole-project phase (`cargo clippy`, `cargo-deny`, `workspace = true` hook jobs): each\ntool's id, failure flag, reason and ANSI-free output, so the document explains an exit code\na whole-project tool raised. The same type the MCP server's `workspace` result carries.\n\nOmitted when the phase did not run, so a run without it serializes exactly as before. A\nphase withheld from an untrusted repository is present, with no tools and `untrusted` set,\nso a withheld phase reads differently from one that never ran.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorkspaceReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": ["schema_version", "poly_version", "results", "errors", "skipped", "summary", "verdict", "configs"],
+  "$defs": {
+    "LintResult": {
+      "description": "Per-file lint outcome.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "File that was linted.",
+          "type": "string"
+        },
+        "diagnostics": {
+          "description": "Diagnostics from all backends for this file.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "fix_withheld_generated": {
+          "description": "Set when `--fix` was requested but withheld because the file announces\nitself as machine-generated. The diagnostics are still reported.",
+          "type": "boolean"
+        },
+        "fixed": {
+          "description": "How many diagnostics `--fix` resolved by rewriting this file.\n\nA `--fix` run reports the diagnostics that *remain*, which for a fully\nfixed file is none — so the run printed `No issues found.` while it was\nrewriting files on disk, and a consumer whose autofix destroyed content\nhad nothing in the output pointing at the run that did it. This is the\ncount of what the run *did*, kept alongside what it found.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "skipped": {
+          "description": "Why no lint rules were applied to this file, when none were.\n\nSet by the runner when the file's language has no backend carrying rules\nfor it (`no lint rules for Kotlin`), and by the JSON/TOON renderers on\nthe synthetic entries they append for paths no engine covers at all (see\n[`crate::report::report_lint_json_run`]) — that is what lets a consumer\nassert on the skipped *set* structurally instead of scraping the human\nsummary.\n\n`diagnostics` may still be non-empty alongside it: the cross-cutting\nbackends (spell-check, comment removal, ast-grep) run on every routed\nfile, so a Kotlin file can carry a typo finding while remaining\nuncovered by any Kotlin rule. Reporting one does not retract the other.",
+          "type": ["string", "null"]
+        },
+        "error": {
+          "description": "The engine failure that stopped this file being linted, when one did.\n\nDeliberately a separate field from [`LintResult::skipped`]: a skip is poly\ncorrectly declining a file, an error is poly failing on one it accepted,\nand a consumer that cannot tell them apart is back to trusting a run that\nchecked less than it claimed. Populated on the synthetic entries the\nJSON/TOON renderers append for [`LintRun::errors`].",
+          "type": ["string", "null"]
+        },
+        "config": {
+          "description": "Index into the run's `configs` list: which resolved configuration\ngoverned this file.\n\nOmitted when it is `0`, which is the run's root config and the answer for\nevery file outside a monorepo — the same treatment `fixed` gets, and for\nthe same reason: a field repeated identically on every record is bytes a\nreader pays for and learns nothing from.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "debug": {
+          "description": "Debug data (cache hit/miss + timing), present only under `--debug`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunDebug"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["path", "diagnostics"]
+    },
+    "Diagnostic": {
+      "description": "A normalized lint finding, uniform across all backends.\n\n`#[non_exhaustive]`: build it with [`Diagnostic::new`] and the chained setters, so a field added\nlater is not a breaking change. Outside this crate a struct literal does not compile:\n\n```compile_fail,E0639\nuse poly_engine_api::engine::{Diagnostic, Severity};\n\nlet _ = Diagnostic {\n    engine: String::new(),\n    code: None,\n    severity: Severity::Error,\n    title: String::new(),\n    description: None,\n    span: None,\n    url: None,\n    fix: Vec::new(),\n    fixes: Vec::new(),\n    metadata: Default::default(),\n};\n```\n\nThe constructor and setters build it:\n\n```\nuse poly_engine_api::engine::{Diagnostic, Edit, Severity, Span};\n\nlet diagnostic = Diagnostic::new(\"ruff\", Severity::Warning, \"unused import\")\n    .with_code(\"F401\".to_owned())\n    .with_span(Span { start_line: 1, start_col: 1, end_line: 1, end_col: 10 })\n    .with_fix(vec![Edit::new(0, 9, \"\")]);\nassert_eq!(diagnostic.code.as_deref(), Some(\"F401\"));\nassert_eq!(diagnostic.fix.len(), 1);\n```",
+      "type": "object",
+      "properties": {
+        "engine": {
+          "description": "Id of the backend that produced this finding.",
+          "type": "string"
+        },
+        "code": {
+          "description": "Tool-specific rule code, if any.",
+          "type": ["string", "null"]
+        },
+        "severity": {
+          "description": "Severity of the finding.",
+          "$ref": "#/$defs/Severity"
+        },
+        "title": {
+          "description": "Short, one-line title — always shown (default view).",
+          "type": "string"
+        },
+        "description": {
+          "description": "Longer explanation if the tool provides one; shown only under --verbose.",
+          "type": ["string", "null"]
+        },
+        "span": {
+          "description": "Source location, if known.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "url": {
+          "description": "Rule/doc URL if the tool exposes one; shown only under --verbose.",
+          "type": ["string", "null"]
+        },
+        "fix": {
+          "description": "The edits `--fix` applies, applied atomically: either all edits apply, or none do (see\n`runner::apply_edits`).\n\nAn alias for the edits of the first [`Applicability::Safe`] entry of [`fixes`](Self::fixes);\nan engine whose own `unsafe_fixes` option is on also offers an unsafe fix here (see\n[`Diagnostic::offer_unsafe_fix`]). Deprecated for the 0.x series: read `fixes`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Edit"
+          }
+        },
+        "fixes": {
+          "description": "Every fix the engine has for this finding, with its applicability. The fixes are\nalternatives: at most one is applied (see [`Diagnostic::applicable_edits`]).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Fix"
+          }
+        },
+        "metadata": {
+          "description": "Tool-specific extras (rule URL, fix applicability, category, …), rendered\nverbatim by the output layer. Empty for most findings.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "rule_id": {
+          "description": "Stable id of the rule: `<engine>/<code>`, or `<engine>:<language>/<code>` when the engine\nname is registered for more than one language (`<engine>/unknown` without a code). The\nrunner fills it in when the engine leaves it empty, so every reported finding has one.",
+          "type": ["string", "null"]
+        },
+        "fingerprint": {
+          "description": "Identity of the finding across runs (`poly1:<hex>`): stable when the finding moves to\nanother line, different when its line text changes. Set by the runner, never by an engine\n(ADR 0087).",
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["engine", "severity", "title"]
+    },
+    "Severity": {
+      "description": "Severity of a [`Diagnostic`].",
+      "oneOf": [
+        {
+          "description": "A problem that should fail the run.",
+          "type": "string",
+          "const": "error"
+        },
+        {
+          "description": "A likely problem that does not fail the run by default.",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "Informational note.",
+          "type": "string",
+          "const": "info"
+        },
+        {
+          "description": "A low-priority suggestion.",
+          "type": "string",
+          "const": "hint"
+        }
+      ]
+    },
+    "Span": {
+      "description": "1-based line/column source span.\n\nUnlike [`Edit`] and [`Diagnostic`], `Span` is deliberately **not** `#[non_exhaustive]`: it is\n`Copy`, its four coordinates fully describe a range, and it is not expected to gain a field, so\nbuilding it with a struct literal stays supported.",
+      "type": "object",
+      "properties": {
+        "start_line": {
+          "description": "1-based line of the span start.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start_col": {
+          "description": "1-based column of the span start.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "end_line": {
+          "description": "1-based line of the span end.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "end_col": {
+          "description": "1-based column of the span end.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": ["start_line", "start_col", "end_line", "end_col"]
+    },
+    "Edit": {
+      "description": "A byte-range replacement used to apply an autofix.\n\n`#[non_exhaustive]`: build it with [`Edit::new`], so a field added later is not a breaking\nchange. Outside this crate a struct literal does not compile:\n\n```compile_fail,E0639\nuse poly_engine_api::engine::Edit;\n\nlet _ = Edit { start_byte: 0, end_byte: 1, replacement: String::new() };\n```",
+      "type": "object",
+      "properties": {
+        "start_byte": {
+          "description": "Inclusive start byte offset into the source.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "end_byte": {
+          "description": "Exclusive end byte offset into the source.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "replacement": {
+          "description": "Text to substitute for the byte range.",
+          "type": "string"
+        }
+      },
+      "required": ["start_byte", "end_byte", "replacement"]
+    },
+    "Fix": {
+      "description": "One way to resolve a [`Diagnostic`]: a set of edits applied atomically (all or none).\n\n`#[non_exhaustive]`: build it with [`Fix::new`] and [`Fix::with_description`].\n\n```\nuse poly_engine_api::engine::{Applicability, Edit, Fix};\n\nlet fix = Fix::new(Applicability::Unsafe, vec![Edit::new(0, 3, \"\")]).with_description(\"remove it\".to_owned());\nassert_eq!(fix.applicability, Applicability::Unsafe);\nassert_eq!(fix.description.as_deref(), Some(\"remove it\"));\n```",
+      "type": "object",
+      "properties": {
+        "applicability": {
+          "description": "Whether the fix may be applied automatically.",
+          "$ref": "#/$defs/Applicability"
+        },
+        "description": {
+          "description": "What the fix does, for a UI that offers it.",
+          "type": ["string", "null"]
+        },
+        "edits": {
+          "description": "The edits, applied atomically: either all apply, or none do.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Edit"
+          }
+        }
+      },
+      "required": ["applicability", "edits"]
+    },
+    "Applicability": {
+      "description": "How far a [`Fix`] may be trusted to apply without a human looking at it.\n\nMirrors the three tiers upstream linters distinguish: a fix that preserves behaviour, one that may\nchange it, and one meant only to be shown.",
+      "oneOf": [
+        {
+          "description": "Preserves behaviour: `--fix` applies it.",
+          "type": "string",
+          "const": "safe"
+        },
+        {
+          "description": "May change behaviour: applied only under `--unsafe-fixes` (or the engine's own `unsafe_fixes`\noption).",
+          "type": "string",
+          "const": "unsafe"
+        },
+        {
+          "description": "A suggestion to show, never applied automatically.",
+          "type": "string",
+          "const": "suggestion"
+        }
+      ]
+    },
+    "RunDebug": {
+      "description": "Per-file debug data surfaced under `--debug`: cache hit/miss and timing for\neach engine that ran. Populated only when debug collection is enabled.",
+      "type": "object",
+      "properties": {
+        "engines": {
+          "description": "One entry per engine evaluated for the file.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineDebug"
+          }
+        }
+      },
+      "required": ["engines"]
+    },
+    "EngineDebug": {
+      "description": "Per-engine debug record for one file. Collected only when debug output is\nrequested (`--debug`); never built on the default hot path.",
+      "type": "object",
+      "properties": {
+        "engine": {
+          "description": "Backend that produced this record.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Wrapped tool/crate version (matches the cache-key component).",
+          "type": "string"
+        },
+        "duration_ms": {
+          "description": "Wall-clock time the engine spent on this file, in milliseconds. Zero for\na cache hit or a batched answer (the engine did not run for this file\nalone).",
+          "type": "number",
+          "format": "double"
+        },
+        "cache_hit": {
+          "description": "Whether the result came from the content-hash cache. Never true under\n`--no-cache`.",
+          "type": "boolean"
+        },
+        "batched": {
+          "description": "Whether the result came from one batched invocation covering many files\n(a recipe tool's per-module run), computed in this run rather than read\nfrom the cache. Omitted from JSON when false.",
+          "type": "boolean"
+        }
+      },
+      "required": ["engine", "version", "duration_ms", "cache_hit"]
+    },
+    "LintError": {
+      "description": "One file the linter could not process, and why.\n\nThe lint counterpart of [`FormatError`], kept as its own type so each side\ndocuments the failure in its own terms and neither is silently reshaped by a\nchange to the other.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ErrorKind"
+        }
+      },
+      "required": ["path", "message", "kind"]
+    },
+    "ErrorKind": {
+      "description": "Why a file failed.",
+      "oneOf": [
+        {
+          "description": "An engine could not process the file, or could not run at all.",
+          "type": "string",
+          "const": "run_error"
+        }
+      ]
+    },
+    "SkippedFile": {
+      "description": "One file the run did not inspect, and why.\n\nThe reason is what makes the entry actionable: a bare list of paths tells a\nconsumer *that* poly declined without telling them whether to fix the file,\nthe config, or their expectations.\n\nSerializes with a `kind` beside the reason ([`SkipKind`](crate::SkipKind)), derived from the reason on the way out.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SkipKind"
+        }
+      },
+      "required": ["path", "reason", "kind"]
+    },
+    "SkipKind": {
+      "description": "Why a file was not inspected.",
+      "oneOf": [
+        {
+          "description": "A path the caller named that no engine covers ([`NO_ENGINE_SKIP`]).",
+          "type": "string",
+          "const": "no_engine"
+        },
+        {
+          "description": "`--only` / `--skip` deselected every engine for the file ([`FILTERED_SKIP`]).",
+          "type": "string",
+          "const": "filtered"
+        },
+        {
+          "description": "`enabled = false` switched off every engine for the file ([`DISABLED_SKIP_PREFIX`]).",
+          "type": "string",
+          "const": "engines_disabled"
+        },
+        {
+          "description": "Poly holds no lint rules for the file's language ([`NO_LINT_RULES_SKIP_PREFIX`]).",
+          "type": "string",
+          "const": "no_lint_rules"
+        },
+        {
+          "description": "The quality metric tier measured the file and nothing else lints its language.",
+          "type": "string",
+          "const": "quality_only"
+        },
+        {
+          "description": "A machine-generated file `[discovery] generated = false` kept out ([`GENERATED_SKIP`]).",
+          "type": "string",
+          "const": "generated"
+        },
+        {
+          "description": "A hash-stamped generated file whose rewrite `--fix-generated` would allow.",
+          "type": "string",
+          "const": "hash_stamped"
+        },
+        {
+          "description": "The file is not valid UTF-8, so text linting did not run.",
+          "type": "string",
+          "const": "invalid_utf8"
+        },
+        {
+          "description": "A binary file ([`BINARY_SKIP`]).",
+          "type": "string",
+          "const": "binary"
+        },
+        {
+          "description": "A file above `[discovery] max_file_size` ([`TOO_LARGE_SKIP_PREFIX`]).",
+          "type": "string",
+          "const": "file_too_large"
+        },
+        {
+          "description": "A package-manager lock file ([`LOCKFILE_SKIP`]).",
+          "type": "string",
+          "const": "lockfile"
+        },
+        {
+          "description": "`--only` selected an engine that has nothing to do here.",
+          "type": "string",
+          "const": "withdrawn"
+        },
+        {
+          "description": "A downloadable component the file needs is not installed.",
+          "type": "string",
+          "const": "component_missing"
+        },
+        {
+          "description": "A reason an engine or project check wrote itself; read the `reason` text.",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    },
+    "DiscoveryReport": {
+      "description": "What `[discovery] exclude` / `--exclude` removed from a run.\n\nThis exists so a summary can distinguish \"everything is clean\" from\n\"everything I chose to look at is clean\". The distinction is not cosmetic: a\nrepo excluding `test_apps/**` carried formatting drift for weeks because the\ntop-level check reported an unqualified pass.\n\n## Why there is no single \"N files excluded\" number\n\nThe walker *prunes* an excluded directory — it is never descended into, which\nis the entire reason an exclude is cheap. Producing an exact excluded-file\ncount would mean walking the very trees the exclude exists to avoid, on every\nrun, for a line of summary text. So this records only what the walk genuinely\nobserved: the entries it pruned, with files and directories kept apart, and\nthe rule each is attributable to. [`excluded_files`](Self::excluded_files) is\nexact; the contents of the [`excluded_directories`](Self::excluded_directories)\nare deliberately unmeasured, and the renderers say so rather than implying a\nprecision that was never paid for.",
+      "type": "object",
+      "properties": {
+        "excluded_files": {
+          "description": "Individual files pruned by an exclude rule. Exact.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "excluded_directories": {
+          "description": "Directories pruned by an exclude rule. Not descended into, so their\ncontents are not reflected in `excluded_files`.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "excluded_explicit": {
+          "description": "How many excluded files or directories were named explicitly by the\ncaller. This is the case where a run can check nothing at all and still\nexit green, so it is called out separately.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rules": {
+          "description": "Per-rule attribution, most-pruning first. Rules that matched nothing are\nomitted.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExcludedRule"
+          }
+        },
+        "unrecognized_files": {
+          "description": "Files the walk saw and could not identify as any language — neither the\nextension table nor the tree-sitter pack recognised them — so no engine\nwas ever offered them.\n\n## Why a count and not a skip each\n\nA path *named* on the command line that no engine covers is a\n[`crate::SkippedFile`]: naming it is a request to check it, and silently\ndropping it is what made `poly lint App.csproj` exit 0 having done\nnothing. A file a *walk* merely passed over is different in kind — poly's\nown tree holds 83 of them out of 446 (snapshots, lockfiles, images,\n`LICENSE`) — so listing each as a skip would fire `--deny-skips` in every\nrepository on earth and bury the skips that mean something. Reported as\none number instead, because \"invisible\" is the thing that is not allowed;\n\"not itemised\" is a legitimate choice about what a summary is for.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "unrecognized_samples": {
+          "description": "The first few unrecognised paths, so the note can show what they are\nrather than leaving the reader to guess at a bare number.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pruned_directories": {
+          "description": "Directories dropped by the built-in vendored/generated prune set rather\nthan by any rule the user wrote.\n\nCounted apart from [`excluded_directories`](Self::excluded_directories)\nand deliberately kept out of [`is_empty`](Self::is_empty): almost every\nrepository prunes a `node_modules` or a `target`, so folding these in\nwould flip the \"nothing was checked\" headline everywhere. What issue #14\nshowed is that they must still be *visible* — a tracked `build/` holding\nfirst-party source is pruned by the same rule, and a summary that never\nmentions it reads as full coverage.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0,
+          "default": 0
+        },
+        "pruned_samples": {
+          "description": "One example per distinct pruned directory name (see\n[`MAX_PRUNED_NAMES`]). Named rather than merely counted, because\n\"26 directories pruned\" is not actionable and\n\"src/cli/pipeline/commands/build\" is.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExcludedDirectory"
+          }
+        }
+      },
+      "required": [
+        "excluded_files",
+        "excluded_directories",
+        "excluded_explicit",
+        "rules",
+        "unrecognized_files",
+        "pruned_directories"
+      ]
+    },
+    "ExcludedRule": {
+      "description": "One `[discovery] exclude` / `--exclude` glob together with what it actually\npruned during a run.",
+      "type": "object",
+      "properties": {
+        "pattern": {
+          "description": "The glob exactly as written in config (or passed to `--exclude`) — never\nthe re-anchored form discovery matched with (see\n[`ExcludeRule`](crate::ExcludeRule)), which names no rule the reader\ncould find.",
+          "type": "string"
+        },
+        "files": {
+          "description": "Files this rule pruned. Exact — each was seen individually by the walk.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "directories": {
+          "description": "Directories this rule pruned. The walk never descended into them, so the\nfiles they contain are counted nowhere.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "directory_samples": {
+          "description": "The first directory this rule pruned at each distinct depth, capped at\n[`MAX_SAMPLED_DEPTHS`].\n\nAn exclude glob with no `/` in it — including the bare directory name\npoly derives from a `foo/**` pattern — matches at *any* depth, so a rule\nmeant for one top-level directory can quietly prune a same-named package\ndeep in a source tree. Recording one directory per depth is what lets\n`poly doctor` name that directory instead of merely suspecting it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExcludedDirectory"
+          }
+        }
+      },
+      "required": ["pattern", "files", "directories"]
+    },
+    "ExcludedDirectory": {
+      "description": "One directory an exclude rule pruned, kept as evidence of where the rule\nactually reaches.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "The directory, spelled the way the walk saw it (relative to the walk root\nwhen the root itself was relative).",
+          "type": "string"
+        },
+        "depth": {
+          "description": "Path components between the walk root and this directory. A top-level\n`e2e/` is depth 1.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": ["path", "depth"]
+    },
+    "SuppressedDiagnostic": {
+      "description": "One diagnostic a run found and then dropped, and why.\n\nThe `code` is optional because a code-less diagnostic is suppressible too —\n`poly: allow-file[*]` covers everything, including findings no engine gave\na rule id. Omitting the field rather than inventing a placeholder keeps the\nentry honest: it still counts toward `results + suppressed`, and a reader\ncan see that poly had no rule name to report.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "description": "File the dropped diagnostic was reported against.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "The mechanism that dropped it.",
+          "$ref": "#/$defs/SuppressionReason"
+        },
+        "justification": {
+          "description": "The reason text an inline directive gave. Only for\n[`SuppressionReason::InlineSuppression`]: a glob is not a reason, so path\nrules report [`Self::matched`] instead.",
+          "type": ["string", "null"]
+        },
+        "directive_span": {
+          "description": "Where the `poly: allow[...]` comment is.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "matched": {
+          "description": "The glob that matched, for a path-based mechanism.",
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["path", "reason"],
+      "anyOf": [
+        {
+          "description": "The whole diagnostic the run found, as it would have appeared in `results`.",
+          "$ref": "#/$defs/Diagnostic"
+        },
+        {
+          "description": "Only the rule code, the compact form kept for default path exclusions.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "description": "The diagnostic's rule code, when it had one.",
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ]
+    },
+    "SuppressionReason": {
+      "description": "Which mechanism dropped a diagnostic.\n\nKept as distinct variants rather than a free-text reason because the three\nare fixed in a different place: a default path exclusion is edited in the\nrule's own YAML (or overridden in `[per-file-ignores]`), a per-file ignore\nin `poly.toml`, and an inline suppression in the source file itself.",
+      "oneOf": [
+        {
+          "description": "A rule's own `ignores:` globs, declared in the rule YAML that defines\nit — poly's built-in ast-grep pack ships several. These are *defaults*:\nnaming the rule in `[per-file-ignores]` replaces them outright.",
+          "type": "string",
+          "const": "default-path-exclusion"
+        },
+        {
+          "description": "A `[per-file-ignores]` entry in the resolved `poly.toml`.",
+          "type": "string",
+          "const": "per-file-ignore"
+        },
+        {
+          "description": "An in-source `poly: allow[…]` / `poly: allow-file[…]` directive\n(ADR 0028).",
+          "type": "string",
+          "const": "inline-suppression"
+        }
+      ]
+    },
+    "DegradedTool": {
+      "description": "One native tool that was configured or on by default and absent, and the files it should have\nhandled.\n\n**Not a skip, and not charged to `--deny-skips`.** Every one of these files was still processed:\na format run gave it to the tier-2 reindenter and a lint run ran the other engines over it. A\nskip says poly did not look at a file; this says poly looked with less than the configured tool.\nCounting it as skipped would fail every `--deny-skips` gate on a host without the toolchain,\nwhich is exactly the host ADR 0014 promises keeps working. A file the run did skip or failed on\nis reported there and left out of here, so a file is never named twice for one cause.\n\nSerializes with a `kind` ([`DegradedKind`](crate::DegradedKind)) beside the reason.",
+      "type": "object",
+      "properties": {
+        "tool": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DegradedKind"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["tool", "language", "reason", "kind", "files"]
+    },
+    "DegradedKind": {
+      "description": "Why a native tool did not run.",
+      "oneOf": [
+        {
+          "description": "The binary was not found ([`MISSING_TOOL_REASON`]).",
+          "type": "string",
+          "const": "missing_native_tool"
+        }
+      ]
+    },
+    "RunSummary": {
+      "description": "What a run actually did, in three numbers.\n\n**These cannot be derived from `results`, which is why the run states them.**\n`results` holds only files with something to report, so a file that was\nchecked and found clean appears in no record at all — `checked` counts files\nthat are simply absent from the list. In the other direction a file can be\nboth a result and a skip, since the cross-cutting backends (spell-check,\nast-grep, the quality tier) still run over a file whose *language* nothing\nholds lint rules for, so it can carry findings while not counting as linted.\nA consumer asking \"was everything checked\" should compare\n[`checked`](Self::checked) against the file count it expected.",
+      "type": "object",
+      "properties": {
+        "checked": {
+          "description": "Files the run inspected and had rules for.\n\nExcludes files whose language nothing in the run lints, which are in\n[`skipped`](LintDocument::skipped) with the reason attached.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "skipped": {
+          "description": "Files nothing inspected — the length of the `skipped` list.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "errored": {
+          "description": "Files the run **failed** on — the length of the `errors` list. These were\nnot checked, whatever else the document says.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "missing_components": {
+          "description": "Downloadable components the run needed and could not use. Omitted when zero, so a run\nthat needed none serializes exactly as before.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": ["checked", "skipped", "errored"]
+    },
+    "RunVerdict": {
+      "description": "The verdict of a finished run.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "description": "The outcome the exit code reports.",
+          "$ref": "#/$defs/VerdictStatus"
+        },
+        "findings": {
+          "description": "Whether the run found anything that needs attention: an error-severity finding on the lint\nside, formatting drift on the format side. True even when `status` is `not_verified`, so a\nrun with errors in some files and findings in others reports both.",
+          "type": "boolean"
+        },
+        "reasons": {
+          "description": "Why the run is not verified; empty otherwise.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/VerdictReason"
+          }
+        }
+      },
+      "required": ["status", "findings", "reasons"]
+    },
+    "VerdictStatus": {
+      "description": "The outcome a run reports. It is the outcome the exit code reports for a run whose exit code\ndepends only on the run.",
+      "oneOf": [
+        {
+          "description": "Everything named was checked and nothing needs attention.",
+          "type": "string",
+          "const": "clean"
+        },
+        {
+          "description": "Everything named was checked; there are error-severity findings, or formatting drift.",
+          "type": "string",
+          "const": "findings"
+        },
+        {
+          "description": "The run did not check everything it was asked to; the reasons say why.",
+          "type": "string",
+          "const": "not_verified"
+        }
+      ]
+    },
+    "VerdictReason": {
+      "description": "One cause of a [`VerdictStatus::NotVerified`] outcome.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "The machine-readable cause.",
+          "$ref": "#/$defs/VerdictReasonKind"
+        },
+        "detail": {
+          "description": "The same cause in words, as the CLI prints it.",
+          "type": "string"
+        },
+        "count": {
+          "description": "How many files or components the cause covers, when it counts them.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "required": ["kind", "detail"]
+    },
+    "VerdictReasonKind": {
+      "description": "Why a run is [`VerdictStatus::NotVerified`].",
+      "oneOf": [
+        {
+          "description": "The run failed on some files; each is in `errors`.",
+          "type": "string",
+          "const": "run_errors"
+        },
+        {
+          "description": "A needed component is not installed and `[components] on_missing = \"fail\"`.",
+          "type": "string",
+          "const": "component_missing"
+        },
+        {
+          "description": "More files were skipped than `--deny-skips` / `--max-skips` allows.",
+          "type": "string",
+          "const": "skips_over_budget"
+        },
+        {
+          "description": "A whole-project tool failed. A document is written before that phase finishes, so poly\nstates it through the exit code and stderr; the value is reserved for consumers that fold\nthe phase's outcome into a verdict of their own.",
+          "type": "string",
+          "const": "workspace_tool_failed"
+        }
+      ]
+    },
+    "ConfigFingerprint": {
+      "description": "The identity of one resolved configuration.",
+      "type": "object",
+      "properties": {
+        "root": {
+          "description": "Directory the config resolved from, relative to the run's root; omitted\nat the root itself and under an explicit `--config` (which bypasses the\ndirectory cascade and governs every file).",
+          "type": ["string", "null"]
+        },
+        "hash": {
+          "description": "Digest of the fully merged, normalized config — `extends` bases, the\ndirectory cascade and `poly.local.toml` all applied.\n\nMachine-independent by construction: absolute paths the resolver\nintroduces are made relative before hashing, so the same commit hashes\nthe same on CI and on a laptop.",
+          "type": "string"
+        },
+        "withheld": {
+          "description": "The exec-capable keys this config set and poly ignored because the repository is not\ntrusted (`poly trust`, ADR 0059). Omitted when nothing was withheld, which is every run\nin a trusted repository and every run outside the MCP server's enforce mode.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["hash"]
+    },
+    "ComponentsReport": {
+      "description": "The `components` block of a lint or format document.\n\nAll three lists are empty for a run that needed no downloadable component, which is every\nrun of the default (bundled) build, and the block is then left out of the document.",
+      "type": "object",
+      "properties": {
+        "used": {
+          "description": "Components the run could use, installed before or by this run.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "installed_now": {
+          "description": "The subset of `used` that this run downloaded and verified.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "missing": {
+          "description": "Components the run needed and could not use.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MissingComponent"
+          }
+        }
+      },
+      "required": ["used", "installed_now", "missing"]
+    },
+    "MissingComponent": {
+      "description": "A needed component that could not be used.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The component's name.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "Why: `offline`, `install_never`, `download_failed`, `verify_failed` or `incompatible`.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "The reason files it would have handled are skipped or failed with.",
+          "type": "string"
+        },
+        "blocking": {
+          "description": "Whether this fails the run (exit 2): `on_missing = \"fail\"`, or an install that was\nattempted and failed. `false` only for a component `on_missing = \"skip\"` turned into skips.",
+          "type": "boolean"
+        }
+      },
+      "required": ["name", "kind", "reason", "blocking"]
+    },
+    "WorkspaceReport": {
+      "description": "Whole-project (workspace) lint outcome (mirrors `poly lint`'s whole-project\nphase). Produced by the `check` / `fix` tools' `workspace` and `all` scopes.",
+      "type": "object",
+      "properties": {
+        "passed": {
+          "description": "Overall pass/fail: `false` means a whole-project tool reported failures.",
+          "type": "boolean"
+        },
+        "fixed": {
+          "description": "Whether the tools ran in fix mode.",
+          "type": "boolean"
+        },
+        "tools": {
+          "description": "Per-tool results, in run order. Empty when the phase did not run.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkspaceToolReport"
+          }
+        },
+        "untrusted": {
+          "description": "Set when the phase did not run because the repository is not trusted to\nrun its `[hooks]` (ADR 0059): why, and how the user allows it.",
+          "type": ["string", "null"]
+        },
+        "notes": {
+          "description": "What a caller should know about the phase's coverage: that it was skipped because the run\nnamed engines, or that it covered the whole repository rather than the named paths.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["passed", "fixed", "tools"]
+    },
+    "WorkspaceToolReport": {
+      "description": "One whole-project tool's outcome.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Hook id (e.g. `cargo-clippy`) or inline job label.",
+          "type": "string"
+        },
+        "failed": {
+          "description": "Whether the tool reported a failure.",
+          "type": "boolean"
+        },
+        "cached": {
+          "description": "Whether the result was served from cache.",
+          "type": "boolean"
+        },
+        "output": {
+          "description": "The tool's captured combined output: lossily decoded UTF-8, ANSI colour codes stripped, and\ncut to a size cap with a trailing marker when it was longer.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why a failed tool failed when its output alone does not say: a launch error, a timeout,\nan unknown verdict, a withheld fix, or a non-zero exit with no output. Omitted otherwise.",
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["id", "failed", "cached", "output"]
+    }
+  }
+}

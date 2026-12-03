@@ -64,7 +64,7 @@ trust. Gate `fix` and `manage` behind explicit intent.
   (gitignore-style globs merged with `[discovery] exclude`), `config` (path to a `poly.toml`),
   `include_excluded`, `only` / `skip` (mutually exclusive engine selection), `max_skips` (0 is
   `--deny-skips`), `install` (`config` default, `auto`, `never`), `on_missing` (`fail` / `skip`),
-  `no_cache`, `jobs`, `debug`, and on `fix` only `fix_generated`.
+  `no_cache`, `jobs`, `debug`, and on `fix` only `fix_generated` (lint and format) and `unsafe_fixes` (lint only).
 - `format` — `json` (default) or `toon`; selects only the paired text block, `structured_content` is
   always JSON.
 

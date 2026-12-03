@@ -40,8 +40,6 @@
 //! exits non-zero only on `Error`, so a `Warning`-severity trade would let an
 //! empty comment silently bypass CI.
 
-use std::collections::BTreeMap;
-
 use super::diagnostics::code_matches_rule;
 use super::suppressed::{SuppressedDiagnostic, SuppressionReason};
 use crate::engine::{Diagnostic, Severity, Span};
@@ -475,22 +473,19 @@ fn next_target(lines: &[&str], index: usize) -> Option<u32> {
 /// The finding an unjustified directive produces in place of the suppression it
 /// asked for.
 fn lazy_ignore(line: &str, line_number: u32, column: u32) -> Diagnostic {
-    Diagnostic {
-        engine: "poly".to_owned(),
-        code: Some(LAZY_IGNORE.to_owned()),
-        severity: Severity::Warning,
-        title: "suppression ignored: this poly directive carries no reason".to_owned(),
-        description: Some(
-            "A `poly: allow[…]` / `poly: allow-file[…]` directive must state why the rule is \
+    Diagnostic::new(
+        "poly",
+        Severity::Warning,
+        "suppression ignored: this poly directive carries no reason",
+    )
+    .with_code(LAZY_IGNORE.to_owned())
+    .with_description(
+        "A `poly: allow[…]` / `poly: allow-file[…]` directive must state why the rule is \
              suppressed. Without a reason the directive is inert and the rule still applies — \
              add the justification after the closing bracket."
-                .to_owned(),
-        ),
-        span: Some(directive_span(line, line_number, column)),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+            .to_owned(),
+    )
+    .with_span(directive_span(line, line_number, column))
 }
 
 #[cfg(test)]
@@ -498,22 +493,14 @@ mod tests {
     use super::*;
 
     fn diag(code: Option<&str>, line: Option<u32>) -> Diagnostic {
-        Diagnostic {
-            engine: "test".to_owned(),
-            code: code.map(str::to_owned),
-            severity: Severity::Error,
-            title: "x".to_owned(),
-            description: None,
-            span: line.map(|start_line| Span {
+        Diagnostic::new("test", Severity::Error, "x")
+            .with_code(code.map(str::to_owned))
+            .with_span(line.map(|start_line| Span {
                 start_line,
                 start_col: 1,
                 end_line: start_line,
                 end_col: 2,
-            }),
-            url: None,
-            fix: Vec::new(),
-            metadata: BTreeMap::new(),
-        }
+            }))
     }
 
     fn codes(diagnostics: &[Diagnostic]) -> Vec<Option<&str>> {

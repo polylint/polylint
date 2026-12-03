@@ -37,6 +37,7 @@ const COVERAGE: &[(&str, Coverage)] = &[
     ("jobs", Param("jobs")),
     ("fix-generated", Param("fix_generated")),
     ("show-suppressed", Param("show_suppressed")),
+    ("unsafe-fixes", Param("unsafe_fixes")),
     ("config", Param("config")),
     ("debug", Param("debug")),
     ("format", Param("format")),
@@ -49,6 +50,11 @@ const COVERAGE: &[(&str, Coverage)] = &[
         "exit-nonzero-on-fix",
         Excluded("no exit codes over MCP; `results[].changed` says what was rewritten"),
     ),
+    (
+        "changed-since",
+        Excluded("CLI only for now: the MCP tools take explicit `paths`"),
+    ),
+    ("to", Excluded("the end of the `--changed-since` range")),
     ("check", Excluded("removed flag, kept hidden for its error message")),
     ("timings", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
@@ -120,7 +126,7 @@ fn every_cli_flag_is_a_parameter_or_excluded_with_a_reason() {
     let fix_only: BTreeSet<String> = fix.difference(&check).cloned().collect();
     assert_eq!(
         fix_only,
-        BTreeSet::from(["fix_generated".to_owned()]),
+        BTreeSet::from(["fix_generated".to_owned(), "unsafe_fixes".to_owned()]),
         "`fix` takes `check`'s parameters plus the ones only a write reads"
     );
     assert!(check.is_subset(&fix), "`check` takes nothing `fix` lacks: {check:?}");

@@ -76,6 +76,7 @@ pub enum SuppressedFinding {
 /// can see that poly had no rule name to report.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct SuppressedDiagnostic {
     /// File the dropped diagnostic was reported against.
     pub path: PathBuf,
@@ -99,7 +100,7 @@ pub struct SuppressedDiagnostic {
 
 impl SuppressedDiagnostic {
     /// Record `diagnostic` as dropped from `path` by `reason`.
-    pub(crate) fn new(path: &std::path::Path, diagnostic: &Diagnostic, reason: SuppressionReason) -> Self {
+    pub fn new(path: &std::path::Path, diagnostic: &Diagnostic, reason: SuppressionReason) -> Self {
         Self {
             path: path.to_path_buf(),
             finding: SuppressedFinding::Detailed(diagnostic.clone()),

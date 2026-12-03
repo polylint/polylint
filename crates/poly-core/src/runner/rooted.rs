@@ -98,13 +98,13 @@ impl<'a> Prefix<'a> {
         Self { root, text }
     }
 
-    fn path(&self, path: &mut PathBuf) {
+    pub(super) fn path(&self, path: &mut PathBuf) {
         if let Ok(relative) = path.strip_prefix(self.root) {
             *path = relative.to_path_buf();
         }
     }
 
-    fn text(&self, text: &mut String) {
+    pub(super) fn text(&self, text: &mut String) {
         if text.contains(&self.text) {
             *text = text.replace(&self.text, "");
         }

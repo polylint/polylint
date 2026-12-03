@@ -281,17 +281,7 @@ mod tests {
     }
 
     fn diag(code: Option<&str>) -> Diagnostic {
-        Diagnostic {
-            engine: "test".to_string(),
-            code: code.map(str::to_owned),
-            severity: Severity::Warning,
-            title: "x".to_string(),
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: BTreeMap::new(),
-        }
+        Diagnostic::new("test", Severity::Warning, "x").with_code(code.map(str::to_owned))
     }
 
     #[test]

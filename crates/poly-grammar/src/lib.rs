@@ -13,13 +13,18 @@
 //!   attempt per window rather than one per file, yet a transient outage heals
 //!   instead of poisoning the rest of the run.
 //!
+//! The pack's cache directory and manifest URL come from poly's own settings
+//! ([`prepare`]): `POLY_GRAMMAR_CACHE` / `POLY_CACHE_HOME` and `POLY_GRAMMAR_MIRROR`.
+//!
 //! It also owns the per-lint-pass parse sharing between linked engines
 //! ([`SharedParses`], [`shared_tree`]), and the lock that serializes parses with a
 //! grammar that is not safe to parse concurrently ([`serial_parse`]).
 
+mod location;
 mod serial;
 mod shared;
 
+pub use location::{PrepareError, prepare};
 pub use serial::serial_parse;
 pub use shared::{SharedParses, parse_count, shared_tree, with_shared_parses};
 
@@ -175,6 +180,10 @@ pub fn language(name: &str) -> Option<Language> {
 }
 
 fn resolve(name: &str) -> Result<Language, GrammarError> {
+    location::prepare().map_err(|error| GrammarError::Unavailable {
+        name: name.to_owned(),
+        reason: error.to_string(),
+    })?;
     // `has_parser` answers from the static table and the download cache and never
     // fetches; `get_language` would take the download lock and hit the network.
     if let Some(error) = offline_gate(name, poly_config::network::offline(), || {

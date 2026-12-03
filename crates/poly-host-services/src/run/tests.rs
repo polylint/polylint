@@ -1,39 +1,41 @@
 use std::path::PathBuf;
 
+use poly_core::SkippedFile;
 use poly_frontend_api::wire::InstallMode;
 
 use super::*;
 
 fn skip(path: &str, reason: &str) -> SkippedFile {
-    SkippedFile {
-        path: PathBuf::from(path),
-        reason: reason.to_owned(),
-    }
+    SkippedFile::new(PathBuf::from(path), reason.to_owned())
 }
 
-/// `(name, errors, blocking component, skips over budget, findings, exit code, isError)`.
-type Case<'a> = (&'a str, usize, bool, &'a [&'a SkippedFile], bool, u8, bool);
-
-/// One table, two mappings: the CLI exit code and the MCP `isError` flag come from the same
-/// verdict, so the surfaces cannot classify one run differently.
 #[test]
-fn every_run_condition_maps_to_one_exit_code_and_one_error_flag() {
-    let over = [skip("a.csproj", "no matching engine for this file type")];
-    let over: Vec<&SkippedFile> = over.iter().collect();
-    // (name, errors, blocking, over budget, findings) -> (exit code, isError)
-    let cases: [Case<'_>; 6] = [
-        ("clean", 0, false, &[], false, 0, false),
-        ("error-severity findings or drift", 0, false, &[], true, 1, false),
-        ("a file poly failed on", 1, false, &[], false, 2, true),
-        ("a blocking missing component", 0, true, &[], false, 2, true),
-        ("skips over budget", 0, false, &over, false, 2, true),
-        ("failure outranks findings", 1, false, &[], true, 2, true),
-    ];
-    for (name, errors, blocking, over_budget, findings, exit, is_error) in cases {
-        let verdict = Verdict::classify(errors, blocking, over_budget, Some(0), findings);
-        assert_eq!(verdict.exit_code(), exit, "{name}: {verdict:?}");
-        assert_eq!(verdict.is_error(), is_error, "{name}: {verdict:?}");
-    }
+fn the_wrapper_keeps_the_document_verdicts_reason_text_and_exit_code() {
+    let verdict = Verdict::from(RunVerdict {
+        status: VerdictStatus::NotVerified,
+        findings: true,
+        reasons: vec![poly_core::report::VerdictReason {
+            kind: poly_core::report::VerdictReasonKind::RunErrors,
+            detail: "the run failed on 2 files".to_owned(),
+            count: Some(2),
+        }],
+    });
+    assert_eq!(
+        verdict,
+        Verdict::NotVerified(vec!["the run failed on 2 files".to_owned()])
+    );
+    assert_eq!(verdict.exit_code(), 2);
+    assert!(verdict.is_error());
+    assert_eq!(
+        Verdict::from(RunVerdict {
+            status: VerdictStatus::Findings,
+            findings: true,
+            reasons: Vec::new()
+        })
+        .exit_code(),
+        1
+    );
+    assert!(!Verdict::Clean.is_error());
 }
 
 #[test]
