@@ -28,12 +28,11 @@ anyhow.workspace = true
 poly-cache.workspace = true
 poly-component-protocol.workspace = true
 poly-config.workspace = true
-# `schemars` feature: the `schemas.output` service publishes the lint and format document schemas.
+# `schemars` feature: the frontends derive their output schemas from the report types.
 poly-core = { workspace = true, features = ["schemars"] }
 poly-engine-api.workspace = true
 poly-frontend-api.workspace = true
 poly-workspace.workspace = true
-schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

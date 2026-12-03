@@ -12,7 +12,6 @@ use poly_frontend_api::wire::{
     ConfigRequest, Engines, RulesRequest, RunCall, RunReply, RunRequest, Schemas, ValidateRequest, WorkspaceRequest,
     encode_failure, service,
 };
-use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -250,8 +249,8 @@ impl Services {
                 })
             }
             service::SCHEMAS => encode(&Schemas {
-                lint: root_schema::<LintDocument>()?,
-                format: root_schema::<FormatDocument>()?,
+                lint: poly_core::report::lint_document_schema(),
+                format: poly_core::report::format_document_schema(),
                 poly_toml: poly_core::config_schema::poly_toml_schema(),
             }),
             other => anyhow::bail!("unknown host service `{other}`"),
@@ -302,14 +301,6 @@ fn decode_or_default<T: DeserializeOwned + Default>(request: &[u8]) -> anyhow::R
 
 fn encode<T: Serialize>(reply: &T) -> anyhow::Result<Vec<u8>> {
     serde_json::to_vec(reply).context("the reply does not encode")
-}
-
-/// The draft 2020-12 root schema rmcp generates for output schemas, as a value.
-fn root_schema<T: schemars::JsonSchema>() -> anyhow::Result<Value> {
-    let schema = SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<T>();
-    serde_json::to_value(schema).context("the schema does not encode")
 }
 
 fn render_error(error: impl std::fmt::Display) -> anyhow::Error {

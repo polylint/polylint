@@ -13,10 +13,14 @@
 //! `poly lint --format json`, taken deliberately and in one step for both the
 //! CLI and the MCP server, so the two cannot answer the same question
 //! differently.
+//!
+//! The document carries a `schema_version` and the producing `poly_version`, and its shape is
+//! published as a committed JSON Schema (ADR 0086).
 
 use poly_frontend_api::dto::WorkspaceReport;
 use serde::Serialize;
 
+use super::schema::{POLY_VERSION, SCHEMA_VERSION};
 use crate::ConfigFingerprint;
 use crate::components::ComponentsReport;
 use crate::discover::DiscoveryReport;
@@ -86,6 +90,14 @@ fn no_discovery_notes(report: &DiscoveryReport) -> bool {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct LintDocument {
+    /// Version of this document's shape. Always present; additive changes keep it, a removed or
+    /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
+    /// against: `schemas/{kind}-document.v<N>.schema.json`.
+    #[cfg_attr(feature = "schemars", schemars(extend("const" = 1)))]
+    pub schema_version: u32,
+    /// Version of the `poly` build that produced the document. Always present. It differs between
+    /// releases for the same input, so a golden test or baseline must mask it.
+    pub poly_version: &'static str,
     /// Per-file results, including synthetic entries for files the run failed
     /// on or declined, which carry no diagnostics of their own.
     pub results: Vec<LintResult>,
@@ -164,6 +176,8 @@ impl LintDocument {
     /// Build the document from a whole run.
     pub fn from_run(run: &LintRun) -> Self {
         Self {
+            schema_version: SCHEMA_VERSION,
+            poly_version: POLY_VERSION,
             results: super::structured::lint_results_for_output(run),
             errors: run.errors.clone(),
             skipped: run.skipped.clone(),
@@ -189,6 +203,14 @@ impl LintDocument {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct FormatDocument {
+    /// Version of this document's shape. Always present; additive changes keep it, a removed or
+    /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
+    /// against: `schemas/{kind}-document.v<N>.schema.json`.
+    #[cfg_attr(feature = "schemars", schemars(extend("const" = 1)))]
+    pub schema_version: u32,
+    /// Version of the `poly` build that produced the document. Always present. It differs between
+    /// releases for the same input, so a golden test or baseline must mask it.
+    pub poly_version: &'static str,
     /// Per-file results, including synthetic entries for failed and declined
     /// files.
     pub results: Vec<FormatResult>,
@@ -228,6 +250,8 @@ impl FormatDocument {
     /// Build the document from a whole run.
     pub fn from_run(run: &FormatRun) -> Self {
         Self {
+            schema_version: SCHEMA_VERSION,
+            poly_version: POLY_VERSION,
             results: super::structured::format_results_for_output(run),
             errors: run.errors.clone(),
             skipped: run.skipped.clone(),

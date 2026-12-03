@@ -22,6 +22,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **The `--format json` documents are versioned and have published schemas.** `poly lint` and `poly fmt` JSON
+  documents, and the MCP lint and format structured output, now always carry `schema_version` (`1`) and `poly_version`
+  (the producing build). This is the one deliberate change to the default JSON output: a consumer that compares whole
+  documents must mask `poly_version`. The shapes are published as `schemas/lint-document.v1.schema.json` and
+  `schemas/format-document.v1.schema.json`, kept in step with the types by a test, and `poly config schema --kind
+  poly-toml|lint-document|format-document` prints them (default `poly-toml`). The MCP `schemas.output` call returns the
+  same files. Additive changes keep `schema_version`; a removed or retyped field bumps it, and the previous version stays
+  documented for one minor series (ADR 0086).
 - **`poly lint --format json` / `toon` carries the whole-project phase.** A `whole_project` field holds each tool's id,
   failure flag, cached flag, reason and ANSI-free output (capped at 64 KiB per tool), so the document explains an exit
   code raised by `cargo clippy`, `cargo-deny` or a `workspace = true` hook job. A phase withheld from an untrusted
