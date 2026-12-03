@@ -262,6 +262,43 @@ fn a_rule_reports_the_most_severe_level_seen() {
 }
 
 #[test]
+fn an_absolute_path_outside_the_root_keeps_every_component() {
+    let cases = [
+        ("/work/other/a.py", "../other/a.py"),
+        ("/work/a.py", "../a.py"),
+        ("/work/repo-other/a.py", "../repo-other/a.py"),
+    ];
+    for (input, uri) in cases {
+        let finding = diagnostic("ruff", Some("E1"), Severity::Error, "t", span(1, 1, 1, 2));
+        let document = sarif(&run(vec![result(input, vec![finding])]));
+
+        assert_valid(&document);
+        let location = &results(&document)[0]["locations"][0]["physicalLocation"]["artifactLocation"];
+        assert_eq!(location, &json!({ "uri": uri }), "uri of {input}");
+        assert_eq!(
+            normalize(&Path::new(ROOT).join(uri)),
+            PathBuf::from(input),
+            "the uri of {input} resolves back to it"
+        );
+    }
+}
+
+/// Resolve `.` and `..` components the way a consumer of the relative URI would.
+fn normalize(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+#[test]
 fn paths_are_relative_forward_slashed_and_percent_encoded() {
     let cases = [
         ("src/a.py", "src/a.py"),

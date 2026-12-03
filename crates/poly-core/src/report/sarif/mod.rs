@@ -9,9 +9,10 @@
 //! Not yet emitted: `partialFingerprints`, `fixes`, `automationDetails` and a justification on
 //! `suppressions`. Each waits on data the run does not carry yet.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
@@ -466,16 +467,53 @@ const fn severity_rank(severity: Severity) -> u8 {
 
 /// A path as a relative, forward-slashed, percent-encoded URI reference.
 fn uri(path: &Path, root: &Path) -> String {
-    let relative = path.strip_prefix(root).unwrap_or(path);
+    let relative = relative_to_root(path, root);
     let segments: Vec<String> = relative
         .components()
         .filter_map(|component| match component {
-            std::path::Component::Normal(segment) => Some(encode_os(segment)),
-            std::path::Component::ParentDir => Some("..".to_owned()),
+            Component::Normal(segment) => Some(encode_os(segment)),
+            Component::ParentDir => Some("..".to_owned()),
             _ => None,
         })
         .collect();
     segments.join("/")
+}
+
+/// `path` relative to `root`, spelled lexically.
+///
+/// `strip_prefix` succeeds only for a descendant, but the runner keeps an absolute path when a
+/// file outside the checkout is named explicitly. Falling back to the raw path there would drop
+/// its leading separator and turn `/work/other/a.py` into `work/other/a.py`, a different file
+/// inside the checkout. Both absolute paths are compared component by component instead, and the
+/// part of `root` the path is not under becomes `..` (`../other/a.py`). A relative path, or one
+/// on another root such as a Windows drive, has no such spelling and is returned unchanged.
+fn relative_to_root<'a>(path: &'a Path, root: &Path) -> Cow<'a, Path> {
+    if let Ok(relative) = path.strip_prefix(root) {
+        return Cow::Borrowed(relative);
+    }
+    if !path.is_absolute() || !root.is_absolute() {
+        return Cow::Borrowed(path);
+    }
+    let path_components: Vec<Component<'_>> = path.components().collect();
+    let root_components: Vec<Component<'_>> = root.components().collect();
+    let shared = path_components
+        .iter()
+        .zip(&root_components)
+        .take_while(|(path, root)| path == root)
+        .count();
+    // Both paths are absolute, so a Unix pair always shares its root; on Windows a different
+    // drive shares nothing and has no relative spelling.
+    if shared == 0 {
+        return Cow::Borrowed(path);
+    }
+    let mut relative = PathBuf::new();
+    for _ in &root_components[shared..] {
+        relative.push("..");
+    }
+    for component in &path_components[shared..] {
+        relative.push(component.as_os_str());
+    }
+    Cow::Owned(relative)
 }
 
 /// Encode a path segment from its raw bytes, so two distinct names that are both invalid UTF-8 do
