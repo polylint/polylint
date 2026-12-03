@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use poly_cache::{Namespace, ResultCache};
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::fast::Probe;
 use super::plan::{EnginePlan, RunPlan};
@@ -89,8 +89,9 @@ struct PrefillEntry {
 pub(super) struct BatchPrefill {
     entries: FxHashMap<PathBuf, PrefillEntry>,
     /// Files a shard actually ran its engine over, including a shard that failed and left no
-    /// entry. This is what a cancellation checkpoint may claim was examined.
-    pub(super) examined: usize,
+    /// entry. One path per file however many shards covered it: this is what a cancellation
+    /// checkpoint may claim was examined.
+    pub(super) examined: FxHashSet<PathBuf>,
 }
 
 impl BatchPrefill {
@@ -195,7 +196,10 @@ pub(super) fn prefill(
         })
         .collect();
 
-    let examined = shards.iter().map(|(_, shard)| shard.len()).sum();
+    let examined: FxHashSet<PathBuf> = shards
+        .iter()
+        .flat_map(|(_, shard)| shard.iter().map(|candidate| candidate.path.clone()))
+        .collect();
     let entries: Vec<(PathBuf, PrefillEntry)> = shards.into_par_iter().flat_map(run_shard).collect();
     BatchPrefill {
         entries: entries.into_iter().collect(),
@@ -325,8 +329,9 @@ struct LintEntry {
 #[derive(Default)]
 pub(super) struct LintPrefill {
     entries: FxHashMap<PathBuf, Vec<LintEntry>>,
-    /// Files a shallow shard actually ran its engine over, including a failed shard.
-    pub(super) examined: usize,
+    /// Files a shallow shard actually ran its engine over, including a failed shard. A file
+    /// several batching engines cover appears once: the count is files, not engine-file pairs.
+    pub(super) examined: FxHashSet<PathBuf>,
 }
 
 impl LintPrefill {
@@ -394,7 +399,10 @@ pub(super) fn prefill_lint(files: &[PendingLint], plan: &RunPlan, limits: &SizeL
         })
         .collect();
 
-    let examined = shards.iter().map(|(_, shard)| shard.len()).sum();
+    let examined: FxHashSet<PathBuf> = shards
+        .iter()
+        .flat_map(|(_, shard)| shard.iter().map(|candidate| candidate.path.clone()))
+        .collect();
     let mut entries: FxHashMap<PathBuf, Vec<LintEntry>> = FxHashMap::default();
     for (path, entry) in shards.into_par_iter().flat_map(run_lint_shard).collect::<Vec<_>>() {
         entries.entry(path).or_default().push(entry);
