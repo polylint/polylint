@@ -177,3 +177,36 @@ fn a_service_is_read_back_by_its_type_and_replaced_not_duplicated() {
     let other = RunContext::builder(TrustMode::Enforce).build();
     assert!(other.service::<String>().is_none());
 }
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Seam {
+    name: String,
+    count: u32,
+}
+
+#[test]
+fn an_extension_composes_across_builder_calls_and_reads_back_by_type() {
+    let context = RunContext::builder(TrustMode::Enforce)
+        .extension_with::<Seam>(|seam| seam.name = "first".to_owned())
+        .extension_with::<Seam>(|seam| seam.count = 3)
+        .build();
+    assert_eq!(
+        context.extension::<Seam>(),
+        Some(&Seam {
+            name: "first".to_owned(),
+            count: 3
+        })
+    );
+    assert!(context.extension::<u8>().is_none());
+    assert!(RunContext::from_process().extension::<Seam>().is_none());
+}
+
+#[test]
+fn current_answers_the_pinned_context_and_nothing_once_it_is_left() {
+    assert!(RunContext::current().is_none());
+    let context = Arc::new(RunContext::builder(TrustMode::Enforce).build());
+    let _entered = context.enter();
+    assert!(Arc::ptr_eq(&RunContext::current().expect("pinned"), &context));
+    let _left = RunContext::leave();
+    assert!(RunContext::current().is_none());
+}

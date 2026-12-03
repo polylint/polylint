@@ -724,6 +724,35 @@ fn an_unsafe_fix_is_withheld_unless_unsafe_fixes_is_on() {
     );
 }
 
+fn fixes_of(code: &str, content: &str, options: Options) -> Vec<poly_engine_api::engine::Fix> {
+    lint(content, options)
+        .into_iter()
+        .find(|d| d.code.as_deref() == Some(code))
+        .unwrap_or_else(|| panic!("{code} must be reported"))
+        .fixes
+}
+
+#[test]
+fn an_unsafe_fix_is_reported_as_unsafe_whether_or_not_unsafe_fixes_is_on() {
+    use poly_engine_api::engine::Applicability;
+
+    for options in [Vec::new(), vec![("unsafe_fixes", toml::Value::Boolean(true))]] {
+        let fixes = fixes_of("F841", UNUSED_ASSIGNMENT, options);
+        assert_eq!(fixes.len(), 1);
+        assert_eq!(fixes[0].applicability, Applicability::Unsafe);
+        assert!(!fixes[0].edits.is_empty());
+    }
+}
+
+#[test]
+fn a_safe_fix_is_reported_as_safe() {
+    use poly_engine_api::engine::Applicability;
+
+    let fixes = fixes_of("F401", UNUSED_IMPORT, Vec::new());
+    assert_eq!(fixes.len(), 1);
+    assert_eq!(fixes[0].applicability, Applicability::Safe);
+}
+
 #[test]
 fn unsafe_fixes_false_keeps_unsafe_fixes_withheld() {
     let options = vec![("unsafe_fixes", toml::Value::Boolean(false))];

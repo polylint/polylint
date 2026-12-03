@@ -238,6 +238,28 @@ pub(crate) fn source_engines(
 /// the same tier any language without a native backend gets. The web and biome families are not
 /// here: their engines come from the `web` and `biome` components or a bundled binary's provider.
 pub fn engines_for(lang: &Language) -> Vec<Box<dyn Engine>> {
+    engines_for_mode(lang, false)
+}
+
+/// [`engines_for`] without the backends that start a subprocess: what sandbox mode plans.
+///
+/// A language served only by a native toolchain (`go`, `cargo`, `shfmt`, ...) gets nothing from the
+/// registry, so the planner reports its files as skipped instead of running a program.
+pub fn sandboxed_engines_for(lang: &Language) -> Vec<Box<dyn Engine>> {
+    engines_for_mode(lang, true)
+}
+
+/// Whether the registry serves `lang` with a native toolchain that [`sandboxed_engines_for`] leaves out.
+pub fn has_subprocess_engine(lang: &Language) -> bool {
+    engines_for(lang).len() != sandboxed_engines_for(lang).len()
+}
+
+/// The native-toolchain engines `make` builds, or none when `sandboxed`: they run a program.
+fn native_tools(sandboxed: bool, make: impl FnOnce() -> Vec<Box<dyn Engine>>) -> Vec<Box<dyn Engine>> {
+    if sandboxed { Vec::new() } else { make() }
+}
+
+fn engines_for_mode(lang: &Language, sandboxed: bool) -> Vec<Box<dyn Engine>> {
     if matches!(lang, Language::Other(name) if name == crate::language::HELM_TEMPLATE) {
         return Vec::new();
     }
@@ -268,19 +290,39 @@ pub fn engines_for(lang: &Language) -> Vec<Box<dyn Engine>> {
         Language::Latex => poly_engines_misc::engines_for(lang),
         #[cfg(feature = "engine-lua")]
         Language::Lua => poly_engines_lua::engines_for(lang),
-        Language::Go => vec![Box::new(NativeToolEngine::for_language(Language::Go))],
-        Language::Rust => vec![Box::new(NativeToolEngine::for_language(Language::Rust))],
-        Language::Zig => vec![Box::new(NativeToolEngine::for_language(Language::Zig))],
-        Language::Java => vec![Box::new(NativeToolEngine::for_language(Language::Java))],
-        Language::Kotlin => vec![Box::new(NativeToolEngine::for_language(Language::Kotlin))],
-        Language::R => vec![Box::new(NativeToolEngine::for_language(Language::R))],
-        Language::Swift => vec![Box::new(NativeToolEngine::for_language(Language::Swift))],
-        Language::Dart => vec![Box::new(NativeToolEngine::for_language(Language::Dart))],
-        Language::Gleam => vec![Box::new(NativeToolEngine::for_language(Language::Gleam))],
-        Language::Shell => vec![
-            Box::new(NativeToolEngine::shell_format()),
-            Box::new(NativeToolEngine::shell_lint()),
-        ],
+        Language::Go => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Go))]
+        }),
+        Language::Rust => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Rust))]
+        }),
+        Language::Zig => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Zig))]
+        }),
+        Language::Java => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Java))]
+        }),
+        Language::Kotlin => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Kotlin))]
+        }),
+        Language::R => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::R))]
+        }),
+        Language::Swift => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Swift))]
+        }),
+        Language::Dart => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Dart))]
+        }),
+        Language::Gleam => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Gleam))]
+        }),
+        Language::Shell => native_tools(sandboxed, || {
+            vec![
+                Box::new(NativeToolEngine::shell_format()),
+                Box::new(NativeToolEngine::shell_lint()),
+            ]
+        }),
         _ => vec![Box::new(TreeSitterEngine)],
     };
     // `mut` is unused when every cross-cutting family is compiled out.

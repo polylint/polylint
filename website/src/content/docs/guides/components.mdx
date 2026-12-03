@@ -143,7 +143,8 @@ Only these commands may use the network for components:
 - a `poly lint` or `poly fmt` run that discovers files for a missing component (with
   `install = "auto"`);
 - `poly components install` and `poly components sync`;
-- `poly components import`, from a file you supply (no network).
+- `poly components import`, from a file you supply (no network);
+- a tier-2 grammar that is not cached yet, fetched by the same run or by `poly components sync`.
 
 `poly components list`, `status`, `config validate`, `config show` and `doctor` never download.
 Components are fetched before a run is planned, never while files are being checked. Every download
@@ -157,6 +158,32 @@ poly components install python web   # or: install all
 poly components uninstall ruby
 ```
 
+## Grammars
+
+Languages without a native backend are parsed by tree-sitter grammars that
+`tree-sitter-language-pack` downloads on first use. A grammar is a native library loaded into the
+process, so poly checks it like a component: each release embeds the SHA-256 of the grammar archive
+the pack publishes for every platform (`crates/poly-grammar/grammar-digests.json`), and poly
+neither downloads nor loads a grammar until the pack's cache records that digest. A manifest, or an
+archive imported by hand, with any other digest is refused and the file is reported `untrusted`.
+
+`poly components status` lists the grammars the given paths need and where each stands (`bundled`,
+`installed`, `missing`, `untrusted` or `unknown`), `sync` downloads the missing ones, and
+`poly --offline components sync` only checks them (exit 2 when one is missing). `import` takes the
+grammar archive as well: download `parsers-<platform>.tar.zst` from the language pack's release
+for the version the binary was built with, and import it on the offline host.
+
+```sh
+poly components status .                 # components and grammars this directory needs
+poly components sync .                   # fetch both
+poly --offline lint .                    # no network access for either afterwards
+poly components import parsers-linux-x86_64.tar.zst
+```
+
+An archive that is not the embedded one for the host's platform is rejected and nothing is installed.
+The check covers the archive and the manifest that names it; libraries already extracted into the
+cache are trusted as the cache directory is (private to the user).
+
 ## Offline and air-gapped use
 
 `--offline` (or `POLY_OFFLINE=1`) stops every network access: components, tree-sitter grammars,
@@ -168,6 +195,12 @@ poly --offline components sync .   # a check only: exits 2 if something is missi
 poly --offline lint .
 ```
 
+`poly fetch` covers components and locked tools in one command. `poly fetch --plan --format json .`
+prints what is needed, with each artifact's URL and SHA-256, and touches no network; `poly fetch .`
+downloads and verifies the missing ones into the normal caches, and `poly --offline fetch .` exits 2
+naming whatever is not there. Run `poly lock` first so tools are locked (an unlocked tool is listed as
+`unresolved`).
+
 To seed a host with no network access, download the component archives from the release on a
 connected machine and import them:
 
@@ -175,7 +208,8 @@ connected machine and import them:
 poly components import <archive>
 ```
 
-The archive is verified against the lock the binary carries before it is installed.
+The archive is verified against the lock the binary carries before it is installed; a grammar
+archive against the digests the binary embeds (see [Grammars](#grammars)).
 
 ## Mirrors and the cache location
 
@@ -183,11 +217,46 @@ The archive is verified against the lock the binary carries before it is install
 | --- | --- |
 | `POLY_COMPONENT_MIRROR` | Base URL that replaces the origin (`scheme://host[:port]`) of each component download. The original path is kept, so mirror the release's directory layout. Integrity never depends on the URL, because the lock pins each archive's SHA-256. |
 | `POLY_COMPONENT_CACHE` | Component cache root. Default: `components/` inside poly's cache home (`POLY_CACHE_HOME`, else the per-user cache directory). On Unix an override must be owned by you and not group- or world-writable (`chmod 700`), or poly refuses it; an override also drops the fast stamp check, so each load re-verifies the component's digest. |
+| `POLY_GRAMMAR_MIRROR` | Base URL that replaces the origin of the tree-sitter grammar manifest fetch; the path is kept (`<mirror>/xberg-io/tree-sitter-language-pack/releases/download/v<version>/parsers.json`). The mirror's manifest must name its own archives (`http(s)://` or `file://` URLs): poly cannot rewrite the URLs inside it. Not applied offline. |
+| `POLY_GRAMMAR_CACHE` | Grammar cache root. Default: `grammars/` inside poly's cache home. It is created owner-only and vetted like `POLY_COMPONENT_CACHE`: a directory another user owns is refused, a shared one of yours is tightened. |
 | `POLY_OFFLINE` | Same as `--offline`. |
 
 ```sh
 POLY_COMPONENT_MIRROR=https://artifacts.example.com/poly poly components sync .
 ```
+
+## Supplying archives from elsewhere (embedding)
+
+A program that embeds poly's component host can replace where archive bytes come from. Set
+`HostOptions::artifact_source` to an `ArtifactSource`, a trait with one method that opens a byte stream
+for an `ArtifactRequest` (component id, version, lock URL, SHA-256 and size). The crate ships two:
+
+- `DirSource` reads `<dir>/<file name the lock URL ends in>`, so a pre-seeded directory of archives
+  installs with no network access.
+- `OfflineSource` never fetches; installs fail as `offline`.
+
+A source only supplies bytes. The host streams them through the same verified install a download uses,
+so size, SHA-256, signature and manifest are checked against the lock before anything is installed, and a
+tampered archive is rejected. A source is never called under `--offline`, under `[components] install =
+"never"`, or for a component that is already cached and intact. With no source set, downloads, the
+mirror and the cache work as described above. The `poly` command line sets none.
+
+### Tree-sitter grammars
+
+The tier-2 formatter and the ast-grep engine load tree-sitter grammars, shared libraries that the
+`tree-sitter-language-pack` crate downloads the first time a language is used. They are cached in
+`POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home, so with `POLY_CACHE_HOME` set no grammar is written
+outside it. Upgrading from a release that used the crate's platform cache directory re-downloads each grammar once;
+the old directory (`tree-sitter-language-pack/` in the platform cache directory) can be deleted.
+
+A host with no network access seeds the directory on a connected machine and copies it over;
+`poly --offline` then reads it and reports a grammar missing from it as not cached. Two variables of the crate
+still apply and are not renamed:
+
+| Variable | Effect |
+| --- | --- |
+| `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` | The manifest URL (`http(s)://` or `file://`), when `POLY_GRAMMAR_MIRROR` is not set. |
+| `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` | `platform` (default) or `webpki`: which CA roots the grammar download trusts. |
 
 ## Damaged installs
 

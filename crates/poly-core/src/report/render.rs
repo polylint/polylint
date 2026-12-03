@@ -21,7 +21,8 @@ pub struct RenderError {
 }
 
 impl RenderError {
-    fn new(format: &'static str, source: impl std::fmt::Display) -> Self {
+    /// An error for `format` (`json` or `toon`) that could not be produced, with its cause.
+    pub fn new(format: &'static str, source: impl std::fmt::Display) -> Self {
         Self {
             format,
             message: source.to_string(),

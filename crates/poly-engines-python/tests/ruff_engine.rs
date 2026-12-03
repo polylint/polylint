@@ -9,7 +9,7 @@
 
 use poly_engine_api::{
     config::{EngineConfig, GlobalDefaults},
-    engine::{Engine, FormatOutput, Severity, SourceFile},
+    engine::{Engine, FormatOutput, RuleCatalog, Severity, SourceFile},
     language::Language,
 };
 use poly_engines_python::ruff::RuffEngine;
@@ -689,6 +689,36 @@ fn correctness_rules_stay_errors() {
             "{code} is a real defect and must keep failing the run"
         );
     }
+}
+
+/// A preview rule ruff has not given a `noqa` code is listed in the catalog under its
+/// kebab-case name. Its findings must carry that same name, or `poly rules list --all`
+/// advertises an id no diagnostic ever reports.
+#[test]
+fn a_code_less_preview_finding_is_named_like_its_catalog_entry() {
+    let mut options = toml::Table::new();
+    options.insert("preview".to_string(), toml::Value::Boolean(true));
+    options.insert("select".to_string(), code_array(&["ALL"]));
+    let diagnostics = RuffEngine
+        .lint(
+            &make_src("preview.py", "import re\n\nre.compile(\"a\").match(\"a\")\n"),
+            &EngineConfig {
+                options,
+                ..engine_cfg()
+            },
+        )
+        .unwrap();
+
+    let catalogued = RuffEngine
+        .rules()
+        .into_iter()
+        .find(|rule| rule.code == "unnecessary-regular-expression-compile")
+        .expect("the code-less preview rule is listed under its kebab-case name");
+    let finding = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code.as_deref() == Some(catalogued.code.as_str()))
+        .unwrap_or_else(|| panic!("expected a `{}` finding; got: {diagnostics:?}", catalogued.code));
+    assert_eq!(finding.code.as_deref(), Some(catalogued.code.as_str()));
 }
 
 #[test]

@@ -212,7 +212,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 toml = "1.2"
 toml_edit = "0.25"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }
 tree-sitter = "0.27"
 tree-sitter-language-pack = "1.28"
 ty_module_resolver = "=0.0.21"
@@ -232,6 +232,8 @@ ureq = "3"
 walkdir = "2.5.1"
 which = "8.0.6"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Reads the grammar bundles `poly components import` verifies; the same major tree-sitter-language-pack decodes them with.
+zstd = "0.14"
 
 [profile.release]
 lto = "fat"

@@ -55,6 +55,6 @@ fn suppressed_diagnostic_new_takes_the_diagnostic_code() {
     let suppressed = SuppressedDiagnostic::new(Path::new("a.py"), &diagnostic, SuppressionReason::PerFileIgnore);
 
     assert_eq!(suppressed.path, PathBuf::from("a.py"));
-    assert_eq!(suppressed.code.as_deref(), Some("F401"));
+    assert_eq!(suppressed.code(), Some("F401"));
     assert_eq!(suppressed.reason, SuppressionReason::PerFileIgnore);
 }

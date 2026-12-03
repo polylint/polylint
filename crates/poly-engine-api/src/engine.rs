@@ -12,8 +12,10 @@ use crate::config::EngineConfig;
 use crate::language::Language;
 
 mod facets;
+mod fix;
 
-pub use facets::{Batching, CatalogTakeover, PlanPolicy, ProjectAnalysis};
+pub use facets::{Batching, CatalogTakeover, PlanPolicy, ProjectAnalysis, RuleCatalog, RuleDescriptor};
+pub use fix::{Applicability, Fix};
 
 /// Which config table an [`OptionKeys`] declaration describes.
 ///
@@ -560,6 +562,7 @@ impl Edit {
 ///     span: None,
 ///     url: None,
 ///     fix: Vec::new(),
+///     fixes: Vec::new(),
 ///     metadata: Default::default(),
 /// };
 /// ```
@@ -598,14 +601,32 @@ pub struct Diagnostic {
     /// Rule/doc URL if the tool exposes one; shown only under --verbose.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub url: Option<String>,
-    /// Suggested autofixes, if available.  A non-empty Vec is applied
-    /// atomically: either all edits apply, or none do (see `runner::apply_edits`).
+    /// The edits `--fix` applies, applied atomically: either all edits apply, or none do (see
+    /// `runner::apply_edits`).
+    ///
+    /// An alias for the edits of the first [`Applicability::Safe`] entry of [`fixes`](Self::fixes);
+    /// an engine whose own `unsafe_fixes` option is on also offers an unsafe fix here (see
+    /// [`Diagnostic::offer_unsafe_fix`]). Deprecated for the 0.x series: read `fixes`.
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
     pub fix: Vec<Edit>,
+    /// Every fix the engine has for this finding, with its applicability. The fixes are
+    /// alternatives: at most one is applied (see [`Diagnostic::applicable_edits`]).
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub fixes: Vec<Fix>,
     /// Tool-specific extras (rule URL, fix applicability, category, …), rendered
     /// verbatim by the output layer. Empty for most findings.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub metadata: std::collections::BTreeMap<String, String>,
+    /// Stable id of the rule: `<engine>/<code>`, or `<engine>:<language>/<code>` when the engine
+    /// name is registered for more than one language (`<engine>/unknown` without a code). The
+    /// runner fills it in when the engine leaves it empty, so every reported finding has one.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub rule_id: Option<String>,
+    /// Identity of the finding across runs (`poly1:<hex>`): stable when the finding moves to
+    /// another line, different when its line text changes. Set by the runner, never by an engine
+    /// (ADR 0087).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub fingerprint: Option<String>,
 }
 
 impl Diagnostic {
@@ -621,7 +642,10 @@ impl Diagnostic {
             span: None,
             url: None,
             fix: Vec::new(),
+            fixes: Vec::new(),
             metadata: std::collections::BTreeMap::new(),
+            rule_id: None,
+            fingerprint: None,
         }
     }
 
@@ -660,6 +684,21 @@ impl Diagnostic {
         self
     }
 
+    /// Set the stable rule id, for an engine that names its rules itself; the runner derives it
+    /// from `engine` and `code` when it is left empty.
+    #[must_use]
+    pub fn with_rule_id(mut self, rule_id: impl Into<Option<String>>) -> Self {
+        self.rule_id = rule_id.into();
+        self
+    }
+
+    /// Set the fingerprint. The runner overwrites it, so only a producer outside a run needs this.
+    #[must_use]
+    pub fn with_fingerprint(mut self, fingerprint: impl Into<Option<String>>) -> Self {
+        self.fingerprint = fingerprint.into();
+        self
+    }
+
     /// Set the tool-specific extras.
     #[must_use]
     pub fn with_metadata(mut self, metadata: std::collections::BTreeMap<String, String>) -> Self {
@@ -691,6 +730,7 @@ pub enum FormatOutput {
 /// - [`Batching`] ([`Engine::batching`]): one call over many files.
 /// - [`ProjectAnalysis`] ([`Engine::project_analysis`]): whole-project analysis.
 /// - [`PlanPolicy`] ([`Engine::plan_policy`]): coverage claims and planner policy.
+/// - [`RuleCatalog`] ([`Engine::rule_catalog`]): listing every rule without linting a file.
 /// - [`CatalogTakeover`] ([`Engine::catalog_takeover`]): a catalog backend displacing or joining
 ///   the tier-one formatter.
 ///
@@ -843,6 +883,19 @@ pub trait Engine: Send + Sync {
         None
     }
 
+    /// Whether this backend needs a real filesystem path — to start a subprocess in, to rewrite a
+    /// file in place, or to answer a whole-project question about siblings (ADR 0102).
+    ///
+    /// A run over a source tree that is not the filesystem drops such an engine from the plan
+    /// before any file is read, and reports each file it alone would have covered as skipped with
+    /// `needs_filesystem` — never as clean. The in-process backends that receive
+    /// [`SourceFile`](crate::engine::SourceFile) answer `false` and run unchanged.
+    ///
+    /// Defaults to `false`: an engine that reads only the content it was given works over any tree.
+    fn needs_filesystem(&self) -> bool {
+        false
+    }
+
     /// Extra input this engine's *lint* result depends on besides the file's path and bytes, folded
     /// into the cache key. A backend whose config can differ per directory (oxlint's nearest
     /// `.oxlintrc.json`) returns a digest of the config governing `path`; `None` means the
@@ -927,6 +980,12 @@ pub trait Engine: Send + Sync {
     /// This engine's [`CatalogTakeover`] facet: how a catalog backend displaces or joins the
     /// language's tier-one formatter. `None` (the default) for every engine outside the catalog tier.
     fn catalog_takeover(&self) -> Option<&dyn CatalogTakeover> {
+        None
+    }
+
+    /// This engine's [`RuleCatalog`] facet: its rules, listed without linting a file. `None` (the
+    /// default) for an engine that cannot enumerate them in process.
+    fn rule_catalog(&self) -> Option<&dyn RuleCatalog> {
         None
     }
 }

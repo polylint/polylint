@@ -33,7 +33,9 @@ services" as a future seam. This record decides how an engine is one.
 
 - **It is attached to one run through `RunContext`.** `poly-config` sits below `poly-engine-api` and cannot name an
   engine, so `RunContext` stores per-run **services** type-erased, one slot per concrete type, read back with
-  `RunContext::service::<T>()`. `poly-engine-api` supplies `EngineSources` (the concrete service) and the
+  `RunContext::service::<T>()`. That is the same one-value-per-type slot the context already keeps for the
+  extensions a higher layer composes; a service is the form for a type the attaching layer owns whole.
+  `poly-engine-api` supplies `EngineSources` (the concrete service) and the
   `EngineSourceBuilder` extension trait that gives `RunContextBuilder` its `engine_source` / `engine_sources`
   methods. The run's planner reads the sources from `RunOptions::context`.
 
@@ -78,7 +80,7 @@ services" as a future seam. This record decides how an engine is one.
 - Good, because a collision is loud: the alternative silently gives two backends one config table and one cache id.
 - Good, because the cache key tells two sources of one engine name apart, so a host that changes an engine's behaviour
   without changing its version is not served a stale answer.
-- Bad, because `poly-config` now owns a type-erased service slot, whose read is a downcast by type rather than a typed
+- Bad, because the service is read back by a downcast on the context's type-erased slot rather than from a typed
   field. A malformed service (a host storing the wrong type) answers `None`, exactly as an unattached service does.
 - Neutral, because the bundled provider path now shares the per-run merge and collision code, and a provider collision
   is dropped with a warning instead of being a `debug_assert!` only.

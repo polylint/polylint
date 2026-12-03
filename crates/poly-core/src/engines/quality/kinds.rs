@@ -38,6 +38,30 @@ pub enum NestRole {
     Ignore,
 }
 
+/// Whether a nesting-reset kind declares a function-like body (a function, method, closure, lambda
+/// or constructor) rather than a container (a class body, module, impl or trait body).
+///
+/// The metrics document emits an unnamed fallback symbol for a function-like scope no definition
+/// claimed; a container that resets nesting is a boundary, not a symbol.
+pub fn is_function_scope(grammar: &str, kind: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "function",
+        "method",
+        "lambda",
+        "closure",
+        "arrow",
+        "constructor",
+        "subroutine",
+    ];
+    MARKERS.iter().any(|marker| kind.contains(marker))
+        || matches!(kind, "func_literal")
+        // Ruby's tags query names methods and classes but never a block, so a block that no
+        // definition claimed still owns its body's complexity and nesting. Scoped to Ruby: every
+        // other grammar here classifies a plain `block` as `Same`, not a reset, so its `false`
+        // stays right elsewhere.
+        || (grammar == "ruby" && matches!(kind, "block" | "do_block"))
+}
+
 /// Whether a node counts as a McCabe decision point for
 /// [`super::complexity`]. Chained `else if` and each `case`/`catch` arm all
 /// count here even though they are `Same` for nesting purposes — the two
@@ -123,6 +147,8 @@ const BOOL_OP: Construct = Construct {
 pub struct KindInfo {
     /// The grammar's [`classify`] answer for this kind.
     pub construct: Construct,
+    /// Whether a nesting reset at this kind starts a function-like body rather than a container.
+    pub function_scope: bool,
     /// Whether the kind is a member/attribute access (law-of-demeter chain link).
     pub chain: bool,
     /// Whether the kind names a numeric literal (magic-number candidate).
@@ -135,6 +161,7 @@ impl KindInfo {
     fn of(grammar: &str, kind: &str) -> Self {
         Self {
             construct: classify(grammar, kind),
+            function_scope: is_function_scope(grammar, kind),
             chain: super::demeter::is_chain_kind(kind),
             numeric: super::magic_number::is_numeric_literal_kind(kind),
             bool_token: is_bool_operator_text(kind),

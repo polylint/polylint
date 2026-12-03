@@ -139,6 +139,7 @@ mod plans {
     use crate::config::{EngineConfig, GlobalDefaults};
     use crate::engine::{Capabilities, Engine, FormatOutput};
     use crate::filter::SeverityRemap;
+    use poly_cache::ResultCache;
 
     /// A formatter that changes nothing, counts its runs, and declines every file when told to.
     struct Formatter {
@@ -267,6 +268,8 @@ mod plans {
                 .map_or(Resolution::Unavailable, |fast| fast.resolve(&self.tree.file));
             let prefilled = BatchPrefill::default();
             let ctx = FormatCtx {
+                events: None,
+                timings: None,
                 plan: &plan,
                 cache: &cache,
                 write: false,
@@ -333,6 +336,7 @@ mod narrowed_lint {
     use crate::config::EngineConfig;
     use crate::engine::{Capabilities, Edit, Engine, Severity};
     use crate::filter::PerFileIgnores;
+    use poly_cache::ResultCache;
 
     /// Reports one fixable finding on a file that still starts with `x`, when `finds`.
     struct Linter {
@@ -432,9 +436,12 @@ mod narrowed_lint {
                 .map_or(Resolution::Unavailable, |fast| fast.resolve(&self.tree.file));
             let prefilled = LintPrefill::default();
             let ctx = LintCtx {
+                events: None,
+                timings: None,
                 plan: &plan,
                 fix,
                 fix_generated: false,
+                unsafe_fixes: false,
                 collect_debug: false,
                 setup: &setup,
                 externally_linted: &[],
@@ -542,7 +549,7 @@ mod narrowed_lint {
             let cache = ResultCache::open(tree.cache_root.clone(), true).expect("open the cache");
             let index = cache.stat_index(Namespace::Lint);
             let path = cache.path_key(&tree.file.path);
-            let mut record = index.get(&path).expect("the full run's record").clone();
+            let mut record = index.get(&path).expect("the full run's record").into_owned();
             let finder = record
                 .segments
                 .iter_mut()

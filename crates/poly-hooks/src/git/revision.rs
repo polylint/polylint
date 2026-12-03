@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use tracing::instrument;
 
-use super::{Error, git_cmd, zsplit};
+use super::{Error, git_cmd, path_from_git_bytes, zsplit};
 use crate::process::Cmd;
 
 /// Reject a revision that git would misinterpret as an option.
@@ -30,9 +30,19 @@ fn validate_revision(rev: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// List files changed between `old` and `new` (merge-base or direct range).
+/// The files a revision range changed, including deletions, so a committed deletion still triggers
+/// a whole-project hook. [`changed_since`] uses the same range narrowed to paths that still exist,
+/// so a deleted file recreated as untracked is not handed to the linter.
 #[instrument(level = "trace")]
 pub fn get_changed_files(old: &str, new: &str, root: &Path) -> Result<Vec<PathBuf>, Error> {
+    changed_paths(old, new, root, "ACMRTD")
+}
+
+/// The paths a range changed, restricted to the status letters in `filter`.
+///
+/// `filter` is what keeps `changed_since` from treating a deletion as a file to lint, while
+/// [`get_changed_files`] keeps `D` so a deletion can still trigger a whole-project hook.
+fn changed_paths(old: &str, new: &str, root: &Path, filter: &str) -> Result<Vec<PathBuf>, Error> {
     if old.starts_with('-') || new.starts_with('-') {
         return Err(Error::InvalidRevision {
             old: old.to_string(),
@@ -45,8 +55,11 @@ pub fn get_changed_files(old: &str, new: &str, root: &Path) -> Result<Vec<PathBu
         cmd.current_dir(root)
             .arg("diff")
             .arg("--name-only")
-            .arg("--diff-filter=ACDMRT")
+            .arg(format!("--diff-filter={filter}"))
             .arg("--no-ext-diff")
+            // Repo-relative paths whatever the caller's `diff.relative` config says, so every
+            // result can be joined to the repository top exactly once.
+            .arg("--no-relative")
             .arg("-z")
             .arg(range)
             .arg("--")
@@ -61,6 +74,120 @@ pub fn get_changed_files(old: &str, new: &str, root: &Path) -> Result<Vec<PathBu
 
     let output = build_cmd(format!("{old}..{new}"))?.check(true).output()?;
     Ok(zsplit(&output.stdout)?)
+}
+
+/// The files a revision range changed, resolved against the working tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedFiles {
+    /// Absolute paths of the changed files that still exist, renames as their new path.
+    /// Deleted files are not listed. Only files at or under the directory the query ran in.
+    pub files: Vec<PathBuf>,
+    /// `true` when the two histories share no merge base and the direct `rev..to` range was
+    /// used instead of the `rev...to` merge-base range.
+    pub two_dot_fallback: bool,
+}
+
+/// Run `git <args>` in `root`; its trimmed stdout on success, `None` on a non-zero exit.
+fn git_stdout(summary: &str, root: &Path, args: &[&str]) -> Result<Option<String>, Error> {
+    let output = git_cmd(summary)?.current_dir(root).args(args).check(false).output()?;
+    Ok(output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string()))
+}
+
+/// The top-level directory of the repository `root` is in.
+///
+/// `git_stdout` trims its output, which would eat a leading or trailing space in the directory
+/// name; only the terminating newline is dropped here so the path is the one git named.
+pub(super) fn repository_top(root: &Path) -> Result<PathBuf, Error> {
+    let output = git_cmd("find the repository root")?
+        .current_dir(root)
+        .args(["rev-parse", "--show-toplevel"])
+        .check(false)
+        .output()?;
+    if !output.status.success() {
+        return Err(Error::ChangedSince(format!(
+            "{} is not inside a git repository, so --changed-since has nothing to compare",
+            root.display()
+        )));
+    }
+    let raw = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+    Ok(path_from_git_bytes(raw)?)
+}
+
+/// Whether `rev` and `to` share a merge base.
+/// The merge base commit of `rev` and `to`.
+///
+/// # Errors
+///
+/// When the two histories share no merge base, or git cannot resolve one.
+pub(super) fn merge_base(rev: &str, to: &str, root: &Path) -> Result<String, Error> {
+    git_stdout("find the merge base", root, &["merge-base", rev, to])?
+        .ok_or_else(|| Error::ChangedSince(format!("no merge base between `{rev}` and `{to}`")))
+}
+
+pub(super) fn has_merge_base(rev: &str, to: &str, root: &Path) -> Result<bool, Error> {
+    Ok(git_stdout("find the merge base", root, &["merge-base", rev, to])?.is_some())
+}
+
+/// The files changed between `merge-base(rev, to)` and `to` that exist in the working tree.
+///
+/// Fails, never falls back to "everything", when `root` is not in a git repository, when
+/// either revision does not resolve to a commit, or when the repository is a shallow clone
+/// with no merge base for the two. Without a merge base in a full clone the direct
+/// `rev..to` range is used and [`ChangedFiles::two_dot_fallback`] says so.
+#[instrument(level = "trace")]
+pub fn changed_since(rev: &str, to: &str, root: &Path) -> Result<ChangedFiles, Error> {
+    validate_revision(rev)?;
+    validate_revision(to)?;
+    let top = repository_top(root)?;
+    for name in [rev, to] {
+        let spec = format!("{name}^{{commit}}");
+        let resolved = git_stdout("resolve a revision", root, &["rev-parse", "--verify", "--quiet", &spec])?;
+        if resolved.is_none() {
+            let hint = if git_stdout(
+                "detect a shallow clone",
+                root,
+                &["rev-parse", "--is-shallow-repository"],
+            )?
+            .is_some_and(|v| v == "true")
+            {
+                " (this is a shallow clone: fetch more history, for example `git fetch --unshallow`)"
+            } else {
+                ""
+            };
+            return Err(Error::ChangedSince(format!(
+                "revision `{name}` does not resolve to a commit{hint}"
+            )));
+        }
+    }
+
+    let has_merge_base = has_merge_base(rev, to, root)?;
+    if !has_merge_base
+        && git_stdout(
+            "detect a shallow clone",
+            root,
+            &["rev-parse", "--is-shallow-repository"],
+        )?
+        .is_some_and(|v| v == "true")
+    {
+        return Err(Error::ChangedSince(format!(
+            "no merge base between `{rev}` and `{to}` in this shallow clone: fetch more history, \
+             for example `git fetch --unshallow`"
+        )));
+    }
+
+    let files = changed_paths(rev, to, root, "ACMRT")?
+        .into_iter()
+        .map(|relative| top.join(relative))
+        .filter(|path| path.is_file())
+        .collect();
+    Ok(ChangedFiles {
+        files,
+        two_dot_fallback: !has_merge_base,
+    })
 }
 
 /// Return `true` if `rev` names an existing, valid git object in `root`.
@@ -185,7 +312,7 @@ mod tests {
 
     use tempfile::TempDir;
 
-    use crate::git::testutil::{commit_file, init_temp_repo};
+    use crate::git::testutil::{commit_file, git_run, init_temp_repo};
 
     #[test]
     fn revision_functions_reject_option_like_input() {
@@ -214,6 +341,247 @@ mod tests {
             get_parent_commit(evil, root),
             Err(Error::InvalidRevision { .. })
         ));
+    }
+
+    fn write_file(repo: &Path, name: &str, body: &str) {
+        std::fs::write(repo.join(name), body).expect("write file");
+    }
+
+    fn commit_all(repo: &Path, message: &str) -> String {
+        git_run(repo, &["add", "-A"]);
+        git_run(repo, &["commit", "-q", "-m", message]);
+        git_run(repo, &["rev-parse", "HEAD"])
+    }
+
+    fn names(repo: &Path, changed: &ChangedFiles) -> Vec<String> {
+        let top = repo.canonicalize().expect("canonicalize");
+        let mut names: Vec<String> = changed
+            .files
+            .iter()
+            .map(|f| f.strip_prefix(&top).expect("under the repo").display().to_string())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn changed_since_lists_modified_and_added_files_and_drops_deleted_ones() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        write_file(root, "keep.txt", "1");
+        write_file(root, "edit.txt", "1");
+        write_file(root, "gone.txt", "1");
+        let base = commit_all(root, "base");
+        write_file(root, "edit.txt", "2");
+        write_file(root, "new.txt", "1");
+        std::fs::remove_file(root.join("gone.txt")).expect("remove");
+        commit_all(root, "change");
+
+        let changed = changed_since(&base, "HEAD", root).expect("changed_since");
+
+        assert_eq!(names(root, &changed), vec!["edit.txt", "new.txt"]);
+        assert!(!changed.two_dot_fallback);
+    }
+
+    #[test]
+    fn a_deleted_file_recreated_untracked_is_not_a_changed_file() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        write_file(root, "keep.txt", "1");
+        write_file(root, "gone.txt", "1");
+        let base = commit_all(root, "base");
+        std::fs::remove_file(root.join("gone.txt")).expect("remove");
+        commit_all(root, "delete");
+        // The path exists in the worktree again, but the range still says it was deleted.
+        write_file(root, "gone.txt", "recreated, untracked");
+
+        let changed = changed_since(&base, "HEAD", root).expect("changed_since");
+
+        assert!(
+            !names(root, &changed).contains(&"gone.txt".to_owned()),
+            "a deletion must not become runnable because an untracked file reused the path"
+        );
+    }
+
+    #[test]
+    fn a_relative_diff_config_does_not_shift_paths_under_the_caller() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        std::fs::create_dir(root.join("pkg")).expect("pkg dir");
+        write_file(root, "pkg/a.txt", "1");
+        let base = commit_all(root, "base");
+        write_file(root, "pkg/a.txt", "2");
+        commit_all(root, "change");
+        git_run(root, &["config", "diff.relative", "true"]);
+
+        let changed = changed_since(&base, "HEAD", &root.join("pkg")).expect("changed_since");
+
+        assert_eq!(names(root, &changed), vec!["pkg/a.txt"]);
+    }
+
+    #[test]
+    fn changed_since_counts_a_rename_as_the_new_path() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        write_file(root, "old.txt", "some content that stays the same\n");
+        let base = commit_all(root, "base");
+        std::fs::rename(root.join("old.txt"), root.join("renamed.txt")).expect("rename");
+        commit_all(root, "rename");
+
+        let changed = changed_since(&base, "HEAD", root).expect("changed_since");
+
+        assert_eq!(names(root, &changed), vec!["renamed.txt"]);
+    }
+
+    #[test]
+    fn changed_since_to_selects_the_end_of_the_range() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        write_file(root, "a.txt", "1");
+        let base = commit_all(root, "base");
+        write_file(root, "b.txt", "1");
+        let middle = commit_all(root, "middle");
+        write_file(root, "c.txt", "1");
+        commit_all(root, "tip");
+
+        let changed = changed_since(&base, &middle, root).expect("changed_since");
+
+        assert_eq!(names(root, &changed), vec!["b.txt"]);
+    }
+
+    #[test]
+    fn changed_since_diffs_from_the_merge_base() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        write_file(root, "a.txt", "1");
+        let fork = commit_all(root, "fork point");
+        git_run(root, &["branch", "side", &fork]);
+        write_file(root, "mainline.txt", "1");
+        let mainline = commit_all(root, "mainline only");
+        git_run(root, &["checkout", "-q", "side"]);
+        write_file(root, "side.txt", "1");
+        let side = commit_all(root, "side only");
+
+        let changed = changed_since(&mainline, &side, root).expect("changed_since");
+
+        assert_eq!(names(root, &changed), vec!["side.txt"]);
+        assert!(!changed.two_dot_fallback);
+    }
+
+    #[test]
+    fn changed_since_reports_the_two_dot_fallback_for_unrelated_histories() {
+        let repo = init_temp_repo();
+        let root = repo.path();
+        write_file(root, "first.txt", "1");
+        let first = commit_all(root, "first root");
+        git_run(root, &["checkout", "-q", "--orphan", "other"]);
+        git_run(root, &["rm", "-rfq", "."]);
+        write_file(root, "second.txt", "1");
+        let second = commit_all(root, "second root");
+
+        let changed = changed_since(&first, &second, root).expect("changed_since");
+
+        assert_eq!(names(root, &changed), vec!["second.txt"]);
+        assert!(changed.two_dot_fallback);
+    }
+
+    #[test]
+    fn a_space_in_the_repository_directory_name_survives_the_top_level_lookup() {
+        let dir = TempDir::new().expect("tempdir");
+        let root = dir.path().join(" repo ");
+        std::fs::create_dir(&root).expect("repo dir");
+        git_run(&root, &["init", "-q"]);
+        git_run(&root, &["config", "user.email", "test@example.com"]);
+        git_run(&root, &["config", "user.name", "Test"]);
+        git_run(&root, &["config", "commit.gpgsign", "false"]);
+        write_file(&root, "a.txt", "1");
+        let base = commit_all(&root, "base");
+        write_file(&root, "a.txt", "2");
+        commit_all(&root, "change");
+
+        let top = repository_top(&root).expect("repository top");
+        let changed = changed_since(&base, "HEAD", &root).expect("changed_since");
+
+        assert_eq!(top, root.canonicalize().expect("canonicalize"));
+        assert_eq!(changed.files, vec![top.join("a.txt")]);
+    }
+
+    #[test]
+    fn changed_since_rejects_an_unknown_revision() {
+        let repo = init_temp_repo();
+        commit_file(repo.path(), "a.txt");
+
+        let err = changed_since("no-such-rev", "HEAD", repo.path()).expect_err("unknown revision");
+
+        assert!(
+            matches!(&err, Error::ChangedSince(m) if m.contains("no-such-rev")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn changed_since_rejects_an_option_like_revision() {
+        let repo = init_temp_repo();
+        commit_file(repo.path(), "a.txt");
+
+        let err = changed_since("--output=/tmp/x", "HEAD", repo.path()).expect_err("option-like revision");
+
+        assert!(matches!(err, Error::InvalidRevision { .. }));
+    }
+
+    #[test]
+    fn changed_since_rejects_a_directory_outside_a_repository() {
+        let dir = TempDir::new().expect("tempdir");
+
+        let err = changed_since("HEAD", "HEAD", dir.path()).expect_err("not a repository");
+
+        assert!(
+            matches!(&err, Error::ChangedSince(m) if m.contains("not inside a git repository")),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn changed_since_rejects_a_shallow_clone_without_the_revision() {
+        let origin = init_temp_repo();
+        write_file(origin.path(), "a.txt", "1");
+        commit_all(origin.path(), "one");
+        write_file(origin.path(), "b.txt", "1");
+        commit_all(origin.path(), "two");
+        let clone = TempDir::new().expect("tempdir");
+        let url = format!("file://{}", origin.path().display());
+        git_run(clone.path(), &["clone", "-q", "--depth", "1", &url, "work"]);
+
+        let err = changed_since("HEAD~1", "HEAD", &clone.path().join("work")).expect_err("revision is not fetched");
+
+        assert!(matches!(&err, Error::ChangedSince(m) if m.contains("HEAD~1")), "{err}");
+    }
+
+    #[test]
+    fn changed_since_rejects_a_shallow_clone_without_a_merge_base() {
+        let origin = init_temp_repo();
+        let root = origin.path();
+        write_file(root, "a.txt", "1");
+        let fork = commit_all(root, "fork point");
+        git_run(root, &["branch", "side", &fork]);
+        write_file(root, "mainline.txt", "1");
+        commit_all(root, "mainline only");
+        git_run(root, &["checkout", "-q", "side"]);
+        write_file(root, "side.txt", "1");
+        commit_all(root, "side only");
+        let clone = TempDir::new().expect("tempdir");
+        let url = format!("file://{}", root.display());
+        git_run(
+            clone.path(),
+            &["clone", "-q", "--depth", "1", "--no-single-branch", &url, "work"],
+        );
+        let work = clone.path().join("work");
+        let main = git_run(&work, &["branch", "-r", "--list", "origin/m*"]);
+        let main = main.split_whitespace().next().expect("remote main branch").to_string();
+
+        let err = changed_since(&main, "origin/side", &work).expect_err("no merge base in a shallow clone");
+
+        assert!(matches!(&err, Error::ChangedSince(m) if m.contains("shallow")), "{err}");
     }
 
     #[test]
