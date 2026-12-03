@@ -216,8 +216,13 @@ pub struct WorkspaceToolReport {
     pub failed: bool,
     /// Whether the result was served from cache.
     pub cached: bool,
-    /// The tool's captured combined output (lossily decoded UTF-8).
+    /// The tool's captured combined output: lossily decoded UTF-8, ANSI colour codes stripped, and
+    /// cut to a size cap with a trailing marker when it was longer.
     pub output: String,
+    /// Why a failed tool failed when its output alone does not say: a launch error, a timeout,
+    /// an unknown verdict, a withheld fix, or a non-zero exit with no output. Omitted otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// Whole-project (workspace) lint outcome (mirrors `poly lint`'s whole-project

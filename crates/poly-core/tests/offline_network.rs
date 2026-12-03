@@ -49,7 +49,7 @@ fn offline_never_downloads_an_uncached_grammar() {
         ] {
             std::env::set_var(name, &proxy);
         }
-        std::env::set_var("TREE_SITTER_LANGUAGE_PACK_CACHE_DIR", cache.path());
+        std::env::set_var("POLY_GRAMMAR_CACHE", cache.path());
         std::env::remove_var("NO_PROXY");
         std::env::remove_var("no_proxy");
     }

@@ -12,6 +12,10 @@ use tempfile::TempDir;
 const POLY: &str = env!("CARGO_BIN_EXE_poly");
 
 const RECORD: &str = "\
+---
+status: accepted
+---
+
 # Use Rust
 
 * Status: accepted

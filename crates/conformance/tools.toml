@@ -1,4 +1,3 @@
-
 [languages.elixir]
 reference = "mix format"
 extensions = ["ex", "exs"]

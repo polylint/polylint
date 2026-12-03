@@ -46,6 +46,11 @@ fn lint_help() {
 }
 
 #[test]
+fn metrics_help() {
+    insta::assert_snapshot!("metrics_help", help(&["metrics", "--help"]));
+}
+
+#[test]
 fn fmt_help() {
     insta::assert_snapshot!("fmt_help", help(&["fmt", "--help"]));
 }
@@ -249,4 +254,43 @@ fn doctor_renders_toon() {
     let output = poly(dir.path(), &["doctor", "--format", "toon"]);
     assert_ne!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(!output.stdout.is_empty());
+}
+
+/// `--log-format json` renders each log line as one JSON object; the text form keeps the
+/// human-readable line. Both leave stdout, and so the report, untouched.
+#[test]
+fn log_format_json_emits_one_object_per_log_line() {
+    let dir = repo();
+    let args = [
+        "--debug",
+        "--log-format",
+        "json",
+        "lint",
+        "--no-cache",
+        "--workspace",
+        "never",
+        "ok.py",
+    ];
+    let output = poly(dir.path(), &args);
+    let logs: Vec<String> = stderr(&output)
+        .lines()
+        .filter(|line| line.starts_with('{'))
+        .map(str::to_owned)
+        .collect();
+    assert!(!logs.is_empty(), "a debug run logs something: {}", stderr(&output));
+    for line in logs {
+        assert!(line.ends_with('}'), "one object per line: {line}");
+        assert!(line.contains("\"level\""), "the level is a field: {line}");
+        assert!(line.contains("\"target\""), "the target is a field: {line}");
+    }
+
+    let text = poly(
+        dir.path(),
+        &["--debug", "lint", "--no-cache", "--workspace", "never", "ok.py"],
+    );
+    assert!(
+        !stderr(&text).lines().any(|line| line.starts_with('{')),
+        "the default stays text: {}",
+        stderr(&text)
+    );
 }

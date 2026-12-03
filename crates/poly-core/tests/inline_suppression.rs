@@ -257,11 +257,7 @@ fn an_inline_directive_names_itself_in_the_suppressed_list() {
 
     let run = poly_core::lint_run(&[dir.path().to_path_buf()], &Config::default(), &opts(), false, false).unwrap();
 
-    let entries: Vec<_> = run
-        .suppressed
-        .iter()
-        .filter(|s| s.code.as_deref() == Some("F401"))
-        .collect();
+    let entries: Vec<_> = run.suppressed.iter().filter(|s| s.code() == Some("F401")).collect();
     assert_eq!(entries.len(), 1, "one suppressed finding, got {:?}", run.suppressed);
     assert_eq!(entries[0].path, path);
     assert_eq!(entries[0].reason, SuppressionReason::InlineSuppression);
@@ -286,7 +282,7 @@ fn reported_plus_suppressed_reconstructs_the_findings_a_directive_hid() {
         .flat_map(|r| r.diagnostics.iter())
         .filter_map(|d| d.code.clone())
         .collect();
-    reconstructed.extend(run.suppressed.iter().filter_map(|s| s.code.clone()));
+    reconstructed.extend(run.suppressed.iter().filter_map(|s| s.code().map(str::to_owned)));
     reconstructed.sort();
 
     let mut raw = codes_for("unused.py", without);
@@ -309,15 +305,69 @@ fn a_fix_run_does_not_double_count_a_suppression() {
 
     let run = poly_core::lint_run(&[dir.path().to_path_buf()], &Config::default(), &opts(), true, false).unwrap();
 
-    let entries: Vec<_> = run
-        .suppressed
-        .iter()
-        .filter(|s| s.code.as_deref() == Some("F401"))
-        .collect();
+    let entries: Vec<_> = run.suppressed.iter().filter(|s| s.code() == Some("F401")).collect();
     assert_eq!(
         entries.len(),
         1,
         "exactly one suppression survives the fix passes, got {:?}",
         run.suppressed
     );
+}
+
+/// The entry holds the finding itself, the reason the directive gave and the
+/// directive's own line, so an audit can say who silenced what, and why.
+#[test]
+fn an_inline_entry_carries_the_finding_the_reason_and_the_directive_line() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("unused.py"),
+        "import sys\n# poly: allow[F401] re-exported for the plugin loader\nimport os\n",
+    );
+
+    let run = poly_core::lint_run(&[dir.path().to_path_buf()], &Config::default(), &opts(), false, false).unwrap();
+
+    let entry = run
+        .suppressed
+        .iter()
+        .find(|s| s.code() == Some("F401"))
+        .unwrap_or_else(|| panic!("the directive's finding is recorded: {:?}", run.suppressed));
+    let diagnostic = entry.diagnostic().expect("an inline suppression carries the finding");
+    assert_eq!(
+        diagnostic.span.map(|span| span.start_line),
+        Some(3),
+        "the finding's own line"
+    );
+    assert_eq!(diagnostic.engine, "ruff");
+    assert_eq!(
+        entry.justification.as_deref(),
+        Some("re-exported for the plugin loader")
+    );
+    assert_eq!(
+        entry.directive_span.map(|span| span.start_line),
+        Some(2),
+        "the directive's line"
+    );
+    assert_eq!(entry.matched, None, "a glob is not part of an inline suppression");
+}
+
+/// The detail is flattened into the entry in the JSON document.
+#[test]
+fn an_inline_entry_serializes_flat_with_its_detail() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        &dir.path().join("unused.py"),
+        "import os  # poly: allow[F401] re-exported for the plugin loader\n",
+    );
+    let run = poly_core::lint_run(&[dir.path().to_path_buf()], &Config::default(), &opts(), false, false).unwrap();
+
+    let json = serde_json::to_value(poly_core::report::LintDocument::from_run(&run)).unwrap();
+
+    let entry = &json["suppressed"][0];
+    assert_eq!(entry["reason"], "inline-suppression");
+    assert_eq!(entry["code"], "F401");
+    assert_eq!(entry["engine"], "ruff");
+    assert_eq!(entry["span"]["start_line"], 1);
+    assert_eq!(entry["justification"], "re-exported for the plugin loader");
+    assert_eq!(entry["directive_span"]["start_line"], 1);
+    assert!(entry.get("matched").is_none(), "{entry}");
 }

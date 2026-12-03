@@ -35,17 +35,10 @@ impl Engine for Probe {
         match &*src.content {
             "panic" => panic!("index out of bounds"),
             "error" => Err(anyhow::anyhow!("bad token").context("parse failed")),
-            text => Ok(vec![Diagnostic {
-                engine: "probe".into(),
-                code: Some("P001".into()),
-                severity: Severity::Warning,
-                title: format!("{} bytes", text.len()),
-                description: None,
-                span: None,
-                url: None,
-                fix: Vec::new(),
-                metadata: Default::default(),
-            }]),
+            text => Ok(vec![
+                Diagnostic::new("probe", Severity::Warning, format!("{} bytes", text.len()))
+                    .with_code("P001".to_owned()),
+            ]),
         }
     }
 }

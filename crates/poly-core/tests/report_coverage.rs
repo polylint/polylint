@@ -50,15 +50,7 @@ fn a_run_that_checked_nothing_says_so() {
 fn a_run_that_checked_something_counts_it() {
     let dir = tempfile::tempdir().expect("tmp");
     std::fs::write(dir.path().join("app.py"), "x = 1\n").expect("write");
-    assert_eq!(
-        summary(dir.path()),
-        RunSummary {
-            checked: 1,
-            skipped: 0,
-            errored: 0,
-            missing_components: 0
-        }
-    );
+    assert_eq!(summary(dir.path()), RunSummary::new(1, 0, 0, 0));
 }
 
 /// Two facts that together make `results` unusable as a coverage measure, both

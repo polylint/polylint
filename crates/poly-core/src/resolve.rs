@@ -31,11 +31,13 @@ use crate::discover::{TrackedDirs, TrackedDirsCache};
 mod canon;
 mod holder;
 mod scan;
+mod tree;
 
 use canon::Canon;
 use holder::Holders;
 pub(crate) use scan::RootSnapshot;
 use scan::{WalkSnapshot, scan_config_dirs};
+use tree::{TreeConfigSource, TreeResolver, config_dirs_in_tree};
 
 /// One exclude rule in effect for a walk: the glob discovery matches paths
 /// with, paired with the text its author actually wrote.
@@ -201,6 +203,59 @@ impl ConfigSet {
             canon,
             snapshot,
             tracked,
+        })
+    }
+
+    /// [`build_with`](ConfigSet::build_with) over a [`SourceTree`](crate::source_tree::SourceTree) that is not the
+    /// filesystem (ADR 0102).
+    ///
+    /// Every config file the cascade reads — each nested `poly.toml`, its sibling
+    /// `poly.local.toml`, and the local `extends` bases they name — comes from
+    /// `tree`, so a config and the sources it governs can travel together in
+    /// memory. `root_config` is still the caller's `configs[0]`; a caller holding
+    /// the root document in memory builds it with
+    /// [`PolyConfig::from_toml_str`](poly_config::PolyConfig::from_toml_str).
+    ///
+    /// # Errors
+    ///
+    /// When a config in the tree is malformed or its `extends` bases cannot be resolved.
+    pub fn build_from_tree(
+        roots: &[PathBuf],
+        root_config: Config,
+        resolver: &dyn poly_config::BaseConfigResolver,
+        tree: &dyn crate::source_tree::SourceTree,
+    ) -> anyhow::Result<Self> {
+        let primary = roots.first().cloned().unwrap_or_else(|| PathBuf::from("."));
+        let root_dir = dir_of_root(&primary);
+        let canon = Canon::default();
+        let source = TreeConfigSource { tree };
+        let tree_resolver = TreeResolver { inner: resolver, tree };
+        let mut configs = vec![root_config];
+        let mut dirs: Vec<Option<PathBuf>> = vec![Some(root_dir)];
+        let mut lookup: Vec<(PathBuf, usize)> = Vec::new();
+        let mut seen: HashSet<PathBuf> = HashSet::new();
+        for dir in config_dirs_in_tree(roots, tree) {
+            if !seen.insert(dir.clone()) {
+                continue;
+            }
+            let resolved: Config = poly_config::PolyConfig::resolve_for_dir_from(&dir, &tree_resolver, &source)?.into();
+            let id = configs.len();
+            configs.push(resolved);
+            dirs.push(Some(dir.clone()));
+            lookup.push((dir, id));
+        }
+        lookup.sort_by_key(|(dir, _)| std::cmp::Reverse(dir.components().count()));
+        let holders = Holders::new(&lookup, &canon);
+        Ok(Self {
+            configs,
+            dirs,
+            lookup,
+            holders,
+            root_config_dir: None,
+            root_config_registered: false,
+            canon,
+            snapshot: WalkSnapshot::default(),
+            tracked: Arc::default(),
         })
     }
 
