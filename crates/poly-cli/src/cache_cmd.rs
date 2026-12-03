@@ -74,6 +74,7 @@ pub fn run_cache(args: CacheArgs) -> ExitCode {
 }
 
 fn run(args: CacheArgs) -> Result<ExitCode> {
+    args.format.reject_sarif("cache")?;
     let root = resolve_root(args.cache_dir.as_deref())?;
     let cache = cache::open(root)?;
 
@@ -99,10 +100,12 @@ fn run(args: CacheArgs) -> Result<ExitCode> {
 }
 
 fn emit<T: Serialize>(format: OutputFormat, document: &T, pretty: impl FnOnce(&T)) -> Result<()> {
+    format.reject_sarif("cache")?;
     match format {
         OutputFormat::Pretty => pretty(document),
         OutputFormat::Json => println!("{}", poly_core::report::render_json(document)?),
         OutputFormat::Toon => println!("{}", poly_core::report::render_toon(document)?),
+        OutputFormat::Sarif => unreachable!("rejected above"),
     }
     Ok(())
 }

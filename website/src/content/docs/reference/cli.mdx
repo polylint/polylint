@@ -28,6 +28,7 @@ These work on every subcommand, before or after it (`poly --color never lint` an
 | `--offline` | Never use the network. Also set by `POLY_OFFLINE=1`. Uncached tree-sitter grammars are treated as missing, catalog-tool downloads are refused, and remote `extends` and `[[hooks.sources]]` use only what `poly.lock` pins and the cache already holds (anything else fails with an `offline mode` error). `POLY_COMPONENT_MIRROR` (base URL replacing the origin of component downloads) and `POLY_COMPONENT_CACHE` (component cache root) are the related environment variables. |
 | `-q`, `--quiet` | Trim pretty output to the findings and the summary. Conflicts with `--verbose` and `--debug`. |
 | `-v`, `--verbose` | Pretty output includes descriptions, URLs and metadata, and names **every** skipped file rather than the first 3 per skip reason. For `poly hooks run`, also shows the output of jobs that passed. |
+| `--sandbox` | Sandbox mode: no network, no subprocess, every repository untrusted, no remote `extends`. Native tools, catalog tools, recipes, whole-project tools and hooks do not run, and the files only they cover are skipped with the reason `sandbox`. `POLY_MAX_FILE_SIZE` and `POLY_JOBS` cap the file size limit and the worker count, whatever the config says. Also set by `POLY_SANDBOX=1`. See [Repository trust](/polylint/guides/trust/#sandbox-mode). |
 | `--debug` | Include cache hit/miss and timing data. Implies `--verbose`. Conflicts with `--quiet`. |
 | `--trust` | Honour the repository's config keys that run programs for this run, as if it were [trusted](/polylint/guides/trust/). Also set by `POLY_TRUST=1`. Ignored by `poly mcp`. |
 
@@ -183,7 +184,7 @@ of the named paths and of `[discovery] exclude`, and the run says so on stderr.
 
 | Flag | Effect |
 | --- | --- |
-| `--format <pretty\|json\|toon>` | Output format. Default: `pretty`. |
+| `--format <pretty\|json\|toon\|sarif>` | Output format. Default: `pretty`. `sarif` is for `poly lint` only; `poly fmt`, `poly cache`, `poly components` and `poly rules list` reject it. |
 
 `--color`, `-q`, `-v` and `--debug` are [global flags](#global-flags).
 
@@ -191,6 +192,30 @@ The levels are a ladder — quiet &lt; normal &lt; verbose &lt; debug — each a
 below. `--quiet` drops the per-file discovery and skip detail printed beneath the findings; every
 count and reason stays in the summary, so nothing is hidden, only un-itemised. Findings still print
 and exit codes are unchanged. It has no effect on `--format json` / `toon`.
+
+#### The `sarif` log (`poly lint` only)
+
+`poly lint --format sarif` writes one [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+log to stdout and nothing else, the interchange format that GitHub code scanning and IDE viewers read:
+
+```sh
+poly lint --format sarif . > poly.sarif
+```
+
+- `ruleId` is the engine and its code (`ruff:F401`), or `<engine>/unknown` for a finding without a code; each rule
+  appears once in `tool.driver.rules` and every result carries its `ruleIndex`.
+- `level` maps `error` to `error`, `warning` to `warning`, and `info` and `hint` to `note`; the original severity stays
+  in `properties.severity`. A finding without a span starts on line 1.
+- Paths are relative `uri` values with no base, so the same input gives the same bytes on any machine. Columns are
+  Unicode code points (`columnKind: "unicodeCodePoints"`).
+- Findings dropped by an inline directive appear as results carrying `suppressions` (`inSource`); findings dropped by a
+  per-file ignore or a default exclusion carry `external`. They are never unsuppressed results.
+- `invocations[0].executionSuccessful` is `false` when the exit code is `2` (the run verified less than it claims);
+  run errors, skipped files and degraded tools are `toolExecutionNotifications`.
+- A run over GitHub's limits (25,000 results, 20,000 rules) keeps the most severe findings, then the first by path and
+  position, and records a warning notification saying it truncated.
+
+`partialFingerprints`, `fixes` and a suppression `justification` are not written yet.
 
 #### The `json` / `toon` document
 
@@ -441,9 +466,61 @@ something is missing. `prune` keeps archives the lock references for any target 
 `--keep-days` (default 30), and clears the staging directories and temporary files an interrupted
 install left behind once they are an hour old (a younger one may belong to a live install);
 `--all` removes every archive. `--dry-run` lists exactly what a real prune removes. A file a loaded
-library still holds (Windows) is reported as `skipped` and left for a later prune. `sync` covers components only; grammars and
-tool downloads are fetched by the run that needs them. `poly doctor` carries a `components` section
+library still holds (Windows) is reported as `skipped` and left for a later prune. `sync` covers components only (`poly fetch` also covers the tools `poly.lock` pins); grammars are fetched by
+the run that needs them. `poly doctor` carries a `components` section
 with the flavor, cache root, installed components and what the current directory needs.
+
+## `poly fetch` — everything a run would download
+
+```text
+poly fetch [--plan] [--platform <TRIPLE>] [--format pretty|json|toon] [PATHS...]
+```
+
+`poly fetch` names, and downloads, the artifacts a run on this repository would otherwise fetch
+lazily: the engine components `poly components status` reports as needed for `PATHS` (default: the
+current directory), and the catalog tools `poly.lock` pins. Use it to warm a cache, build an image or
+prepare an air-gapped host. Grammars, remote `extends` bases, hook sources and host runtimes are not
+covered yet.
+
+- `--plan` prints the manifest and fetches nothing. It never reaches the network: it reads the
+  component lock compiled into the binary and `poly.lock`, and resolves nothing.
+- Without `--plan` the missing artifacts are downloaded and verified into the normal caches (the
+  same digest and origin checks a lazy first run applies). With `--offline` it only checks, and exits
+  `2` naming each artifact that is missing.
+- `--platform` selects the target triple (default: this host). It fails, listing the targets the
+  component lock has, when the lock has no entry for it. A tool is chosen by the same platform
+  (`x86_64-unknown-linux-gnu` is `linux-x86_64`).
+- A tool that is enabled with `install = "auto"` but not locked, or locked at another version than
+  `version` asks for, is listed under `unresolved`; run `poly lock` first. `poly lock` stays the one
+  place tool resolution happens.
+
+`--format json` prints the manifest, so a mirror or image builder can fetch the artifacts itself and
+verify them with the digests:
+
+```json
+{
+  "schema_version": 1,
+  "artifacts": [
+    {
+      "kind": "tool",
+      "name": "tflint",
+      "version": "0.1.0",
+      "platform": "linux-x86_64",
+      "url": "https://github.com/terraform-linters/tflint/releases/download/v0.1.0/tflint_linux_amd64.zip",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "dest": "<cache>/tools/tflint/0.1.0/tflint"
+    }
+  ],
+  "unresolved": [{ "kind": "tool", "name": "golangci-lint", "reason": "not locked; run `poly lock`" }]
+}
+```
+
+`kind` is `component` or `tool`. A component's `platform` is a target triple and its `dest` the
+archive directory in the component cache; a tool's `platform` is the catalog key its asset serves
+(`any` for a platform-independent file). Without `--plan` the document also carries `results`, one
+`{kind, name, action, detail?}` per artifact with `action` one of `present`, `installed`, `repaired`
+or `failed`. A component already linked into the binary needs no download and is not listed. Exit
+`0` when nothing failed, `2` otherwise.
 
 ## `poly lock` — pin remote sources
 

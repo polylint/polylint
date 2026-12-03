@@ -73,6 +73,10 @@ const COVERAGE: &[(&str, Coverage)] = &[
         Excluded("never: the server enforces trust so a model cannot widen it"),
     ),
     (
+        "sandbox",
+        Excluded("server-wide: `poly --sandbox mcp` or `POLY_SANDBOX=1`; a client cannot switch it per call"),
+    ),
+    (
         "set",
         Excluded("installs a process-global layer and can set exec-capable keys; unsafe in a shared server"),
     ),
