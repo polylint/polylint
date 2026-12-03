@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
+use poly_config::{RunControl, Stopped};
 use poly_engine_api::tool_executor::{
     STDERR_CAP, TimedOut, ToolBudget, ToolExecutor, ToolInvocation, ToolKind, ToolOutput, ToolRunConfig,
 };
@@ -212,6 +213,8 @@ pub(crate) fn run_for(
     stdin: Option<Arc<[u8]>>,
     budget: ToolBudget,
 ) -> anyhow::Result<ToolOutput> {
+    poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
+    anchor_at_run_root(command);
     let timeout = budget.timeout;
     command
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -253,16 +256,13 @@ pub(crate) fn run_for(
     std::thread::spawn(move || {
         let _ = exited.send(reap(&mut child));
     });
-    let waited = match timeout.filter(|limit| Instant::now().checked_add(*limit).is_some()) {
-        Some(limit) => reaped.recv_timeout(limit),
-        None => reaped.recv().map_err(|_| RecvTimeoutError::Disconnected),
-    };
-    let (status, cpu) = match waited {
+    let control = poly_config::run_context::pinned_control();
+    let (status, cpu) = match wait_reaped(&reaped, timeout, control.as_ref()) {
         Ok(waited) => {
             children::unregister(pid);
             waited.with_context(|| format!("waiting for '{tool}'"))?
         }
-        Err(RecvTimeoutError::Timeout) => {
+        Err(WaitEnd::TimedOut) => {
             children::kill_group(pid);
             if let Ok(Ok((_, cpu))) = reaped.recv() {
                 note_child(cpu);
@@ -270,7 +270,18 @@ pub(crate) fn run_for(
             children::unregister(pid);
             return Err(anyhow::Error::new(TimedOut::new(tool, timeout.unwrap_or_default())));
         }
-        Err(RecvTimeoutError::Disconnected) => {
+        Err(WaitEnd::Stopped(reason)) => {
+            if let Some(control) = &control {
+                children::kill_run(control);
+            }
+            children::kill_group(pid);
+            if let Ok(Ok((_, cpu))) = reaped.recv() {
+                note_child(cpu);
+            }
+            children::unregister(pid);
+            return Err(anyhow::Error::new(reason));
+        }
+        Err(WaitEnd::Lost) => {
             children::unregister(pid);
             anyhow::bail!("lost track of '{tool}' while waiting for it");
         }
@@ -284,6 +295,48 @@ pub(crate) fn run_for(
         stderr_done,
     }
     .collect(tool, status, cpu, budget.stdout_cap)
+}
+
+/// How long the wait for a tool wakes to look at the run's [`RunControl`].
+const STOP_POLL: Duration = Duration::from_millis(25);
+
+/// What the reaper thread reports for a child it waited for.
+type Reaped = std::io::Result<(ExitStatus, Option<Duration>)>;
+
+/// Why waiting for a tool ended without its exit status.
+enum WaitEnd {
+    TimedOut,
+    Stopped(Stopped),
+    Lost,
+}
+
+/// Wait for the reaper, for at most `timeout` (`None`: forever), waking every [`STOP_POLL`] to
+/// look at `control` when the run has one. Without a control it is one blocking receive.
+fn wait_reaped(
+    reaped: &Receiver<Reaped>,
+    timeout: Option<Duration>,
+    control: Option<&RunControl>,
+) -> Result<Reaped, WaitEnd> {
+    let limit_at = timeout.and_then(|limit| Instant::now().checked_add(limit));
+    loop {
+        if let Some(control) = control {
+            control.check().map_err(WaitEnd::Stopped)?;
+        }
+        let slice = match (limit_at, control) {
+            (None, None) => return reaped.recv().map_err(|_| WaitEnd::Lost),
+            (Some(at), None) => left(at),
+            (Some(at), Some(_)) => left(at).min(STOP_POLL),
+            (None, Some(_)) => STOP_POLL,
+        };
+        match reaped.recv_timeout(slice) {
+            Ok(waited) => return Ok(waited),
+            Err(RecvTimeoutError::Disconnected) => return Err(WaitEnd::Lost),
+            Err(RecvTimeoutError::Timeout) if control.is_none() || limit_at.is_some_and(|at| Instant::now() >= at) => {
+                return Err(WaitEnd::TimedOut);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
 }
 
 /// The threads attached to a finished tool's pipes.
@@ -472,5 +525,99 @@ mod tests {
         let tool = script(dir.path(), "quick", "echo ok");
         let out = run_for(&mut Command::new(&tool), "quick", None, LONG.with_timeout(huge)).expect("runs");
         assert_eq!(out.stdout, b"ok\n");
+    }
+
+    fn context_with(control: RunControl) -> Arc<poly_config::RunContext> {
+        Arc::new(
+            poly_config::RunContext::builder(poly_config::trust::TrustMode::Unenforced)
+                .control(control)
+                .build(),
+        )
+    }
+
+    #[test]
+    fn cancelling_the_run_kills_its_tool_and_reports_cancelled() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = script(dir.path(), "hang", "sleep 30");
+        let control = RunControl::default();
+        let context = context_with(control.clone());
+        let canceller = std::thread::spawn({
+            let control = control.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(150));
+                control.cancel();
+            }
+        });
+        let started = Instant::now();
+        let err = {
+            let _entered = context.enter();
+            run_for(&mut Command::new(&tool), "hang", None, LONG).expect_err("must stop")
+        };
+        canceller.join().expect("canceller");
+        assert_eq!(err.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled), "{err:#}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the tool was not left to run out"
+        );
+    }
+
+    #[test]
+    fn a_deadline_stops_the_runs_tool_with_deadline_exceeded() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = script(dir.path(), "hang", "sleep 30");
+        let control = RunControl::default().with_deadline(Instant::now() + Duration::from_millis(150));
+        let context = context_with(control);
+        let _entered = context.enter();
+        let err = run_for(&mut Command::new(&tool), "hang", None, LONG).expect_err("must stop");
+        assert_eq!(
+            err.downcast_ref::<Stopped>(),
+            Some(&Stopped::DeadlineExceeded),
+            "{err:#}"
+        );
+    }
+
+    #[test]
+    fn a_stopped_run_does_not_start_another_tool() {
+        let dir = tempfile::tempdir().expect("dir");
+        let marker = dir.path().join("ran");
+        let tool = script(dir.path(), "touch", &format!("touch {}", marker.display()));
+        let control = RunControl::default();
+        control.cancel();
+        let context = context_with(control);
+        let _entered = context.enter();
+        let err = run_for(&mut Command::new(&tool), "touch", None, LONG).expect_err("must stop");
+        assert_eq!(err.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled));
+        assert!(!marker.exists(), "the tool was spawned");
+    }
+
+    #[test]
+    fn stopping_one_run_leaves_a_concurrent_runs_tool_alone() {
+        let dir = tempfile::tempdir().expect("dir");
+        let slow = script(dir.path(), "slow", "sleep 1; echo survived");
+        let hang = script(dir.path(), "hang", "sleep 30");
+        let (stopped, spared) = (RunControl::default(), RunControl::default());
+        let survivor = std::thread::spawn({
+            let context = context_with(spared);
+            move || {
+                let _entered = context.enter();
+                run_for(&mut Command::new(&slow), "slow", None, LONG)
+            }
+        });
+        let victim = std::thread::spawn({
+            let context = context_with(stopped.clone());
+            move || {
+                let _entered = context.enter();
+                run_for(&mut Command::new(&hang), "hang", None, LONG)
+            }
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        stopped.cancel();
+        let err = victim.join().expect("victim").expect_err("stopped run");
+        assert_eq!(err.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled));
+        let out = survivor
+            .join()
+            .expect("survivor")
+            .expect("the other run's tool finishes");
+        assert_eq!(out.stdout, b"survived\n");
     }
 }

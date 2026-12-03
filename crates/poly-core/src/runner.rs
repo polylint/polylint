@@ -34,6 +34,7 @@ mod schedule;
 pub(crate) mod selection;
 mod served;
 mod skips;
+mod stop;
 mod types;
 mod write;
 
@@ -55,6 +56,7 @@ pub use skips::{
     NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX, is_withdrawal_reason,
 };
 use skips::{SizeLimits, unmatched_explicit_paths};
+use stop::{checkpoint, examined};
 // The suppression record lives beside the filters that produce it; re-exported
 // here so a consumer reaches it next to `SkippedFile`, the accounting it
 // completes.
@@ -137,9 +139,11 @@ fn lint_run_here(
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("discovery");
     let (files, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("planning");
     let plan = plan_by_config_language(
         &files,
@@ -151,6 +155,7 @@ fn lint_run_here(
     );
     prefetch_tier2_grammars(&plan);
     drop(phase);
+    checkpoint(|| 0)?;
     let setup = lint_setup(&configs, paths, opts);
     // One relaxed increment per file, so the summary can state how many files
     // were genuinely linted rather than how many were handed to the pipeline.
@@ -174,6 +179,7 @@ fn lint_run_here(
     let phase = timings::phase("batch prefill");
     let prefilled = lint_prefill(&files, &resolutions, &plan, &setup.size_limits);
     drop(phase);
+    checkpoint(|| prefilled.examined.len())?;
     let ctx = LintCtx {
         plan: &plan,
         fix,
@@ -190,6 +196,15 @@ fn lint_run_here(
     let phase = timings::phase("cache flush");
     flush_stat_indexes(&cache);
     drop(phase);
+    checkpoint(|| {
+        examined(
+            &prefilled.examined,
+            linted
+                .iter()
+                .map(|result| result.path.as_path())
+                .chain(errs.iter().map(|error| error.path.as_path())),
+        )
+    })?;
     log_fast_path(fast.as_ref(), "lint");
     let env = RunEnv {
         paths,
@@ -203,6 +218,15 @@ fn lint_run_here(
     let phase = timings::phase("project phase");
     let project_reports = project_phase(&env, &setup, fix, &mut linted);
     drop(phase);
+    checkpoint(|| {
+        examined(
+            &prefilled.examined,
+            linted
+                .iter()
+                .map(|result| result.path.as_path())
+                .chain(errs.iter().map(|error| error.path.as_path())),
+        )
+    })?;
     Ok(assemble_lint_run(
         &env,
         linted,
@@ -532,6 +556,7 @@ fn format_run_here(
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("discovery");
     let (discovered, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     let files: Vec<DiscoveredFile> = discovered
@@ -539,10 +564,12 @@ fn format_run_here(
         .filter(|f| explicit.contains(f.path.as_path()) || !is_generated_lockfile(&f.path))
         .collect();
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("planning");
     let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[]);
     prefetch_tier2_grammars(&plan);
     drop(phase);
+    checkpoint(|| 0)?;
     // Same key, same resolution, same phase-agnostic answer as `lint_run`.
     let act_on_generated = acts_on_generated(&configs, opts.generated);
     let size_limits = SizeLimits::of(&configs);
@@ -566,6 +593,7 @@ fn format_run_here(
     let phase = timings::phase("batch prefill");
     let prefilled = format_prefill(&files, &resolutions, &plan, &cache, &size_limits);
     drop(phase);
+    checkpoint(|| prefilled.examined.len())?;
     let ctx = FormatCtx {
         plan: &plan,
         cache: &cache,
@@ -583,6 +611,15 @@ fn format_run_here(
     let phase = timings::phase("cache flush");
     flush_stat_indexes(&cache);
     drop(phase);
+    checkpoint(|| {
+        examined(
+            &prefilled.examined,
+            results
+                .iter()
+                .map(|result| result.path.as_path())
+                .chain(errors.iter().map(|error| error.path.as_path())),
+        )
+    })?;
     log_fast_path(fast.as_ref(), "format");
     let env = RunEnv {
         paths,

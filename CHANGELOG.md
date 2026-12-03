@@ -28,6 +28,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **A host can cancel a run or give it a deadline.** `poly_config::RunControl` (re-exported from `poly_engine_api`) is
+  passed with `RunContext::builder(trust).control(control)`. `cancel()` stops the run from any thread and
+  `with_deadline(instant)` stops it once the instant passes; the run checks between files and phases, before every
+  write, in the tool wait loop and before a component call, kills only its own tool process groups, and returns
+  `Err` carrying `Stopped::Cancelled` or `Stopped::DeadlineExceeded` plus a `FilesExamined` count, never a partial
+  report. A single in-process engine call, a project engine mid-run and an in-flight sidecar call are not
+  interruptible. An async host (#245) bridges its token by calling `RunControl::cancel()`, for example from a guard
+  dropped with the request future. The default control never stops (ADR 0100).
 - **A run can start its tools through its own `ToolExecutor` and set its own tool budgets.** A library caller sets
   `RunContextToolsExt::tool_executor` and `tool_budgets` on the `RunContext` builder; native, catalog and recipe tools
   and their version and presence probes then go through the executor, a budget replaces the default of its kind
