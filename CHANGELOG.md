@@ -13,7 +13,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the process, but its SHA-256 came from a manifest the language pack downloads at run time. Each release now embeds
   the digest of the pack's archive for every platform (`crates/poly-grammar/grammar-digests.json`, refreshed with
   `mise run grammars:digests`), and a grammar is neither downloaded nor loaded until the pack's cache records that
-  digest; any other is refused as `untrusted` ([ADR 0159](adrs/0159-grammars-are-verified-against-digests-the-release-embeds.md)).
+  digest; any other is refused as `untrusted` ([ADR 0098](adrs/0098-grammars-are-verified-against-digests-the-release-embeds.md)).
   A cache written by an older poly keeps working once its manifest matches.
 
 ### Added

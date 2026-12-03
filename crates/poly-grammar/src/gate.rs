@@ -1,4 +1,4 @@
-//! The check that stands between the pack's download cache and a grammar load (ADR 0159).
+//! The check that stands between the pack's download cache and a grammar load (ADR 0098).
 //!
 //! A grammar is a native library loaded into the process, so nothing is fetched into or loaded
 //! from the pack's cache until what the cache records about its archive is the archive this

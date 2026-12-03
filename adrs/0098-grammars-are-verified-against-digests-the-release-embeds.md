@@ -1,4 +1,4 @@
-# 0159 — Grammars Are Verified Against Digests the Release Embeds
+# 0098 — Grammars Are Verified Against Digests the Release Embeds
 
 - Status: Accepted
 - Date: 2026-12-02

@@ -14,7 +14,7 @@
 //!   instead of poisoning the rest of the run.
 //!
 //! A grammar the pack has to download or has cached is loaded only when the pack's cache records
-//! the archive digest this release embeds ([`gate`], [`trust`], ADR 0159). [`import_archive`] and
+//! the archive digest this release embeds ([`gate`], [`trust`], ADR 0098). [`import_archive`] and
 //! [`status`]/[`sync`] are the offline provisioning and reporting entry points of `poly components`.
 //!
 //! It also owns the per-lint-pass parse sharing between linked engines
@@ -57,7 +57,7 @@ pub enum GrammarError {
     )]
     NotCached(String),
     /// The grammar exists but the pack's cache is not the one this release embeds the digest of
-    /// (ADR 0159), so it is neither downloaded nor loaded. Permanent for the process.
+    /// (ADR 0098), so it is neither downloaded nor loaded. Permanent for the process.
     #[error("grammar '{name}' is refused: {reason}")]
     Untrusted {
         /// Grammar name.

@@ -1,4 +1,4 @@
-//! The grammar digests a release embeds, and the decisions made against them (ADR 0159).
+//! The grammar digests a release embeds, and the decisions made against them (ADR 0098).
 //!
 //! `tree-sitter-language-pack` ships its grammars as one archive per platform and learns that
 //! archive's SHA-256 from a manifest it downloads at run time, so the digest and the archive

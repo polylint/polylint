@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Write crates/poly-grammar/grammar-digests.json from the published tree-sitter-language-pack manifest of the locked version"
-# The release digests poly verifies downloaded grammar bundles against (ADR 0159). Run it when
+# The release digests poly verifies downloaded grammar bundles against (ADR 0098). Run it when
 # tree-sitter-language-pack is upgraded; the test `embedded_lock_matches_the_locked_pack` fails until you do.
 set -euo pipefail
 

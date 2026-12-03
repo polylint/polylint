@@ -1,4 +1,4 @@
-//! The grammar half of `poly components status`, `sync` and `import` (ADR 0159).
+//! The grammar half of `poly components status`, `sync` and `import` (ADR 0098).
 //!
 //! Grammars are native libraries the generic tier loads, downloaded by `tree-sitter-language-pack`
 //! and verified against the digests this release embeds. These functions only adapt `poly-grammar`

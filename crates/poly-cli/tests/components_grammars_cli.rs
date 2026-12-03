@@ -1,4 +1,4 @@
-//! `poly components status`, `sync` and `import` for tier-2 grammars (ADR 0159), on a pack cache
+//! `poly components status`, `sync` and `import` for tier-2 grammars (ADR 0098), on a pack cache
 //! that is empty and private to the test, so nothing is fetched and nothing outside it is read.
 #![cfg(all(unix, feature = "all-engines", not(feature = "dev-lock")))]
 

@@ -1,5 +1,5 @@
 //! Where each grammar a run needs stands: what `poly components status` and `sync` report for
-//! grammars (ADR 0159).
+//! grammars (ADR 0098).
 
 use crate::gate::{GateError, ensure_trusted};
 

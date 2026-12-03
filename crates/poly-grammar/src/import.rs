@@ -1,5 +1,5 @@
 //! Installing a grammar archive from disk, for hosts that cannot reach the pack's release
-//! server (ADR 0159).
+//! server (ADR 0098).
 //!
 //! The archive is the one the pack publishes for the host's platform
 //! (`parsers-<platform>.tar.zst`). It is installed only when its SHA-256 is the digest this
