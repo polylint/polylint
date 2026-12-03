@@ -3571,6 +3571,7 @@ dependencies = [
  "poly-engines-astgrep",
  "poly-engines-misc",
  "poly-engines-uncomment",
+ "poly-frontend-api",
  "poly-grammar",
  "rayon",
  "regex",
@@ -3697,6 +3698,15 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "uncomment",
+]
+
+[[package]]
+name = "poly-frontend-api"
+version = "0.36.1"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

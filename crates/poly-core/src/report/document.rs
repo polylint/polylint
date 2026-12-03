@@ -14,6 +14,7 @@
 //! CLI and the MCP server, so the two cannot answer the same question
 //! differently.
 
+use poly_frontend_api::dto::WorkspaceReport;
 use serde::Serialize;
 
 use crate::ConfigFingerprint;
@@ -141,9 +142,25 @@ pub struct LintDocument {
     /// Downloadable engine components the run needed. Omitted when it needed none.
     #[serde(skip_serializing_if = "no_components")]
     pub components: ComponentsReport,
+    /// The whole-project phase (`cargo clippy`, `cargo-deny`, `workspace = true` hook jobs): each
+    /// tool's id, failure flag, reason and ANSI-free output, so the document explains an exit code
+    /// a whole-project tool raised. The same type the MCP server's `workspace` result carries.
+    ///
+    /// Omitted when the phase did not run, so a run without it serializes exactly as before. A
+    /// phase withheld from an untrusted repository is present, with no tools and `untrusted` set,
+    /// so a withheld phase reads differently from one that never ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole_project: Option<WorkspaceReport>,
 }
 
 impl LintDocument {
+    /// Attach the whole-project phase's report (`None` leaves the document as `from_run` built it).
+    #[must_use]
+    pub fn with_whole_project(mut self, report: Option<WorkspaceReport>) -> Self {
+        self.whole_project = report;
+        self
+    }
+
     /// Build the document from a whole run.
     pub fn from_run(run: &LintRun) -> Self {
         Self {
@@ -161,6 +178,7 @@ impl LintDocument {
             ),
             configs: run.configs.clone(),
             components: run.components.clone(),
+            whole_project: None,
         }
     }
 }
