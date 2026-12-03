@@ -48,6 +48,20 @@ pub const NO_ENGINE_SKIP: &str = "no matching engine for this file type";
 /// caller made in the invocation they are reading the output of.
 pub const FILTERED_SKIP: &str = "no engine selected by --only/--skip for this file";
 
+/// Opening words of the reason recorded for a file whose engine a downloadable component provides
+/// when that component is not installed by policy (`--offline`, `install = "never"`), completed
+/// with the component and the policy. The words come from `poly-component-host`'s
+/// `Unavailable::reason`; [`SkipKind::of`](crate::SkipKind::of) keys on them.
+pub const COMPONENT_MISSING_SKIP_PREFIX: &str = "component not installed:";
+
+/// Prefix [`Withdrawal::component_missing`] puts before a reason that would otherwise read as a
+/// caller's instruction.
+pub(super) const COMPONENT_REASON_ESCAPE: &str = "component: ";
+
+/// Opening words of the reason recorded when `--only` names an engine whose table settings leave
+/// it nothing to do in a config; completed with the engine and the setting.
+pub(super) const ONLY_SELECTS_NOTHING_SKIP_PREFIX: &str = "`--only ";
+
 /// Opening words of the reason recorded for a file whose every engine the
 /// *config* switched off; completed with the table that did it.
 ///
@@ -88,7 +102,7 @@ impl Withdrawal {
     /// instruction's reason starts with; every ordinary reason is kept verbatim.
     pub(super) fn component_missing(reason: &str) -> Self {
         if is_withdrawal_reason(reason) {
-            Self::ComponentMissing(format!("component: {reason}"))
+            Self::ComponentMissing(format!("{COMPONENT_REASON_ESCAPE}{reason}"))
         } else {
             Self::ComponentMissing(reason.to_owned())
         }
@@ -245,8 +259,13 @@ pub(super) fn is_lock_file(path: &Path) -> bool {
 /// The reason is what makes the entry actionable: a bare list of paths tells a
 /// consumer *that* poly declined without telling them whether to fix the file,
 /// the config, or their expectations.
+///
+/// Serializes with a `kind` beside the reason ([`SkipKind`](crate::SkipKind)), derived from the reason on the way out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::SkippedFileView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::SkippedFileView"))]
+#[non_exhaustive]
 pub struct SkippedFile {
     /// File that was not inspected.
     pub path: PathBuf,
@@ -255,6 +274,14 @@ pub struct SkippedFile {
 }
 
 impl SkippedFile {
+    /// A skip of `path`, with the `reason` no backend looked at it.
+    pub fn new(path: impl Into<PathBuf>, reason: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            reason: reason.into(),
+        }
+    }
+
     /// A skip for a path the caller named that no engine covers.
     pub(super) fn no_engine(path: &Path) -> Self {
         Self {

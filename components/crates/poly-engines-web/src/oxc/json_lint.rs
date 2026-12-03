@@ -21,22 +21,16 @@ pub(super) fn lint_json(src: &SourceFile) -> anyhow::Result<Vec<Diagnostic>> {
         Err(err) => {
             let line = err.line() as u32;
             let col = err.column() as u32;
-            Ok(vec![Diagnostic {
-                engine: "oxc".to_owned(),
-                code: Some("parse-error".to_owned()),
-                title: err.to_string(),
-                description: None,
-                url: None,
-                severity: Severity::Error,
-                span: Some(Span {
-                    start_line: line,
-                    start_col: col,
-                    end_line: line,
-                    end_col: col,
-                }),
-                fix: vec![],
-                metadata: Default::default(),
-            }])
+            Ok(vec![
+                Diagnostic::new("oxc", Severity::Error, err.to_string())
+                    .with_code("parse-error".to_owned())
+                    .with_span(Span {
+                        start_line: line,
+                        start_col: col,
+                        end_line: line,
+                        end_col: col,
+                    }),
+            ])
         }
     }
 }

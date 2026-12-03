@@ -690,10 +690,7 @@ mod verify_tests {
 
     #[test]
     fn verify_reports_every_file_an_engine_failed_on() {
-        let lint = [poly_core::LintError {
-            path: PathBuf::from("a.py"),
-            message: "bad config".to_string(),
-        }];
+        let lint = [poly_core::LintError::new(PathBuf::from("a.py"), "bad config")];
         let format = [poly_core::FormatError {
             path: PathBuf::from("b.rs"),
             message: "parse error".to_string(),

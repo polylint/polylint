@@ -201,22 +201,17 @@ fn check(req: &ProjectRequest<'_>, files: &[&ProjectFile]) -> anyhow::Result<Vec
         };
         let range = error.display_range();
         let description = error.msg_details().filter(|text| !text.is_empty()).map(str::to_owned);
-        by_file.entry((*original).clone()).or_default().push(Diagnostic {
-            engine: ENGINE_NAME.to_string(),
-            code: Some(error.error_kind().to_name().to_owned()),
-            severity,
-            title: error.msg_header().to_owned(),
-            description,
-            span: Some(Span {
-                start_line: range.start.line_within_file().get(),
-                start_col: range.start.column().get(),
-                end_line: range.end.line_within_file().get(),
-                end_col: range.end.column().get(),
-            }),
-            url: None,
-            fix: Vec::new(),
-            metadata: BTreeMap::new(),
-        });
+        by_file.entry((*original).clone()).or_default().push(
+            Diagnostic::new(ENGINE_NAME.to_string(), severity, error.msg_header().to_owned())
+                .with_code(error.error_kind().to_name().to_owned())
+                .with_description(description)
+                .with_span(Span {
+                    start_line: range.start.line_within_file().get(),
+                    start_col: range.start.column().get(),
+                    end_line: range.end.line_within_file().get(),
+                    end_col: range.end.column().get(),
+                }),
+        );
     }
     Ok(by_file.into_iter().collect())
 }

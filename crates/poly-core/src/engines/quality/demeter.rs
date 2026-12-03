@@ -89,17 +89,14 @@ fn chain_depth(table: &KindTable, node: Node) -> usize {
 }
 
 fn diagnostic(node: Node, index: &LineIndex<'_>, depth: usize) -> Diagnostic {
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some("law-of-demeter".to_owned()),
-        severity: Severity::Warning,
-        title: format!("access chain is {depth} levels deep"),
-        description: Some("reach through fewer objects' internals, or add a helper method".to_owned()),
-        span: Some(span_of(index, node.start_byte(), node.end_byte())),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }
+    Diagnostic::new(
+        "quality",
+        Severity::Warning,
+        format!("access chain is {depth} levels deep"),
+    )
+    .with_code("law-of-demeter".to_owned())
+    .with_description("reach through fewer objects' internals, or add a helper method".to_owned())
+    .with_span(span_of(index, node.start_byte(), node.end_byte()))
 }
 
 #[cfg(test)]

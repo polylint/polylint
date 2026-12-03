@@ -371,11 +371,13 @@ fn the_run_options_are_declared_on_check_and_fix() {
             assert!(properties.contains_key(option), "{name} declares `{option}`");
         }
         // Only a write reads it, so only the writing tool lists (and accepts) it.
-        assert_eq!(
-            properties.contains_key("fix_generated"),
-            name == "fix",
-            "{name} and `fix_generated`"
-        );
+        for fix_only in ["fix_generated", "unsafe_fixes"] {
+            assert_eq!(
+                properties.contains_key(fix_only),
+                name == "fix",
+                "{name} and `{fix_only}`"
+            );
+        }
         assert_eq!(
             properties["install"]["enum"],
             serde_json::json!(["config", "auto", "never"]),
