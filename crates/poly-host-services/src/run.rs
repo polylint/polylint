@@ -44,6 +44,7 @@ pub fn run_options(request: &RunRequest, config: &Config, resolver: Option<Arc<d
         exclude: request.exclude.clone(),
         force_exclude: !request.include_excluded && config.force_exclude,
         fix_generated: request.fix_generated,
+        unsafe_fixes: request.unsafe_fixes,
         generated: None,
         explicit_config: request.config.is_some(),
         config_resolver: resolver,

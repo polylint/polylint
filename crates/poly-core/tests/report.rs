@@ -1495,6 +1495,8 @@ fn format_json_run_emits_the_document_shape() {
     assert_eq!(
         value,
         serde_json::json!({
+            "schema_version": 1,
+            "poly_version": env!("CARGO_PKG_VERSION"),
             "results": [{ "path": "src/main.py", "changed": true }],
             "errors": [],
             "skipped": [],
@@ -1502,8 +1504,9 @@ fn format_json_run_emits_the_document_shape() {
             "verdict": { "status": "findings", "findings": true, "reasons": [] },
             "configs": [],
         }),
-        "the whole document contract, pinned: a consumer reads coverage from `summary` \
-         and the empty `errors`/`skipped` lists rather than inferring it from `results`",
+        "the whole document contract, pinned: a consumer reads coverage from `summary`, \
+         the producing build from `schema_version`/`poly_version`, and the empty \
+         `errors`/`skipped` lists rather than inferring either from `results`",
     );
 }
 

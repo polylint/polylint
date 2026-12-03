@@ -18,6 +18,7 @@
 
 pub mod lint;
 pub mod lower;
+mod report;
 mod support;
 
 pub use lint::{
@@ -25,4 +26,5 @@ pub use lint::{
     plan_workspace_lint, planned_workspace_tool_ids, render_workspace_outcome, run_planned_workspace_lint,
     run_workspace_lint,
 };
+pub use report::WORKSPACE_OUTPUT_CAP;
 pub use support::{open_result_cache, sccache_settings, show_progress};

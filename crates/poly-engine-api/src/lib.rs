@@ -15,6 +15,7 @@ pub mod declined;
 pub mod desc;
 pub mod engine;
 pub mod engine_guard;
+pub mod finding_id;
 pub mod glob_set;
 pub mod host_hooks;
 pub mod language;
@@ -25,3 +26,8 @@ pub mod project;
 pub mod rule_config;
 pub mod run_root;
 pub mod template;
+
+/// Cooperative cancellation and the per-run deadline, defined in `poly-config` beside the
+/// [`RunContext`](poly_config::RunContext) that carries them (ADR 0100).
+pub use poly_config::run_control::{FilesExamined, RunControl, Stopped, stopped_after};
+pub mod tool_executor;

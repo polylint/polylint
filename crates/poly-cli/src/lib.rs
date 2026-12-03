@@ -324,6 +324,16 @@ pub struct LintArgs {
     #[arg(long, value_enum, default_value_t = WorkspaceMode::Auto, value_name = "WHEN")]
     pub workspace: WorkspaceMode,
 
+    /// With `--fix`, also apply fixes the engine marks unsafe: they can change what the code does, so
+    /// review the result.
+    ///
+    /// Without it `--fix` applies safe fixes, and also any unsafe fix an engine enables through its own
+    /// `unsafe_fixes` option. With it, the flag also applies unsafe fixes for this run, overriding that
+    /// option; without it the option keeps its meaning. A fix an engine only suggests is never applied.
+    /// A finding offers alternative fixes: at most one is applied.
+    #[arg(long, requires = "fix")]
+    pub unsafe_fixes: bool,
+
     /// Flags shared with `poly fmt`.
     #[command(flatten)]
     pub common: CommonArgs,
@@ -352,6 +362,7 @@ pub struct FmtArgs {
 pub fn run_lint(args: LintArgs) -> ExitCode {
     let no_workspace = args.workspace == WorkspaceMode::Never;
     let force_workspace = args.workspace == WorkspaceMode::Always;
+    let unsafe_fixes = args.unsafe_fixes;
     let common = args.common;
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
@@ -365,6 +376,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         Ok(triple) => triple,
         Err(code) => return code,
     };
+    opts.unsafe_fixes = unsafe_fixes;
 
     // Explicit paths scope the run. Without this, `poly lint some/file.py` looks
     // like a sub-second operation but escalates to an unbounded whole-workspace
@@ -422,7 +434,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // which reads as a hang. The indicator is transient, stderr-only, and never
     // reaches the worker threads — see `progress`.
     let mut workspace_plan = workspace_plan;
-    let (run, overlapped_phase) = workspace_phase::overlapped(
+    let (run, mut overlapped_phase) = workspace_phase::overlapped(
         workspace_config.filter(|_| overlap_phase),
         &mut workspace_plan,
         &phase_options,
@@ -443,13 +455,37 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     };
     let results = &run.results;
 
+    // A structured document must hold the phase's result, so the phase finishes
+    // before the document is written; the human report keeps its order (per-file
+    // report first, phase block after).
+    let mut executed = match (pretty, workspace_config) {
+        (false, Some(config)) => {
+            let phase = poly_core::timings::phase("whole-project phase");
+            let outcome = workspace_phase::execute(
+                config,
+                workspace_plan.take(),
+                overlapped_phase.take(),
+                &phase_options,
+                animations_enabled(&common),
+            );
+            drop(phase);
+            Some(outcome)
+        }
+        _ => None,
+    };
+    let document = || {
+        let report = executed
+            .as_ref()
+            .and_then(|outcome| outcome.as_ref().ok())
+            .and_then(|outcome| outcome.document_report(common.fix));
+        poly_core::report::LintDocument::from_run_with_budget(&run, run_request(&common).max_skips)
+            .with_whole_project(report)
+    };
+
     let _ = match common.format {
         OutputFormat::Pretty => report::report_lint_pretty_run(&run, verbosity),
         OutputFormat::Json => {
-            if let Err(code) = emit_structured(report::render_json(&report::LintDocument::from_run_with_budget(
-                &run,
-                run_request(&common).max_skips,
-            ))) {
+            if let Err(code) = emit_structured(report::render_json(&document())) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
@@ -459,10 +495,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
         OutputFormat::Toon => {
-            if let Err(code) = emit_structured(report::render_toon(&report::LintDocument::from_run_with_budget(
-                &run,
-                run_request(&common).max_skips,
-            ))) {
+            if let Err(code) = emit_structured(report::render_toon(&document())) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
@@ -509,16 +542,19 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
                      (and not filtered by [discovery] exclude)"
                 );
             }
-            let phase = poly_core::timings::phase("whole-project phase");
-            let outcome = workspace_phase::run(
-                config,
-                workspace_plan,
-                overlapped_phase,
-                &phase_options,
-                animations_enabled(&common),
-            );
-            drop(phase);
-            match outcome {
+            let outcome = executed.take().unwrap_or_else(|| {
+                let phase = poly_core::timings::phase("whole-project phase");
+                let outcome = workspace_phase::execute(
+                    config,
+                    workspace_plan.take(),
+                    overlapped_phase.take(),
+                    &phase_options,
+                    animations_enabled(&common),
+                );
+                drop(phase);
+                outcome
+            });
+            match outcome.map(|outcome| workspace_phase::render(&outcome, &phase_options)) {
                 Ok(ok) => ok,
                 Err(e) => {
                     eprintln!("error: whole-project lint phase failed: {e:#}");
@@ -696,6 +732,7 @@ fn run_request(common: &CommonArgs) -> RunRequest {
         no_cache: common.no_cache,
         jobs: common.jobs,
         fix_generated: common.fix_generated,
+        unsafe_fixes: false,
         debug: global().debug,
     }
 }

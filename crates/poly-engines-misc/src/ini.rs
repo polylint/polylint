@@ -264,7 +264,7 @@ fn line_span(line: u32, len: u32) -> Span {
 }
 
 fn make_diag(code: &str, severity: Severity, title: impl Into<String>, span: Span) -> Diagnostic {
-    Diagnostic::new("ini", severity, title.into())
+    Diagnostic::new("ini", severity, title)
         .with_code(code.to_owned())
         .with_span(span)
 }

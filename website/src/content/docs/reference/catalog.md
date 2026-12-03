@@ -23,6 +23,20 @@ A tool whose lint command rewrites files (`sqruff fix`, `rubocop --autocorrect`,
 run by `poly lint`; enabling one for linting logs a warning naming the command it refused, while
 `poly fmt` still runs it as a formatter.
 
+## Running tools from a library
+
+The CLI starts every tool as a local child process under a deadline: 60 seconds for one file, 10 for a
+presence probe and 30 minutes for a batch or recipe unit, any of which `POLY_TOOL_TIMEOUT_SECS`
+replaces. A program that embeds poly can change both per run. Set `tool_executor` on the run's
+`RunContext` builder (`poly_engine_api::tool_executor::RunContextToolsExt`) to start the run's native
+tools, catalog and recipe tools and their `--version` probes through its own `ToolExecutor`, for
+instance to isolate them or to record them in a test. Set `tool_budgets` to replace the deadline and
+stdout cap of a kind of call without touching the environment. A run with an executor treats a tool
+as present when the executor can start it, and keeps its own probe results. `LocalProcess` is the
+default executor. Batch mirror files and `$OUTPUT` report files are written on the local filesystem,
+so an executor that runs tools elsewhere must share it. Git lookups and hooks are not routed through
+the executor (ADR 0099).
+
 ## Tools with a recipe
 
 Some tools carry a **recipe** (`crates/poly-catalog/data/overlay.json`): how poly runs them
