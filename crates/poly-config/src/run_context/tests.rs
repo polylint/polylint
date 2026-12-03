@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -156,4 +157,65 @@ fn a_pinned_thread_keeps_its_context_and_other_threads_stay_unpinned() {
     .expect("pinned thread");
     assert_eq!(pinned, (TrustMode::Enforce, true));
     assert_eq!(observed(), process);
+}
+
+/// A source is read once per context and clones share that answer, so a host
+/// that generates packs at start-up does not regenerate them per language.
+#[test]
+fn the_rule_pack_source_is_read_once_and_shared_by_clones() {
+    #[derive(Debug)]
+    struct Counting(AtomicUsize);
+
+    impl crate::RulePackSource for Counting {
+        fn packs(&self) -> anyhow::Result<Vec<crate::RulePack>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![crate::RulePack::new(
+                "host",
+                ["id: host-rule\nlanguage: rust\n".to_owned()],
+            )])
+        }
+    }
+
+    let source = Arc::new(Counting(AtomicUsize::new(0)));
+    let context = RunContext::builder(TrustMode::Enforce)
+        .rule_pack_source(Arc::clone(&source) as Arc<dyn crate::RulePackSource>)
+        .build();
+    let clone = context.clone();
+    assert_eq!(context.rule_packs().unwrap()[0].id, "host");
+    assert_eq!(clone.rule_packs().unwrap()[0].id, "host");
+    assert_eq!(
+        source.0.load(Ordering::SeqCst),
+        1,
+        "the source is read once per context"
+    );
+}
+
+/// With no source, a context carries no packs — the default directory loading is unchanged.
+#[test]
+fn a_context_without_a_source_has_no_rule_packs() {
+    let context = RunContext::builder(TrustMode::Enforce).build();
+    assert!(context.rule_pack_source().is_none());
+    assert!(context.rule_packs().unwrap().is_empty());
+}
+
+#[test]
+fn a_failing_source_reports_its_error_and_caches_it() {
+    #[derive(Debug)]
+    struct Failing(AtomicUsize);
+
+    impl crate::RulePackSource for Failing {
+        fn packs(&self) -> anyhow::Result<Vec<crate::RulePack>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            anyhow::bail!("the host generator does not know this language")
+        }
+    }
+
+    let source = Arc::new(Failing(AtomicUsize::new(0)));
+    let context = RunContext::builder(TrustMode::Enforce)
+        .rule_pack_source(Arc::clone(&source) as Arc<dyn crate::RulePackSource>)
+        .build();
+    let error = context.rule_packs().expect_err("the source failed");
+    assert!(error.to_string().contains("does not know this language"), "{error}");
+    let _ = context.rule_packs();
+    assert_eq!(source.0.load(Ordering::SeqCst), 1, "a failure is cached too");
 }

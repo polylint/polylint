@@ -507,7 +507,17 @@ const ENGINE_SOURCES: &[(&str, &[&str])] = &[
 /// Keys a backend reads that no user ever writes: `Config` injects them into the
 /// options table on the way in. They are reads without a declaration on purpose
 /// — declaring them would tell users to write them.
-const SYNTHETIC_KEYS: &[(&str, &[&str])] = &[("astgrep", &["rules_dirs", "rules_hash", "builtin_pack_enabled"])];
+const SYNTHETIC_KEYS: &[(&str, &[&str])] = &[(
+    "astgrep",
+    &[
+        "rules_dirs",
+        "rules_hash",
+        "builtin_pack_enabled",
+        "rule_packs",
+        "rule_packs_digest",
+        "rule_packs_error",
+    ],
+)];
 
 fn engines_source_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engines")

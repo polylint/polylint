@@ -134,6 +134,10 @@ fn lint_run_here(
     let cache = open_cache(config, !opts.no_cache)?;
     let phase = timings::phase("config resolve");
     let configs = build_config_set(paths, config, opts)?;
+    // Evaluated once per run, before planning: a source that fails fails the
+    // run, and the same packs feed both the engine's options and the runner's
+    // per-file ignore defaults.
+    let source_packs = source_rule_packs(opts)?;
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
@@ -151,7 +155,7 @@ fn lint_run_here(
     );
     prefetch_tier2_grammars(&plan);
     drop(phase);
-    let setup = lint_setup(&configs, paths, opts);
+    let setup = lint_setup(&configs, paths, opts, source_packs);
     // One relaxed increment per file, so the summary can state how many files
     // were genuinely linted rather than how many were handed to the pipeline.
     // Negligible next to reading and parsing the file it counts.
@@ -221,17 +225,35 @@ fn start_timings(opts: &RunOptions) {
     }
 }
 
+/// The run's host-supplied ast-grep rule packs (ADR 0105), or an empty slice when
+/// its context carries no source.
+fn source_rule_packs(opts: &RunOptions) -> anyhow::Result<&[poly_config::RulePack]> {
+    match &opts.context {
+        Some(context) => context.rule_packs(),
+        None => Ok(&[]),
+    }
+}
+
 /// Per-config lint inputs, resolved once per run rather than once per file.
-fn lint_setup(configs: &ConfigSet, paths: &[PathBuf], opts: &RunOptions) -> LintSetup {
-    // Rule-declared `ignores:` globs (the built-in ast-grep pack's, plus any a
-    // user rule file declares) layer in beneath the config's own
-    // `[per-file-ignores]`, resolved once per config rather than per file.
+fn lint_setup(
+    configs: &ConfigSet,
+    paths: &[PathBuf],
+    opts: &RunOptions,
+    source_packs: &[poly_config::RulePack],
+) -> LintSetup {
+    // Rule-declared `ignores:` globs (the built-in ast-grep pack's, a
+    // host-supplied pack's, plus any a user rule file declares) layer in beneath
+    // the config's own `[per-file-ignores]`, resolved once per config rather
+    // than per file.
     let ignores: Vec<PerFileIgnores> = configs
         .iter()
         .map(|c| {
             // Host-side, so a core build serving ast-grep from a component drops the same findings.
-            let defaults =
-                poly_engine_api::host_hooks::astgrep_rules::default_path_ignores(&c.rules_dirs, c.rules_builtin_pack);
+            let defaults = poly_engine_api::host_hooks::astgrep_rules::default_path_ignores_with_packs(
+                &c.rules_dirs,
+                source_packs,
+                c.rules_builtin_pack,
+            );
             PerFileIgnores::compile_with_defaults(&c.per_file_ignores, &defaults)
         })
         .collect();

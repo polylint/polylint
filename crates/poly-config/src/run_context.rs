@@ -15,9 +15,10 @@
 use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::merge::merge_tables;
+use crate::rule_packs::{RulePack, RulePackSource};
 use crate::trust::TrustMode;
 
 thread_local! {
@@ -48,6 +49,11 @@ pub struct RunContext {
     trust: TrustMode,
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
+    rule_pack_source: Option<Arc<dyn RulePackSource>>,
+    // The source's answer, evaluated once per context and shared by clones. The
+    // error is stored as text because a context is cloneable and `anyhow::Error`
+    // is not.
+    rule_packs: Arc<OnceLock<Result<Vec<RulePack>, String>>>,
 }
 
 impl RunContext {
@@ -60,6 +66,7 @@ impl RunContext {
             trust,
             offline: false,
             layers: Vec::new(),
+            rule_pack_source: None,
         }
     }
 
@@ -72,7 +79,18 @@ impl RunContext {
             trust: crate::trust::process_mode(),
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
+            rule_pack_source: None,
+            rule_packs: Arc::new(OnceLock::new()),
         }
+    }
+
+    /// The context pinned on the calling thread, if any.
+    ///
+    /// The runner pins the run's context on every worker, so code below it that
+    /// has no parameter for the run can ask which run it is serving (ADR 0083).
+    #[must_use]
+    pub fn current() -> Option<Arc<Self>> {
+        current()
     }
 
     /// How a repository's exec-capable config keys are treated in this run.
@@ -95,6 +113,32 @@ impl RunContext {
 
     pub(crate) fn overrides_shared(&self) -> Option<Arc<toml::Table>> {
         self.overrides.clone()
+    }
+
+    /// The rule-pack source this run carries, if the host supplied one.
+    #[must_use]
+    pub fn rule_pack_source(&self) -> Option<&dyn RulePackSource> {
+        self.rule_pack_source.as_deref()
+    }
+
+    /// The packs this run's [`RulePackSource`] yields, or an empty slice when the host supplied
+    /// none.
+    ///
+    /// The answer is evaluated once per context and cached, so a run that asks from every
+    /// language's config building reads the host once.
+    ///
+    /// # Errors
+    ///
+    /// When the source itself fails; the run reports it rather than linting with no packs.
+    pub fn rule_packs(&self) -> anyhow::Result<&[RulePack]> {
+        let cached = self.rule_packs.get_or_init(|| match &self.rule_pack_source {
+            None => Ok(Vec::new()),
+            Some(source) => source.packs().map_err(|error| format!("{error:#}")),
+        });
+        match cached {
+            Ok(packs) => Ok(packs),
+            Err(error) => Err(anyhow::anyhow!("{error}")),
+        }
     }
 
     /// Pin this context on the calling thread until the returned guard is dropped, so a config
@@ -124,6 +168,7 @@ pub struct RunContextBuilder {
     trust: TrustMode,
     offline: bool,
     layers: Vec<toml::Table>,
+    rule_pack_source: Option<Arc<dyn RulePackSource>>,
 }
 
 impl RunContextBuilder {
@@ -142,6 +187,15 @@ impl RunContextBuilder {
         self
     }
 
+    /// Supply the ast-grep rule packs this run layers beneath `[rules] dirs` (ADR 0105).
+    ///
+    /// The source is host code, never config: no `poly.toml` key can name one.
+    #[must_use]
+    pub fn rule_pack_source(mut self, source: Arc<dyn RulePackSource>) -> Self {
+        self.rule_pack_source = Some(source);
+        self
+    }
+
     /// The finished context.
     #[must_use]
     pub fn build(self) -> RunContext {
@@ -153,6 +207,8 @@ impl RunContextBuilder {
             trust: self.trust,
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
+            rule_pack_source: self.rule_pack_source,
+            rule_packs: Arc::new(OnceLock::new()),
         }
     }
 }
@@ -195,6 +251,12 @@ impl Drop for Entered {
 /// that runs nothing but one run.
 pub fn pin(context: Arc<RunContext>) {
     PINNED.with(|slot| *slot.borrow_mut() = Some(context));
+}
+
+/// The context pinned on the calling thread, if any.
+#[must_use]
+pub fn current() -> Option<Arc<RunContext>> {
+    PINNED.with(|slot| slot.borrow().clone())
 }
 
 /// Call `read` with the context pinned on the calling thread, if any.
