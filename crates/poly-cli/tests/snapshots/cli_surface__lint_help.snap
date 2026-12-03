@@ -44,6 +44,54 @@ Options:
           
           [default: auto]
 
+      --color <WHEN>
+          When to colour output. `auto` honours `NO_COLOR` and TTY detection
+
+          Possible values:
+          - auto:   Colour only when stdout is a terminal and `NO_COLOR` is unset
+          - always: Always colour, even when piped
+          - never:  Never colour
+          
+          [default: auto]
+
+      --unsafe-fixes
+          With `--fix`, also apply fixes the engine marks unsafe: they can change what the code
+          does, so review the result.
+          
+          Without it `--fix` applies safe fixes, and also any unsafe fix an engine enables through
+          its own `unsafe_fixes` option. With it, the flag also applies unsafe fixes for this run,
+          overriding that option; without it the option keeps its meaning. A fix an engine only
+          suggests is never applied. A finding offers alternative fixes: at most one is applied.
+
+      --offline
+          Never use the network: no component, grammar, catalog-tool, remote `extends` or
+          hook-source fetches. Also set by `POLY_OFFLINE=1`
+
+      --report-scope <SCOPE>
+          Which findings of a `--changed-since` run are reported.
+          
+          `files` (the default) reports every finding in a changed file. `hunks` keeps the findings
+          that overlap a changed hunk, widened by `--hunk-context` lines on each side. `lines` keeps
+          the findings whose span intersects an added or modified line. Engines still analyse whole
+          files; the rest are not reported but counted as `out_of_scope` in the `scope` block of the
+          JSON and TOON document, and each reported finding carries `in_scope: true`. A finding with
+          no location is kept and marked `scope: "project"`. A pure deletion has no changed line:
+          `lines` ignores it, `hunks` takes the lines on either side. Findings of the whole-project
+          phase (`--workspace always`) are not scoped.
+
+          Possible values:
+          - files: Every finding in a changed file (what `--changed-since` alone does)
+          - hunks: Findings that overlap a changed hunk, widened by `--hunk-context` lines on each
+            side
+          - lines: Findings whose span intersects an added or modified line
+
+      --hunk-context <N>
+          Lines of context on each side of a changed hunk (`--report-scope hunks`, default 0)
+
+      --trust
+          Honour this repository's config keys that run programs for this run, as if `poly trust`
+          had been run. Also set by `POLY_TRUST=1`
+
       --changed-since <REV>
           Only process the files changed since this revision: those changed between `merge-base(REV,
           --to)` and `--to` (default `HEAD`), kept only where normal discovery would reach them
@@ -56,40 +104,6 @@ Options:
           instead of processing everything. The run is path-scoped, so the whole-project phase is
           skipped unless `--workspace always` is given.
 
-      --color <WHEN>
-          When to colour output. `auto` honours `NO_COLOR` and TTY detection
-
-          Possible values:
-          - auto:   Colour only when stdout is a terminal and `NO_COLOR` is unset
-          - always: Always colour, even when piped
-          - never:  Never colour
-          
-          [default: auto]
-
-      --offline
-          Never use the network: no component, grammar, catalog-tool, remote `extends` or
-          hook-source fetches. Also set by `POLY_OFFLINE=1`
-
-      --to <REV>
-          End of the `--changed-since` range (default `HEAD`)
-
-      --format <FORMAT>
-          Output format
-
-          Possible values:
-          - pretty: Colored, human-oriented output
-          - json:   JSON
-          - toon:   TOON (Token-Oriented Object Notation)
-          
-          [default: pretty]
-
-      --trust
-          Honour this repository's config keys that run programs for this run, as if `poly trust`
-          had been run. Also set by `POLY_TRUST=1`
-
-      --no-cache
-          Disable the result cache
-
   -q, --quiet
           Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
           detail printed beneath it.
@@ -101,8 +115,8 @@ Options:
           download and run progress); warnings still print. Mutually exclusive with `--verbose` and
           `--debug`.
 
-  -j, --jobs <JOBS>
-          Number of parallel jobs (default: all logical cores)
+      --to <REV>
+          End of the `--changed-since` range (default `HEAD`)
 
   -v, --verbose
           Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and
@@ -114,6 +128,22 @@ Options:
           `json`/`toon`), and raise log verbosity to `debug` on stderr.
           
           The top of the verbosity ladder, so it implies `--verbose`.
+
+      --format <FORMAT>
+          Output format
+
+          Possible values:
+          - pretty: Colored, human-oriented output
+          - json:   JSON
+          - toon:   TOON (Token-Oriented Object Notation)
+          
+          [default: pretty]
+
+      --no-cache
+          Disable the result cache
+
+  -j, --jobs <JOBS>
+          Number of parallel jobs (default: all logical cores)
 
       --exclude <GLOB>
           Gitignore-style glob to exclude from discovery (repeatable). Merged with the config's

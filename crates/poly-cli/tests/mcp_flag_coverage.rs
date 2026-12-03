@@ -54,6 +54,11 @@ const COVERAGE: &[(&str, Coverage)] = &[
         Excluded("CLI only for now: the MCP tools take explicit `paths`"),
     ),
     ("to", Excluded("the end of the `--changed-since` range")),
+    (
+        "report-scope",
+        Excluded("CLI only: scopes a `--changed-since` run, which the MCP tools do not take"),
+    ),
+    ("hunk-context", Excluded("widens `--report-scope hunks`")),
     ("check", Excluded("removed flag, kept hidden for its error message")),
     ("timings", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
@@ -188,6 +193,10 @@ const STATE_COVERAGE: &[(&str, Reach)] = &[
     ("cache gc max-age", On("manage", "max_age_days")),
     ("cache gc max-size", On("manage", "max_size")),
     ("config show format", On("info", "format")),
+    (
+        "config schema kind",
+        Left("selects which schema to print; `info` exposes each under poly://schema/"),
+    ),
     (
         "config schema output",
         Left("writes a file; the schemas are resources under poly://schema/"),
