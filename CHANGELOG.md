@@ -30,6 +30,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   exclusions keep the compact `path`/`code`/`reason` form unless the run passes `--show-suppressed` (MCP
   `show_suppressed`). A run that suppressed nothing serializes as before. Library users: `SuppressedDiagnostic::code`
   is now the `code()` accessor, and the type is no longer `PartialEq`/`Eq`.
+- **`poly lint --fail-on <error|warning|info>` and `--max-warnings <N>` gate on severity.** Only error-severity findings
+  failed a run, so a team adopting the quality and style rules (which report as warnings) could not make them blocking
+  without rewriting every rule's severity. `--fail-on warning` exits 1 on any finding at or above warning, and
+  `--max-warnings 3` exits 1 when more than three warnings remain; the run names what crossed the gate on stderr. A run
+  that did not verify still exits 2 under any gate. The defaults are unchanged.
 - **`poly components status`, `sync` and `import` cover grammars.** `status` lists the tier-2 grammars the paths need
   and where each stands, `sync` downloads the missing ones (`--offline` only checks, exit 2), and `import` installs the
   pack's `parsers-<platform>.tar.zst` for air-gapped hosts, rejecting an archive whose digest is not the embedded one.

@@ -342,6 +342,20 @@ schemas are the same files. A test fails when a document field changes without i
 | `--deny-skips` | Exit 2 if any *charged* file was skipped (see below). Equivalent to `--max-skips 0`. |
 | `--max-skips <N>` | Exit 2 if more than N charged files were skipped. |
 
+### Severity gates (`poly lint` only)
+
+| Flag | Effect |
+| --- | --- |
+| `--fail-on <SEVERITY>` | Exit 1 if any finding is at or above `error` (default), `warning` or `info`. |
+| `--max-warnings <N>` | Exit 1 if more than N warning-severity findings remain. |
+
+The default is unchanged: only error-severity findings fail a run. The two flags are independent and
+combine, so `--fail-on warning` makes every warning blocking while `--max-warnings 10` holds a
+codebase that has ten warnings today at ten. Each names what crossed it on stderr, for example
+`error: 2 warnings exceed --max-warnings 1`. A run that did not verify still exits `2` under any
+gate: the gates only decide between `0` and `1`. The MCP `check` tool has no gate, because a finding
+is a result there and never `isError`.
+
 ### Execution
 
 | Flag | Effect |
@@ -394,7 +408,7 @@ it is reported as a skip.
 | Code | Meaning |
 | ---: | --- |
 | `0` | Clean: no lint findings, no formatting drift, or all writes succeeded. |
-| `1` | Error-severity lint findings remain, a whole-project tool failed, or (for `poly fmt`) files would change. Warning-severity findings alone never trigger this — the quality tier (and typos, when enabled) doesn't redden CI. |
+| `1` | Error-severity lint findings remain, a whole-project tool failed, or (for `poly fmt`) files would change. A warning- or info-severity finding is not enough by default: `--fail-on warning`, `--fail-on info` (which also gates warnings) or `--max-warnings` must widen the gate first — by default the quality tier (and typos, when enabled) doesn't redden CI. |
 | `2` | The run verified less than it claims: a file an engine failed on, a formatter that did not converge within its pass cap, a skip budget exceeded (`--deny-skips` / `--max-skips`), a config or pipeline error, or a machine-readable report that failed to serialize. |
 
 <Aside type="caution" title="Changed in 0.24.0: non-convergence is now an error">

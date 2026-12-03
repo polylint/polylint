@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use poly_config::BaseConfigResolver;
 use poly_core::report::{RunVerdict, VerdictStatus};
-use poly_core::{Config, FormatRun, LintRun, RunOptions};
+use poly_core::{Config, FormatRun, LintRun, RunOptions, Severity};
 use poly_frontend_api::wire::{OnMissingMode, RunRequest};
 
 use crate::ops::install_policy;
@@ -82,22 +82,132 @@ pub fn validate(request: &RunRequest) -> anyhow::Result<()> {
 
 pub use poly_core::report::over_budget;
 
+/// The severity gate on a lint run: which findings turn a verified run into exit 1.
+///
+/// The default is today's behaviour, error-severity findings only. `fail_on` widens the set to
+/// every finding at or above a severity; `max_warnings` independently fails a run holding more
+/// than that many warnings. Neither can change a run that did not verify (exit 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gate {
+    /// A finding at or above this severity fails the run.
+    pub fail_on: Severity,
+    /// More than this many warning-severity findings fail the run.
+    pub max_warnings: Option<usize>,
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Self {
+            fail_on: Severity::Error,
+            max_warnings: None,
+        }
+    }
+}
+
+/// How serious a severity is: lower is more serious.
+const fn rank(severity: Severity) -> u8 {
+    match severity {
+        Severity::Error => 0,
+        Severity::Warning => 1,
+        Severity::Info => 2,
+        Severity::Hint => 3,
+    }
+}
+
+impl Gate {
+    /// Whether `severities` cross the gate.
+    #[must_use]
+    pub fn is_crossed(&self, severities: impl IntoIterator<Item = Severity>) -> bool {
+        let counts = Counts::of(self, severities);
+        counts.gated > 0 || self.over_warnings(&counts)
+    }
+
+    /// The reasons beyond error-severity findings that `severities` cross the gate, for the
+    /// stderr line naming them: errors are already in the report, so the default gate says
+    /// nothing.
+    #[must_use]
+    pub fn widened_reasons(&self, severities: impl IntoIterator<Item = Severity>) -> Vec<String> {
+        let counts = Counts::of(self, severities);
+        let mut reasons = Vec::new();
+        if self.fail_on != Severity::Error && counts.gated > 0 {
+            let name = severity_name(self.fail_on);
+            reasons.push(format!(
+                "{} at or above {name} (--fail-on {name})",
+                poly_core::report::quantity(counts.gated, "finding", "findings")
+            ));
+        }
+        if let Some(limit) = self.max_warnings.filter(|_| self.over_warnings(&counts)) {
+            reasons.push(format!(
+                "{} exceed --max-warnings {limit}",
+                poly_core::report::quantity(counts.warnings, "warning", "warnings")
+            ));
+        }
+        reasons
+    }
+
+    fn over_warnings(&self, counts: &Counts) -> bool {
+        self.max_warnings.is_some_and(|limit| counts.warnings > limit)
+    }
+}
+
+/// What a gate counts in a run's findings.
+struct Counts {
+    /// Findings at or above the gate's `fail_on`.
+    gated: usize,
+    /// Warning-severity findings.
+    warnings: usize,
+}
+
+impl Counts {
+    fn of(gate: &Gate, severities: impl IntoIterator<Item = Severity>) -> Self {
+        severities
+            .into_iter()
+            .fold(Self { gated: 0, warnings: 0 }, |counts, severity| Self {
+                gated: counts.gated + usize::from(rank(severity) <= rank(gate.fail_on)),
+                warnings: counts.warnings + usize::from(severity == Severity::Warning),
+            })
+    }
+}
+
+const fn severity_name(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+        Severity::Hint => "hint",
+    }
+}
+
 /// What a finished run proved: the document's [`RunVerdict`] without its machine detail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// Everything named was checked and nothing needs attention.
     Clean,
-    /// Everything named was checked; there are error-severity findings, or formatting drift.
+    /// Everything named was checked; a lint finding crossed the severity gate (error by default), or formatting drift.
     Findings,
     /// The run did not check everything it was asked to; each entry says why.
     NotVerified(Vec<String>),
 }
 
 impl Verdict {
-    /// The verdict on a lint run under a skip `budget`.
+    /// The verdict on a lint run under a skip `budget` and a severity `gate`.
     #[must_use]
-    pub fn of_lint(run: &LintRun, budget: Option<usize>) -> Self {
-        RunVerdict::of_lint(run, budget).into()
+    pub fn of_lint(run: &LintRun, budget: Option<usize>, gate: &Gate) -> Self {
+        // The document's verdict for this run; a widened gate only ever turns a clean run into
+        // findings. A run that did not verify keeps priority, whatever the gate says.
+        let verdict: Self = RunVerdict::of_lint(run, budget).into();
+        if verdict != Self::Clean {
+            return verdict;
+        }
+        let severities = run
+            .results
+            .iter()
+            .flat_map(|result| result.diagnostics.iter().map(|d| d.severity));
+        if gate.is_crossed(severities) {
+            Self::Findings
+        } else {
+            Self::Clean
+        }
     }
 
     /// The verdict on a format run under a skip `budget`: drift is the finding.

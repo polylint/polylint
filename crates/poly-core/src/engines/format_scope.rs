@@ -255,9 +255,7 @@ impl CatalogTakeover for FormatScope {
 
 impl RuleCatalog for FormatScope {
     fn rules(&self) -> Vec<RuleDescriptor> {
-        self.inner
-            .rule_catalog()
-            .map_or_else(Vec::new, |catalog| catalog.rules())
+        self.inner.rule_catalog().map_or_else(Vec::new, RuleCatalog::rules)
     }
 }
 
@@ -482,17 +480,9 @@ mod tests {
             self.note("catalog_takeover");
             Some(self)
         }
-
         fn rule_catalog(&self) -> Option<&dyn RuleCatalog> {
             self.note("rule_catalog");
             Some(self)
-        }
-    }
-
-    impl RuleCatalog for Recorder {
-        fn rules(&self) -> Vec<RuleDescriptor> {
-            self.note("rules");
-            Vec::new()
         }
     }
 
@@ -584,6 +574,13 @@ mod tests {
         fn supplements_tier_one(&self) -> bool {
             self.note("supplements_tier_one");
             false
+        }
+    }
+
+    impl RuleCatalog for Recorder {
+        fn rules(&self) -> Vec<RuleDescriptor> {
+            self.note("rules");
+            Vec::new()
         }
     }
 
@@ -732,7 +729,9 @@ mod tests {
                 let _ = engine.rule_catalog();
             }
             "rules" => {
-                let _ = engine.enumerate_rules();
+                if let Some(catalog) = engine.rule_catalog() {
+                    let _ = catalog.rules();
+                }
             }
             other => panic!("Engine method `{other}` has no call in this test; add it here and to Recorder"),
         }
