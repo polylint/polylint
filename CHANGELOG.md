@@ -15,6 +15,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   crate, so a field added later is not a breaking change. Build them with the new constructors:
   `Diagnostic::new(engine, severity, title)` with `with_code`, `with_description`, `with_span`, `with_url`, `with_fix`
   and `with_metadata`; `Edit::new(start, end, replacement)`; and `new` on the others. Replace
+  and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored, missing_components)`;
+  and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
   `Diagnostic { engine, code, severity, title, description, span, url, fix, metadata }` with
   `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
   `Span` stays a plain struct.
@@ -31,12 +33,44 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   working. See ADR 0087.
 ### Added
 
+- **The `--format json` documents are versioned and have published schemas.** `poly lint` and `poly fmt` JSON
+  documents, and the MCP lint and format structured output, now always carry `schema_version` (`1`) and `poly_version`
+  (the producing build). This is the one deliberate change to the default JSON output: a consumer that compares whole
+  documents must mask `poly_version`. The shapes are published as `schemas/lint-document.v1.schema.json` and
+  `schemas/format-document.v1.schema.json`, kept in step with the types by a test, and `poly config schema --kind
+  poly-toml|lint-document|format-document` prints them (default `poly-toml`). The MCP `schemas.output` call returns the
+  same files. Additive changes keep `schema_version`; a removed or retyped field bumps it, and the previous version stays
+  documented for one minor series (ADR 0086).
+- **`poly lint --format json` / `toon` carries the whole-project phase.** A `whole_project` field holds each tool's id,
+  failure flag, cached flag, reason and ANSI-free output (capped at 64 KiB per tool), so the document explains an exit
+  code raised by `cargo clippy`, `cargo-deny` or a `workspace = true` hook job. A phase withheld from an untrusted
+  repository is recorded as `untrusted`. The field is omitted when the phase did not run, so such runs serialize as
+  before. It is the MCP server's `WorkspaceReport`, which now also carries each tool's `reason` (ADR 0085).
+- **A library host can supply the result cache.** `poly_cache::CacheStore` (`get`, `put`, and an optional local stat fast
+  path) is the storage seam, set per run in `RunOptions::cache_store`. `LocalDirStore` (the former `ResultCache`, which
+  stays as an alias) is the default with an unchanged layout, so existing caches stay valid; `MemoryStore` is a bounded
+  in-process store that writes nothing to disk. A failed write is logged once and the run goes on without a cache. A
+  shared store is a trust boundary the host owns. `poly cache` still operates on the local directory only, and says so
+  (ADR 0084).
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **A host can cancel a run or give it a deadline.** `poly_config::RunControl` (re-exported from `poly_engine_api`) is
+  passed with `RunContext::builder(trust).control(control)`. `cancel()` stops the run from any thread and
+  `with_deadline(instant)` stops it once the instant passes; the run checks between files and phases, before every
+  write, in the tool wait loop and before a component call, kills only its own tool process groups, and returns
+  `Err` carrying `Stopped::Cancelled` or `Stopped::DeadlineExceeded` plus a `FilesExamined` count, never a partial
+  report. A single in-process engine call, a project engine mid-run and an in-flight sidecar call are not
+  interruptible. An async host (#245) bridges its token by calling `RunControl::cancel()`, for example from a guard
+  dropped with the request future. The default control never stops (ADR 0100).
+- **A run can start its tools through its own `ToolExecutor` and set its own tool budgets.** A library caller sets
+  `RunContextToolsExt::tool_executor` and `tool_budgets` on the `RunContext` builder; native, catalog and recipe tools
+  and their version and presence probes then go through the executor, a budget replaces the default of its kind
+  without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
+  executor. `RunContext` gains `extension::<T>()` (ADR 0099).
 
 ### Fixed
 

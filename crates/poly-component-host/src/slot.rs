@@ -258,6 +258,9 @@ impl Connection {
     /// A component that does not know the request is left alone: it has no run memos this host
     /// could reach, and that is no reason to fail the run.
     fn enter_run(&self) -> anyhow::Result<()> {
+        // A stopped run starts no further component call; one already in flight is bounded by the
+        // sidecar timeout (ADR 0100).
+        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
         let current = run_epoch();
         if self.announced_run.load(Ordering::Acquire) == current {
             return Ok(());
@@ -281,6 +284,11 @@ impl Connection {
     }
 
     fn send(&self, request: &Request, body: &[u8]) -> Result<Payload, CallFailure> {
+        // A stop observed between calls must not dispatch another request (registration, the
+        // engine call, the retry or the run announcement); one already in flight is bounded by the
+        // sidecar timeout. The check runs before dispatch, so the in-flight rule is unchanged.
+        poly_config::run_context::check_stopped()
+            .map_err(|stopped| CallFailure::Transport(anyhow::Error::new(stopped)))?;
         let header = encode_request(request).map_err(|e| CallFailure::Transport(e.into()))?;
         let bytes = self.transport.call(&header, body).map_err(|e| {
             CallFailure::Transport(e.context(format!("component call {} failed", request.variant_name())))

@@ -67,7 +67,7 @@ enum Command {
     Lock(LockArgs),
     /// Allow this repository's config keys that run programs (or --revoke, --list, --show).
     Trust(TrustArgs),
-    /// Inspect the effective config and print the `poly.toml` JSON Schema.
+    /// Inspect the effective config and print the JSON Schemas (`poly.toml`, lint and format documents).
     Config(ConfigArgs),
     /// Run an MCP server over stdio (mirrors the CLI).
     Mcp(McpArgs),

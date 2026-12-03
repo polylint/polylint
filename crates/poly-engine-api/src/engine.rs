@@ -561,8 +561,6 @@ impl Edit {
 ///     url: None,
 ///     fix: Vec::new(),
 ///     metadata: Default::default(),
-///     rule_id: None,
-///     fingerprint: None,
 /// };
 /// ```
 ///

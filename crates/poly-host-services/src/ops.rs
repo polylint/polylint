@@ -28,7 +28,7 @@ use poly_config::v2::{ComponentInstallPolicy, OnMissing};
 use poly_frontend_api::dto::FailureKind;
 use poly_frontend_api::dto::{
     CacheFreedReport, CacheStatsReport, ConfigProblem, PartialValidation, RulesReport, ValidateReport, ValidatedFile,
-    WorkspaceReport, WorkspaceToolReport,
+    WorkspaceReport,
 };
 use poly_frontend_api::wire::{InstallMode, RunCall, RunRequest};
 
@@ -545,27 +545,12 @@ fn run_planned(
         },
         false,
     )?;
-    Ok(WorkspaceReport {
-        passed: outcome.passed,
-        fixed: fix,
-        tools: outcome
-            .tools
-            .iter()
-            .map(|tool| WorkspaceToolReport {
-                id: tool.id.clone(),
-                failed: tool.failed,
-                cached: tool.cached,
-                output: String::from_utf8_lossy(&tool.output).into_owned(),
-            })
-            .collect(),
-        untrusted: outcome.untrusted.then(|| poly_workspace::UNTRUSTED_SKIP.to_owned()),
-        // `passed` with no tools reads as a pass; say when nothing ran.
-        notes: if planned || outcome.untrusted {
-            Vec::new()
-        } else {
-            vec![NOTHING_PLANNED.to_owned()]
-        },
-    })
+    let mut report = outcome.to_report(fix);
+    // `passed` with no tools reads as a pass; say when nothing ran.
+    if !planned && !outcome.untrusted {
+        report.notes.push(NOTHING_PLANNED.to_owned());
+    }
+    Ok(report)
 }
 
 /// Lint what `call` names and run the whole-project phase, as `poly lint` does: the per-file

@@ -98,7 +98,12 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0081](0081-polylint-js-types-published-type-facts.md) | skif's Type-Aware Analysis Is the Published Crate `polylint-js-types` | Accepted |
 | [0082](0082-poly-lock-follows-moved-hook-source-tags.md) | `poly lock` Follows Moved Hook Source Tags | Accepted |
 | [0083](0083-run-context.md) | One Per-Run `RunContext` for Run State and Injected Services | Accepted |
+| [0084](0084-the-result-cache-is-a-store-a-host-can-replace.md) | The Result Cache Is a Store a Host Can Replace | Accepted |
+| [0085](0085-whole-project-results-in-the-lint-document.md) | Whole-Project Results in the Lint Document | Accepted |
+| [0086](0086-versioned-json-output-schemas.md) | Versioned JSON Schemas for the Lint and Format Documents | Accepted |
 | [0087](0087-stable-rule-ids-and-finding-fingerprints.md) | Stable Rule Ids and Finding Fingerprints | Accepted |
+| [0099](0099-tool-executor.md) | A `ToolExecutor` Seam for the Tools a Run Starts | Accepted |
+| [0100](0100-run-cancellation-and-deadline.md) | Run Cancellation and Deadline | Accepted |
 
 ## Conventions
 
