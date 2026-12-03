@@ -106,6 +106,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0089](0089-run-verdict-and-reason-kinds-in-the-document.md) | Run Verdict and Reason Kinds in the Document | Accepted |
 | [0091](0091-changed-since-narrows-a-run-to-a-revision-range.md) | `--changed-since` Narrows a Run to a Revision Range | Accepted |
 | [0093](0093-poly-metrics-per-symbol-document.md) | `poly metrics`: A Per-Symbol Metrics Document | Accepted |
+| [0094](0094-sandbox-mode.md) | Sandbox Mode: No Subprocess, No Network | Accepted |
 | [0097](0097-grammar-cache-and-mirror-under-polys-settings.md) | The Grammar Cache and Mirror Follow poly's Settings | Accepted |
 | [0099](0099-tool-executor.md) | A `ToolExecutor` Seam for the Tools a Run Starts | Accepted |
 | [0100](0100-run-cancellation-and-deadline.md) | Run Cancellation and Deadline | Accepted |

@@ -23,6 +23,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Sandbox mode: `--sandbox` / `POLY_SANDBOX=1`.** The stricter companion of repository trust (ADR 0094) for CI jobs
+  linting a stranger's contribution, long-running hosts such as `poly mcp` and embeddings. It implies `--offline`, starts
+  no subprocess (native and catalog tools, recipes, whole-project tools and hooks do not run), treats every repository
+  as untrusted whatever the trust store holds, refuses remote `extends` bases and local ones outside the checkout, and
+  runs in-process engines only. Files only an external tool covers are skipped with the reason `sandbox`, so they count
+  under `--deny-skips` and `--max-skips`. The new `POLY_MAX_FILE_SIZE` and `POLY_JOBS` environment variables cap
+  `[discovery] max_file_size` and the worker count; a repository config cannot loosen them. The default is unchanged.
 - **`poly fetch` lists and downloads what a run needs.** `poly fetch --plan --format json .` prints a versioned manifest
   (`schema_version`, `artifacts`, `unresolved`) of the engine components the paths need and the tools `poly.lock`
   pins, each with URL, SHA-256 and cache destination, without touching the network. `--platform <triple>` selects the
