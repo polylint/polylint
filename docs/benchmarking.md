@@ -94,3 +94,18 @@ normal return from `main`, not on `process::exit` paths.
 Report instructions retired and wall time for before and after, each the median of 3 runs, on the
 same machine and binary profile, with the corpus commit. On Linux read instructions from
 `perf stat -e instructions`; on macOS use `xctrace` or the criterion wall time alone and say so.
+
+## Release thresholds
+
+A release compares the tagged commit against the baseline above and blocks when a scenario regresses
+beyond noise:
+
+- **Wall time:** more than 3% slower on `cold-lint`, `cold-fmt`, `warm-lint`, `warm-fmt` or
+  `touched-lint` for any corpus.
+- **Peak RSS:** more than 5% higher on any scenario.
+- **Criterion:** a statistically significant regression on `runner_e2e`, `runner_modes`,
+  `discover_walk`, `cache_key` or `generic_formatter`.
+- **Scaling:** `-j 1` versus all cores must keep the same relative speed-up within 10%.
+
+Prove each fix with the same command line on the same machine, and record before/after medians in the
+release PR. A regression accepted deliberately is stated with its reason and measured cost.

@@ -4,9 +4,21 @@ How a release flows, and how to take one back. The workflow is `.github/workflow
 
 ## Before tagging
 
-Dispatch the `harden` workflow (`gh workflow run harden.yaml -f ref=<release commit>`) and triage its job summary
-and `harden-reports` artifact; it fails on invariant violations only (`docs/harden-corpus.md`). It is not part of the
-tag-triggered flow below and nothing waits for it, so a release does not check that it ran.
+Three gates run before a release commit is tagged; none of them is a PR check, because pull requests are
+reviewed by CodeRabbit and CI runs on `main` only:
+
+1. **Main CI.** The push run on `main` is the only CI, and `verify_ci` in the publish workflow waits for its
+   check runs on the tagged commit (see below). A red `main` is fixed forward before tagging.
+2. **Performance.** `cargo bench -p poly-core` and `mise run bench:hyperfine` over the pinned corpora plus
+   `git archive` copies of the local repositories, compared against the baseline in
+   `docs/benchmarking.md`. A regression beyond 3% wall time or 5% peak RSS on a release scenario is fixed or
+   explained before tagging.
+3. **Hardening.** `mise run harden:repos -- --poly <bundled binary>` over every local repository and the
+   pinned large corpora, plus `mise run harden` for the clone-based corpus. It fails on invariant violations
+   only (`docs/harden-corpus.md`); triage its report and attach it to the release PR.
+
+The `harden` workflow (`gh workflow run harden.yaml -f ref=<release commit>`) is the same pass on a runner;
+nothing in the tag-triggered flow waits for it.
 
 ## Flow
 
