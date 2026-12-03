@@ -103,6 +103,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0104](0104-per-run-engine-sources.md) | Per-Run Engine Sources | Accepted |
 | [0105](0105-astgrep-rule-packs-from-any-source.md) | ast-grep Rule Packs From Sources Other Than Directories | Accepted |
 | [0106](0106-component-host-in-run-context.md) | A Run's Component Host and Index Are Supported `RunContext` Services | Accepted |
+| [0107](0107-plugin-launcher-npm-first.md) | The Agent Plugin Resolves poly Through npm Before Any Download | Accepted |
 
 ## Conventions
 
