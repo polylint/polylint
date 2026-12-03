@@ -1,6 +1,6 @@
 //! Running the compiled Go architecture rules over one parsed file.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 
 use ast_grep_core::Node;
@@ -128,17 +128,9 @@ fn span_of(node: &GoNode<'_>) -> Span {
 }
 
 fn diagnostic(code: &str, severity: Severity, title: String, node: &GoNode<'_>) -> Diagnostic {
-    Diagnostic {
-        engine: "astgrep".to_owned(),
-        code: Some(code.to_owned()),
-        severity,
-        title,
-        description: None,
-        span: Some(span_of(node)),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+    Diagnostic::new("astgrep", severity, title)
+        .with_code(code.to_owned())
+        .with_span(span_of(node))
 }
 
 /// Whether `[engines.astgrep]` `select` / `extend_select` / `ignore` leave `id` on.

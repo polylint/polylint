@@ -37,11 +37,11 @@ pub fn fix_edits(rule: &RuleConfig<TslpLanguage>, node_match: &NodeMatch<'_, Str
         .iter()
         .map(|fixer| {
             let edit = node_match.make_edit(&rule.matcher, fixer);
-            Edit {
-                start_byte: edit.position,
-                end_byte: edit.position + edit.deleted_length,
-                replacement: String::from_utf8_lossy(&edit.inserted_text).into_owned(),
-            }
+            Edit::new(
+                edit.position,
+                edit.position + edit.deleted_length,
+                String::from_utf8_lossy(&edit.inserted_text).into_owned(),
+            )
         })
         .collect()
 }
@@ -78,17 +78,12 @@ fn build_diagnostic(
     let message = render_message(rule, node_match);
     let severity = resolve_severity(rule, selection);
 
-    Diagnostic {
-        engine: engine_name.to_string(),
-        code: Some(rule.id.clone()),
-        severity,
-        title: message,
-        description: rule.note.as_deref().map(str::to_string),
-        span: Some(span),
-        url: rule.url.as_deref().map(str::to_string),
-        fix,
-        metadata: std::collections::BTreeMap::new(),
-    }
+    Diagnostic::new(engine_name.to_string(), severity, message)
+        .with_code(rule.id.clone())
+        .with_description(rule.note.as_deref().map(str::to_string))
+        .with_span(span)
+        .with_url(rule.url.as_deref().map(str::to_string))
+        .with_fix(fix)
 }
 
 /// Resolve a diagnostic's severity.

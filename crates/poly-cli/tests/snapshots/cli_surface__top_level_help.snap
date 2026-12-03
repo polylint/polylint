@@ -9,6 +9,7 @@ Usage: poly [OPTIONS] <COMMAND>
 Commands:
   lint        Lint files (poly applies no fixes without --fix)
   fmt         Format files (dry-run by default; use --fix to write in place)
+  metrics     Print per-symbol metrics (length, parameters, complexity, nesting) for every file
   commit      Lint and optionally clean a commit message (reads `[commit]` from poly.toml)
   hooks       Run git hooks declared in `[hooks]` of poly.toml (native runner)
   migrate     Absorb foreign tool configs into poly.toml and remove what poly can honor
@@ -19,7 +20,8 @@ Commands:
               prune)
   lock        Pin remote `extends` bases and Git hook sources in `poly.lock`
   trust       Allow this repository's config keys that run programs (or --revoke, --list, --show)
-  config      Inspect the effective config and print the `poly.toml` JSON Schema
+  config      Inspect the effective config and print the JSON Schemas (`poly.toml`, lint and format
+              documents)
   mcp         Run an MCP server over stdio (mirrors the CLI)
   doctor      Report which poly is running, every poly on PATH, and the config in effect
   help        Print this message or the help of the given subcommand(s)

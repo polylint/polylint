@@ -454,6 +454,8 @@ fn the_cache_key_tells_a_narrowed_check_from_a_full_one_and_targets_apart() {
 /// A project check that reports one finding per file it is asked about, and counts its runs.
 struct Counting {
     runs: Arc<std::sync::atomic::AtomicUsize>,
+    /// How many runs were handed a directory for the engine's own cache.
+    engine_caches: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Engine for Counting {
@@ -486,22 +488,16 @@ impl Engine for Counting {
 impl ProjectAnalysis for Counting {
     fn project_check(&self, req: &ProjectRequest<'_>) -> anyhow::Result<Vec<(PathBuf, Vec<Diagnostic>)>> {
         self.runs.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if req.cache.is_some() {
+            self.engine_caches.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(req
             .files
             .iter()
             .filter(|file| req.targets.is_none_or(|targets| targets.contains(&file.path)))
             .map(|file| {
-                let finding = Diagnostic {
-                    engine: "counting".to_owned(),
-                    code: Some("C1".to_owned()),
-                    severity: crate::engine::Severity::Error,
-                    title: "counted".to_owned(),
-                    description: None,
-                    span: None,
-                    url: None,
-                    fix: Vec::new(),
-                    metadata: Default::default(),
-                };
+                let finding =
+                    Diagnostic::new("counting", crate::engine::Severity::Error, "counted").with_code("C1".to_owned());
                 (file.path.clone(), vec![finding])
             })
             .collect())
@@ -512,8 +508,9 @@ impl ProjectAnalysis for Counting {
 /// shared by every checkout of the test.
 struct Checked {
     runs: Arc<std::sync::atomic::AtomicUsize>,
+    engine_caches: Arc<std::sync::atomic::AtomicUsize>,
     plan: ProjectPlan,
-    cache: ResultCache,
+    cache: Arc<dyn CacheStore>,
     _dir: tempfile::TempDir,
     dir: PathBuf,
 }
@@ -521,10 +518,17 @@ struct Checked {
 impl Checked {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
+        let cache = ResultCache::open(dir.path().join("cache"), true).expect("open the cache");
+        Self::with_store(dir, Arc::new(cache))
+    }
+
+    fn with_store(dir: tempfile::TempDir, cache: Arc<dyn CacheStore>) -> Self {
         let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let engine_caches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let plan = ProjectPlan {
             engine: Arc::new(Counting {
                 runs: Arc::clone(&runs),
+                engine_caches: Arc::clone(&engine_caches),
             }),
             config_id: 0,
             config: EngineConfig {
@@ -535,9 +539,9 @@ impl Checked {
             language: Language::Python,
             ancestor: false,
         };
-        let cache = ResultCache::open(dir.path().join("cache"), true).expect("open the cache");
         Self {
             runs,
+            engine_caches,
             plan,
             cache,
             dir: std::path::absolute(dir.path()).expect("absolute"),
@@ -575,7 +579,7 @@ impl Checked {
             &files,
             targets,
             &ProjectEnvironment::default(),
-            &self.cache,
+            &*self.cache,
         )
         .unwrap_or_else(|error| panic!("{}", error.message));
         let poly_engine_api::project::ProjectReport::Checked(reported) = reported else {
@@ -633,4 +637,70 @@ fn a_narrowed_result_replays_under_another_checkout() {
 
     checked.report(&two, Some(&[two.join("b.py")]));
     assert_eq!(checked.runs(), 2, "a run naming other files is not answered by it");
+}
+
+/// A store that answers no `get` and fails every `put`, counting the attempts.
+#[derive(Debug, Default)]
+struct Unwritable {
+    puts: std::sync::atomic::AtomicUsize,
+}
+
+impl CacheStore for Unwritable {
+    fn get(&self, _ns: Namespace, _key: &poly_cache::CacheKey) -> Option<Vec<u8>> {
+        None
+    }
+
+    fn put(&self, _ns: Namespace, _key: &poly_cache::CacheKey, _bytes: &[u8]) -> anyhow::Result<()> {
+        self.puts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        anyhow::bail!("the store is unreachable")
+    }
+
+    fn local(&self) -> Option<&poly_cache::LocalFastPath> {
+        None
+    }
+}
+
+/// A store without a directory still answers a repeated project check, and the engine is given no
+/// cache directory of its own to write into.
+#[test]
+fn a_memory_store_answers_a_repeated_project_check_and_gives_the_engine_no_directory() {
+    let store = Arc::new(poly_cache::MemoryStore::default());
+    let checked = Checked::with_store(tempfile::tempdir().expect("tempdir"), store.clone());
+    let root = checked.checkout("repo");
+    let first = checked.report(&root, None);
+    assert_eq!(store.len(), 1, "the result is kept in the store");
+    assert_eq!(checked.report(&root, None), first);
+    assert_eq!(checked.runs(), 1, "the second run is answered by the store");
+    assert_eq!(
+        checked.engine_caches.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "a store with no local directory leaves the engine uncached"
+    );
+}
+
+/// A store that cannot be written costs the cache and nothing else: the check runs every time and
+/// reports what it always did.
+#[test]
+fn an_unwritable_store_leaves_the_project_check_correct_and_uncached() {
+    let store = Arc::new(Unwritable::default());
+    let checked = Checked::with_store(tempfile::tempdir().expect("tempdir"), store.clone());
+    let root = checked.checkout("repo");
+    let first = checked.report(&root, None);
+    assert_eq!(first.len(), 2);
+    assert_eq!(checked.report(&root, None), first);
+    assert_eq!(checked.runs(), 2, "nothing was kept, so the check runs again");
+    assert_eq!(
+        store.puts.load(std::sync::atomic::Ordering::SeqCst),
+        2,
+        "each run tries to store its result"
+    );
+}
+
+/// The local store hands the engine its directory, as before.
+#[test]
+fn the_local_store_gives_the_engine_a_cache_directory() {
+    let checked = Checked::new();
+    let root = checked.checkout("repo");
+    checked.report(&root, None);
+    assert_eq!(checked.engine_caches.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

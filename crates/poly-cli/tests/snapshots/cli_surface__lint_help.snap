@@ -78,22 +78,30 @@ Options:
           Never use the network: no component, grammar, catalog-tool, remote `extends` or
           hook-source fetches. Also set by `POLY_OFFLINE=1`
 
-      --format <FORMAT>
-          Output format
-
-          Possible values:
-          - pretty: Colored, human-oriented output
-          - json:   JSON
-          - toon:   TOON (Token-Oriented Object Notation)
-          
-          [default: pretty]
-
       --trust
           Honour this repository's config keys that run programs for this run, as if `poly trust`
           had been run. Also set by `POLY_TRUST=1`
 
-      --no-cache
-          Disable the result cache
+      --unsafe-fixes
+          With `--fix`, also apply fixes the engine marks unsafe: they can change what the code
+          does, so review the result.
+          
+          Without it `--fix` applies safe fixes, and also any unsafe fix an engine enables through
+          its own `unsafe_fixes` option. With it, the flag also applies unsafe fixes for this run,
+          overriding that option; without it the option keeps its meaning. A fix an engine only
+          suggests is never applied. A finding offers alternative fixes: at most one is applied.
+
+      --changed-since <REV>
+          Only process the files changed since this revision: those changed between `merge-base(REV,
+          --to)` and `--to` (default `HEAD`), kept only where normal discovery would reach them
+          (excludes, generated files and per-file ignores apply).
+          
+          Committed changes only: staged, unstaged and untracked edits are not in the range. A
+          renamed file counts as its new path and a deleted file is not processed. A range that
+          changed nothing exits 0 with a note. Outside a git repository, with a revision that does
+          not resolve, or in a shallow clone missing the revision or a merge base, the run exits 2
+          instead of processing everything. The run is path-scoped, so the whole-project phase is
+          skipped unless `--workspace always` is given.
 
   -q, --quiet
           Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
@@ -106,8 +114,8 @@ Options:
           download and run progress); warnings still print. Mutually exclusive with `--verbose` and
           `--debug`.
 
-  -j, --jobs <JOBS>
-          Number of parallel jobs (default: all logical cores)
+      --to <REV>
+          End of the `--changed-since` range (default `HEAD`)
 
   -v, --verbose
           Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and
@@ -119,6 +127,22 @@ Options:
           `json`/`toon`), and raise log verbosity to `debug` on stderr.
           
           The top of the verbosity ladder, so it implies `--verbose`.
+
+      --format <FORMAT>
+          Output format
+
+          Possible values:
+          - pretty: Colored, human-oriented output
+          - json:   JSON
+          - toon:   TOON (Token-Oriented Object Notation)
+          
+          [default: pretty]
+
+      --no-cache
+          Disable the result cache
+
+  -j, --jobs <JOBS>
+          Number of parallel jobs (default: all logical cores)
 
       --exclude <GLOB>
           Gitignore-style glob to exclude from discovery (repeatable). Merged with the config's

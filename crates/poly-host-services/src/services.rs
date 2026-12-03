@@ -12,14 +12,13 @@ use poly_frontend_api::wire::{
     ConfigRequest, Engines, RulesRequest, RunCall, RunReply, RunRequest, Schemas, ValidateRequest, WorkspaceRequest,
     encode_failure, service,
 };
-use schemars::generate::SchemaSettings;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::failure::{RunFailure, failure_document};
 use crate::ops;
-use crate::run::{Gate, Verdict};
+use crate::run::Verdict;
 use crate::workspace_guard::WorkspaceGuard;
 
 /// Lists the components for the `components.list` service. The core binary supplies it, since
@@ -250,8 +249,8 @@ impl Services {
                 })
             }
             service::SCHEMAS => encode(&Schemas {
-                lint: root_schema::<LintDocument>()?,
-                format: root_schema::<FormatDocument>()?,
+                lint: poly_core::report::lint_document_schema(),
+                format: poly_core::report::format_document_schema(),
                 poly_toml: poly_core::config_schema::poly_toml_schema(),
             }),
             other => anyhow::bail!("unknown host service `{other}`"),
@@ -302,14 +301,6 @@ fn decode_or_default<T: DeserializeOwned + Default>(request: &[u8]) -> anyhow::R
 
 fn encode<T: Serialize>(reply: &T) -> anyhow::Result<Vec<u8>> {
     serde_json::to_vec(reply).context("the reply does not encode")
-}
-
-/// The draft 2020-12 root schema rmcp generates for output schemas, as a value.
-fn root_schema<T: schemars::JsonSchema>() -> anyhow::Result<Value> {
-    let schema = SchemaSettings::draft2020_12()
-        .into_generator()
-        .into_root_schema_for::<T>();
-    serde_json::to_value(schema).context("the schema does not encode")
 }
 
 fn render_error(error: impl std::fmt::Display) -> anyhow::Error {
@@ -365,23 +356,23 @@ fn workspace_reply(report: &poly_frontend_api::dto::WorkspaceReport) -> anyhow::
 /// A lint run as the three renderings and the error flag. A render failure is an error, never an
 /// empty document: a caller that gets a well-formed empty one cannot tell it from a clean run.
 fn lint_reply(run: &LintRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
-    let document = LintDocument::from_run(run);
+    let document = LintDocument::from_run_with_budget(run, max_skips);
     Ok(RunReply {
-        is_error: Verdict::of_lint(run, max_skips, &Gate::default()).is_error(),
+        is_error: Verdict::from(document.verdict.clone()).is_error(),
         document: serde_json::to_value(&document).map_err(render_error)?,
-        json: poly_core::report::report_lint_json_run(run).map_err(render_error)?,
-        toon: poly_core::report::report_lint_toon_run(run).map_err(render_error)?,
+        json: poly_core::report::render_json(&document).map_err(render_error)?,
+        toon: poly_core::report::render_toon(&document).map_err(render_error)?,
     })
 }
 
 /// A format run, as [`lint_reply`].
 fn format_reply(run: &FormatRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
-    let document = FormatDocument::from_run(run);
+    let document = FormatDocument::from_run_with_budget(run, max_skips);
     Ok(RunReply {
-        is_error: Verdict::of_format(run, max_skips).is_error(),
+        is_error: Verdict::from(document.verdict.clone()).is_error(),
         document: serde_json::to_value(&document).map_err(render_error)?,
-        json: poly_core::report::report_format_json_run(run).map_err(render_error)?,
-        toon: poly_core::report::report_format_toon_run(run).map_err(render_error)?,
+        json: poly_core::report::render_json(&document).map_err(render_error)?,
+        toon: poly_core::report::render_toon(&document).map_err(render_error)?,
     })
 }
 
