@@ -135,6 +135,19 @@ fn needed(paths: &[PathBuf]) -> anyhow::Result<Vec<String>> {
     needed_with(paths, None, &crate::config_sources::resolver()?).map(|(names, _)| names)
 }
 
+/// Load the config that governs the working directory: `config` when given, else the global
+/// `--config`, else discovery. `resolver` resolves the config's `extends` bases.
+pub(crate) fn load_config(
+    config: Option<&std::path::Path>,
+    resolver: &dyn poly_config::BaseConfigResolver,
+) -> anyhow::Result<poly_config::PolyConfig> {
+    let cwd = std::env::current_dir().context("failed to resolve the working directory")?;
+    Ok(match config.or(crate::global().config.as_deref()) {
+        Some(file) => poly_config::PolyConfig::load_file_with(file, resolver)?,
+        None => poly_config::PolyConfig::load_with(&cwd, resolver)?,
+    })
+}
+
 /// The components `paths` need, and the `[components]` policy of the config that governs them.
 /// `config` names a config file; without it the global `--config`, then discovery, applies.
 /// `resolver` resolves the configs' `extends` bases: the CLI's fetches a remote one, the host
@@ -149,11 +162,7 @@ fn needed_with(
     } else {
         paths.to_vec()
     };
-    let cwd = std::env::current_dir().context("failed to resolve the working directory")?;
-    let loaded = match config.or(crate::global().config.as_deref()) {
-        Some(file) => poly_config::PolyConfig::load_file_with(file, resolver)?,
-        None => poly_config::PolyConfig::load_with(&cwd, resolver)?,
-    };
+    let loaded = load_config(config, resolver)?;
     let policy = loaded.components.clone();
     let config: poly_core::Config = loaded.into();
     let names = needed_component_names(poly_component_index::index(), &paths, &config, resolver)?;

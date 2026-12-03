@@ -417,9 +417,61 @@ something is missing. `prune` keeps archives the lock references for any target 
 `--keep-days` (default 30), and clears the staging directories and temporary files an interrupted
 install left behind once they are an hour old (a younger one may belong to a live install);
 `--all` removes every archive. `--dry-run` lists exactly what a real prune removes. A file a loaded
-library still holds (Windows) is reported as `skipped` and left for a later prune. `sync` covers components only; grammars and
-tool downloads are fetched by the run that needs them. `poly doctor` carries a `components` section
+library still holds (Windows) is reported as `skipped` and left for a later prune. `sync` covers components only (`poly fetch` also covers the tools `poly.lock` pins); grammars are fetched by
+the run that needs them. `poly doctor` carries a `components` section
 with the flavor, cache root, installed components and what the current directory needs.
+
+## `poly fetch` — everything a run would download
+
+```text
+poly fetch [--plan] [--platform <TRIPLE>] [--format pretty|json|toon] [PATHS...]
+```
+
+`poly fetch` names, and downloads, the artifacts a run on this repository would otherwise fetch
+lazily: the engine components `poly components status` reports as needed for `PATHS` (default: the
+current directory), and the catalog tools `poly.lock` pins. Use it to warm a cache, build an image or
+prepare an air-gapped host. Grammars, remote `extends` bases, hook sources and host runtimes are not
+covered yet.
+
+- `--plan` prints the manifest and fetches nothing. It never reaches the network: it reads the
+  component lock compiled into the binary and `poly.lock`, and resolves nothing.
+- Without `--plan` the missing artifacts are downloaded and verified into the normal caches (the
+  same digest and origin checks a lazy first run applies). With `--offline` it only checks, and exits
+  `2` naming each artifact that is missing.
+- `--platform` selects the target triple (default: this host). It fails, listing the targets the
+  component lock has, when the lock has no entry for it. A tool is chosen by the same platform
+  (`x86_64-unknown-linux-gnu` is `linux-x86_64`).
+- A tool that is enabled with `install = "auto"` but not locked, or locked at another version than
+  `version` asks for, is listed under `unresolved`; run `poly lock` first. `poly lock` stays the one
+  place tool resolution happens.
+
+`--format json` prints the manifest, so a mirror or image builder can fetch the artifacts itself and
+verify them with the digests:
+
+```json
+{
+  "schema_version": 1,
+  "artifacts": [
+    {
+      "kind": "tool",
+      "name": "tflint",
+      "version": "0.1.0",
+      "platform": "linux-x86_64",
+      "url": "https://github.com/terraform-linters/tflint/releases/download/v0.1.0/tflint_linux_amd64.zip",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "dest": "<cache>/tools/tflint/0.1.0/tflint"
+    }
+  ],
+  "unresolved": [{ "kind": "tool", "name": "golangci-lint", "reason": "not locked; run `poly lock`" }]
+}
+```
+
+`kind` is `component` or `tool`. A component's `platform` is a target triple and its `dest` the
+archive directory in the component cache; a tool's `platform` is the catalog key its asset serves
+(`any` for a platform-independent file). Without `--plan` the document also carries `results`, one
+`{kind, name, action, detail?}` per artifact with `action` one of `present`, `installed`, `repaired`
+or `failed`. A component already linked into the binary needs no download and is not listed. Exit
+`0` when nothing failed, `2` otherwise.
 
 ## `poly lock` — pin remote sources
 
