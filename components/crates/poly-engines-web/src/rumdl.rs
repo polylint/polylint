@@ -9,7 +9,8 @@
 //! keys, which selects the rule-based formatter (apply all auto-fixable rules iteratively until
 //! convergence). MDX always uses the rule-based formatter.
 //!
-//! Optional cross-file link-fragment checking (`cross_file_links = true`) runs rumdl's `MD051`
+//! The lint cache key folds in the state of each relative link target (see [`link_targets`]), so
+//! `MD057` follows the filesystem. Optional cross-file link-fragment checking (`cross_file_links = true`) runs rumdl's `MD051`
 //! workspace check as a project check; see [`links`].
 //!
 //! Config layering: rumdl defaults → opinionated override (line-length 120) → user
@@ -22,6 +23,7 @@
 //! `enable` / `extend_enable` / `disable` keys remain accepted as aliases and are
 //! unioned with their canonical counterparts.
 
+mod link_targets;
 mod links;
 
 use std::borrow::Cow;
@@ -99,7 +101,7 @@ static LANGUAGES: &[Language] = &[Language::Markdown, Language::Mdx];
 
 impl Engine for RumdlEngine {
     fn overridden_hooks(&self) -> u32 {
-        poly_engine_api::desc::hooks::SKIP_REASON
+        poly_engine_api::desc::hooks::SKIP_REASON | poly_engine_api::desc::hooks::LINT_CACHE_SALT
     }
 
     fn name(&self) -> &'static str {
@@ -162,6 +164,11 @@ impl Engine for RumdlEngine {
 
     fn skip_reason(&self, src: &SourceFile) -> Option<Cow<'static, str>> {
         contains_go_template_markdown(&src.content).then_some(Cow::Borrowed(GO_TEMPLATE_SKIP))
+    }
+
+    /// `MD057` reads the filesystem: the cache key folds in whether each relative link target exists.
+    fn lint_cache_salt(&self, src: &SourceFile) -> Option<String> {
+        link_targets::salt(&src.path, &src.content)
     }
 
     fn lint(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
