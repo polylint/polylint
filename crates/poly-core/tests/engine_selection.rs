@@ -179,6 +179,14 @@ fn an_unrecognized_engine_name_fails_the_run() {
     .expect_err("an unknown engine name must fail the run");
     let message = error.to_string();
     assert!(message.contains("ruffs"), "the message must name the input: {message}");
+    let unknown = error
+        .downcast_ref::<poly_core::UnknownEngine>()
+        .expect("the failure is a typed selection error, not a formatted message");
+    assert_eq!(unknown.names, ["ruffs"]);
+    assert!(
+        !unknown.known.is_empty(),
+        "the error names what the run could have planned"
+    );
 }
 
 /// Selection narrows; it never widens. `uncomment` is opt-in, so naming it

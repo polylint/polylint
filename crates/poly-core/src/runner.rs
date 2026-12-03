@@ -57,6 +57,7 @@ use lint_file::lint_one;
 #[cfg(feature = "engine-quality")]
 pub use metrics::{FileMetrics, MetricsRun, metrics_run};
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
+pub use selection::UnknownEngine;
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
 use setup::{lint_setup, source_rule_packs};
