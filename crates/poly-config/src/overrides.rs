@@ -6,13 +6,13 @@
 //! `poly.toml` cascade and `poly.local.toml` — so a nested config resolved later
 //! in the same run sees the same override.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context, bail};
 
 use crate::merge::merge_tables;
 
-static RUN_OVERRIDES: OnceLock<toml::Table> = OnceLock::new();
+static RUN_OVERRIDES: OnceLock<Arc<toml::Table>> = OnceLock::new();
 
 /// Parse one `KEY=VALUE` argument into a nested TOML table.
 ///
@@ -47,20 +47,26 @@ pub fn set_run_overrides(layers: Vec<toml::Table>) {
         merge_tables(&mut merged, layer);
     }
     if !merged.is_empty() {
-        let _ = RUN_OVERRIDES.set(merged);
+        let _ = RUN_OVERRIDES.set(Arc::new(merged));
     }
 }
 
-/// The installed run-scoped overrides, if any.
+/// The run-scoped overrides of the run reading them: those of the
+/// [`RunContext`](crate::RunContext) pinned on this thread, else the installed process-wide ones.
 #[must_use]
-pub fn run_overrides() -> Option<&'static toml::Table> {
-    RUN_OVERRIDES.get()
+pub fn run_overrides() -> Option<Arc<toml::Table>> {
+    crate::run_context::with_pinned(|context| context.overrides_shared()).unwrap_or_else(process_overrides)
+}
+
+/// The overrides [`set_run_overrides`] installed, if any.
+pub(crate) fn process_overrides() -> Option<Arc<toml::Table>> {
+    RUN_OVERRIDES.get().cloned()
 }
 
 /// Merge the installed overrides over `table`.
 pub(crate) fn apply_run_overrides(table: &mut toml::Table) {
     if let Some(overrides) = run_overrides() {
-        merge_tables(table, overrides.clone());
+        merge_tables(table, overrides.as_ref().clone());
     }
 }
 

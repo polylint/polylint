@@ -39,11 +39,6 @@ utils:
   ignore-attribute:
     kind: attribute_item
     regex: '^#\s*\[\s*ignore\b'
-  attribute-or-comment:
-    any:
-      - kind: attribute_item
-      - kind: line_comment
-      - kind: block_comment
   asserting-expression:
     any:
       - kind: macro_invocation
@@ -61,15 +56,21 @@ utils:
         regex: '^([\w]+\s*::\s*)*test_\w+\b'
 rule:
   kind: function_item
-  follows:
+  # tree-sitter-rust 1.28 (the grammar-orchard fork) wraps attributes in an
+  # `attributes` field, so the attribute is read from that field instead of
+  # from the preceding-sibling walk that only saw the wrapper.
+  has:
+    field: attributes
+    stopBy: end
     matches: test-attribute
-    stopBy: { not: { matches: attribute-or-comment } }
   not:
     any:
       - has: { stopBy: end, matches: asserting-expression }
-      - follows:
+      - has:
+          field: attributes
+          stopBy: end
           matches: should-panic-attribute
-          stopBy: { not: { matches: attribute-or-comment } }
-      - follows:
+      - has:
+          field: attributes
+          stopBy: end
           matches: ignore-attribute
-          stopBy: { not: { matches: attribute-or-comment } }
