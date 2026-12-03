@@ -163,7 +163,9 @@ jobs:
           POLY_BIN: ${{ steps.build.outputs.bin }}
         run: |
           set -euo pipefail
-          args=(--poly "$POLY_BIN" --out "$RUNNER_TEMP/harden-reports/repos"
+          # The bundled binary never links the r and sh components and the run has no component lock, so
+          # their files are skipped (and named in a warning) rather than counted as poly failures.
+          args=(--poly "$POLY_BIN" --on-missing skip --out "$RUNNER_TEMP/harden-reports/repos"
             --root /tmp/poly-harden/b --root /tmp/poly-harden/c --root "$RUNNER_TEMP/org")
           [ -z "$HARDEN_ONLY" ] || args+=(--only "$HARDEN_ONLY")
           mise run harden:repos -- "${args[@]}"

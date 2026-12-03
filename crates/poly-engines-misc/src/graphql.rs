@@ -140,17 +140,9 @@ fn syntax_diagnostic(err_msg: String) -> Diagnostic {
         end_line: line,
         end_col: col.saturating_add(1),
     });
-    Diagnostic {
-        engine: "graphql".to_string(),
-        code: Some("syntax".to_string()),
-        severity: Severity::Error,
-        title: err_msg,
-        description: None,
-        span,
-        url: None,
-        fix: vec![],
-        metadata: Default::default(),
-    }
+    Diagnostic::new("graphql", Severity::Error, err_msg)
+        .with_code("syntax".to_owned())
+        .with_span(span)
 }
 
 /// Build [`FormatOptions`] by layering the user's `[fmt.graphql.graphql]` table

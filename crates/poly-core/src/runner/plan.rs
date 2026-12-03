@@ -504,11 +504,12 @@ pub(super) fn plan_engines_with(
         .map(|engine| {
             let cfg = config.engine_config(language, engine.name(), kind);
             let mut args = cache_args(&cfg);
-            if kind == Kind::Lint {
-                let context = engine.run_context(&cfg);
-                if !context.is_empty() {
-                    args.insert("__run_context".to_string(), toml::Value::String(context));
-                }
+            // Part of every cache key, not just lint: a formatter's run context can differ per
+            // run too (a native tool probed through a different executor), and a key that left it
+            // out could serve one run's formatted output to another.
+            let context = engine.run_context(&cfg);
+            if !context.is_empty() {
+                args.insert("__run_context".to_string(), toml::Value::String(context));
             }
             let serialized_args = ResultCache::serialize_args(&args);
             let severity_remap = build_severity_remap(&cfg);

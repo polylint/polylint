@@ -98,6 +98,7 @@ optional = true
 
 [dev-dependencies]
 insta.workspace = true
+jsonschema.workspace = true
 libc.workspace = true
 
 [[test]]

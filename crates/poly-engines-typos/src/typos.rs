@@ -480,20 +480,12 @@ fn typo_to_diagnostic(index: &LineIndex<'_>, typo: typos::Typo<'_>) -> Diagnosti
         format!("`{}` should be `{}`", typo.typo, corrections.join("` or `"))
     };
 
-    Diagnostic {
-        engine: "typos".to_string(),
-        code: Some("typo".to_string()),
-        // Warning, not Error: a single dictionary false positive (a real word
-        // inside an identifier, a short hex/base64 fragment, a domain term not in
-        // the word list) must not fail CI. `poly lint` exits non-zero only on
-        // Error severity, so spell-check findings surface without breaking builds.
-        // Users who want hard failures can raise the severity in config.
-        severity: Severity::Warning,
-        title: message,
-        description: None,
-        url: None,
-        span: Some(index.span(start_byte, end_byte)),
-        fix: Vec::new(),
-        metadata: Default::default(),
-    }
+    // Warning, not Error: a single dictionary false positive (a real word
+    // inside an identifier, a short hex/base64 fragment, a domain term not in
+    // the word list) must not fail CI. `poly lint` exits non-zero only on
+    // Error severity, so spell-check findings surface without breaking builds.
+    // Users who want hard failures can raise the severity in config.
+    Diagnostic::new("typos", Severity::Warning, message)
+        .with_code("typo".to_owned())
+        .with_span(index.span(start_byte, end_byte))
 }

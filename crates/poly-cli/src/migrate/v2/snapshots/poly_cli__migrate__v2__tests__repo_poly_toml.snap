@@ -58,7 +58,6 @@ exclude = [
 [hooks]
 stages = ["pre-commit"]
 
-
 # Each file-scoped builtin inherits `[discovery] exclude`; these lists carry only
 # what is specific to the hook.
 [hooks.builtin]

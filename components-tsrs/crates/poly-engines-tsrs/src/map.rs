@@ -63,22 +63,19 @@ fn is_javascript(base: &str) -> bool {
 }
 
 fn diagnostic(raw: Raw) -> Diagnostic {
-    Diagnostic {
-        engine: ENGINE_NAME.to_owned(),
-        code: Some(format!("TS{}", raw.code)),
-        severity: if raw.error { Severity::Error } else { Severity::Warning },
-        title: raw.message,
-        description: (!raw.chain.is_empty()).then(|| raw.chain.join("\n")),
-        span: raw.span.map(|(start_line, start_col, end_line, end_col)| Span {
-            start_line,
-            start_col,
-            end_line,
-            end_col,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+    Diagnostic::new(
+        ENGINE_NAME.to_owned(),
+        if raw.error { Severity::Error } else { Severity::Warning },
+        raw.message,
+    )
+    .with_code(format!("TS{}", raw.code))
+    .with_description((!raw.chain.is_empty()).then(|| raw.chain.join("\n")))
+    .with_span(raw.span.map(|(start_line, start_col, end_line, end_col)| Span {
+        start_line,
+        start_col,
+        end_line,
+        end_col,
+    }))
 }
 
 #[cfg(test)]

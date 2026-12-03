@@ -125,8 +125,8 @@
 //! an exclusive `FileLock` before mutating the directory tree.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
 
 pub mod checkout;
 mod engine_data;
@@ -135,6 +135,7 @@ pub mod permissions;
 mod presence;
 pub mod private_root;
 mod stat_index;
+mod store;
 
 use presence::PresenceIndex;
 
@@ -146,6 +147,7 @@ pub use stat_index::{
     ContentDigest, FileStat, MAX_CONFIRMED_SCOPES, MAX_RETAINED_SEGMENTS, PathKey, PlanKey, PlanKeyBuilder,
     RACY_WINDOW_NS, Record, Segment, StatIndex, Verdict,
 };
+pub use store::{CacheStore, LocalFastPath, LogOnceStore, MemoryStore};
 
 /// On-disk format version written to the `VERSION` sentinel file.
 ///
@@ -555,20 +557,18 @@ impl SerializedArgs {
 /// `Clone` duplicates the lightweight handle (root path + enabled flag); both
 /// clones address the same on-disk cache directory.
 #[derive(Debug, Clone)]
-pub struct ResultCache {
+pub struct LocalDirStore {
     /// `<platform-cache>/poly/<repo-key>/`
     root: PathBuf,
     enabled: bool,
     present: Arc<PresenceIndex>,
-    stat_indexes: Arc<[OnceLock<StatIndex>; Namespace::ALL.len()]>,
-    /// The checkout the run's files live in, when the cache was opened from
-    /// one ([`ResultCache::open_from`]): stat-index records are then keyed by
-    /// checkout-relative path, so another worktree of the repository can reuse
-    /// them. `None` keys by absolute path.
-    checkout: Option<Arc<checkout::Checkout>>,
+    fast: LocalFastPath,
 }
 
-impl ResultCache {
+/// The former name of [`LocalDirStore`], kept so existing callers compile unchanged.
+pub type ResultCache = LocalDirStore;
+
+impl LocalDirStore {
     /// Open the cache at an explicit `root` directory.
     ///
     /// When `enabled`, creates the full sub-directory tree and writes the
@@ -616,11 +616,10 @@ impl ResultCache {
 
     fn unscanned(root: PathBuf, enabled: bool) -> Self {
         Self {
+            fast: LocalFastPath::new(root.clone(), enabled),
             root,
             enabled,
             present: Arc::new(PresenceIndex::empty()),
-            stat_indexes: Arc::new(std::array::from_fn(|_| OnceLock::new())),
-            checkout: None,
         }
     }
 
@@ -644,7 +643,7 @@ impl ResultCache {
             checkout::remove_legacy_results(&cache_home_with_origin()?.0.join(repo_key(&anchor)), &root);
         }
         let mut cache = Self::open_healed(root, enabled, origin)?;
-        cache.checkout = Some(Arc::new(checkout::Checkout::new(&anchor)));
+        cache.fast.checkout = Some(Arc::new(checkout::Checkout::new(&anchor)));
         Ok(cache)
     }
 
@@ -668,7 +667,7 @@ impl ResultCache {
             );
         }
         let mut cache = Self::open_healed(root.to_path_buf(), enabled, DirOrigin::UserConfigured)?;
-        cache.checkout = Some(Arc::new(checkout::Checkout::new(&repo_anchor(start))));
+        cache.fast.checkout = Some(Arc::new(checkout::Checkout::new(&repo_anchor(start))));
         Ok(cache)
     }
 
@@ -925,58 +924,29 @@ impl ResultCache {
     }
 
     /// Where the stat-validated verdict index for `namespace` lives.
-    /// One per checkout; a cache opened without one keeps the top-level file.
+    #[cfg(test)]
     pub(crate) fn stat_index_path(&self, namespace: Namespace) -> PathBuf {
-        let index = self.root.join("index");
-        let index = match &self.checkout {
-            Some(checkout) => index.join(checkout.index_dir_name()),
-            None => index,
-        };
-        index.join(checkout::index_file_name(namespace))
+        self.fast.stat_index_path(namespace)
     }
 
-    /// The stat-validated verdict index for `namespace`, loaded on first use.
-    /// A disabled cache hands back an index that never hits and never records.
+    /// The stat-validated verdict index for `namespace`; see [`LocalFastPath::stat_index`].
     pub fn stat_index(&self, namespace: Namespace) -> &StatIndex {
-        self.stat_indexes[namespace.slot()].get_or_init(|| {
-            if self.enabled {
-                let own = self.stat_index_path(namespace);
-                let seed = self
-                    .checkout
-                    .as_ref()
-                    .and_then(|_| checkout::newest_sibling_index(&own, namespace));
-                StatIndex::load_seeded(own, seed.as_deref())
-            } else {
-                StatIndex::disabled()
-            }
-        })
+        self.fast.stat_index(namespace)
     }
 
-    /// The [`StatIndex`] key for `path`: checkout-relative inside the checkout this
-    /// cache was opened from, so another worktree finds it; absolute otherwise.
+    /// The [`StatIndex`] key for `path`; see [`LocalFastPath::path_key`].
     pub fn path_key(&self, path: &Path) -> PathKey {
-        PathKey::within(path, self.checkout.as_deref())
+        self.fast.path_key(path)
     }
 
-    /// `stat` `path` for a [`StatIndex`] record, tagged with this cache's checkout
-    /// so a seeded record from another worktree is reused only after its digest
-    /// is checked, never on size and mtime alone (no inode numbers on Windows).
+    /// `stat` `path` for a [`StatIndex`] record; see [`LocalFastPath::file_stat`].
     pub fn file_stat(&self, path: &Path) -> std::io::Result<FileStat> {
-        let stat = FileStat::of(path)?;
-        Ok(match &self.checkout {
-            Some(checkout) => stat.in_checkout(checkout.id()),
-            None => stat,
-        })
+        self.fast.file_stat(path)
     }
 
     /// Persist every verdict recorded this run. Call once, after the run.
     pub fn flush_stat_indexes(&self) -> anyhow::Result<()> {
-        for namespace in Namespace::ALL {
-            if let Some(index) = self.stat_indexes[namespace.slot()].get() {
-                index.flush()?;
-            }
-        }
-        Ok(())
+        self.fast.flush_stat_indexes()
     }
 
     /// Whether this cache is enabled.
@@ -987,6 +957,24 @@ impl ResultCache {
     /// The cache root directory.
     pub fn root(&self) -> &Path {
         &self.root
+    }
+}
+
+impl CacheStore for LocalDirStore {
+    fn get(&self, ns: Namespace, key: &CacheKey) -> Option<Vec<u8>> {
+        LocalDirStore::get(self, ns, key)
+    }
+
+    fn put(&self, ns: Namespace, key: &CacheKey, bytes: &[u8]) -> anyhow::Result<()> {
+        LocalDirStore::put(self, ns, key, bytes)
+    }
+
+    fn local(&self) -> Option<&LocalFastPath> {
+        Some(&self.fast)
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
     }
 }
 

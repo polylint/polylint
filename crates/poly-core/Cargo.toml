@@ -24,7 +24,7 @@ path = "src/lib.rs"
 # Derive `schemars::JsonSchema` on the public report types (Diagnostic, Span,
 # Edit, Severity, LintResult, FormatResult, RunDebug, EngineDebug) so downstream
 # crates (poly-mcp) can expose them as MCP structured tool output. Off by default. ~keep
-schemars = ["dep:schemars", "poly-engine-api/schemars"]
+schemars = ["dep:schemars", "poly-engine-api/schemars", "poly-frontend-api/schemars"]
 
 # Engine families. The core (registry, runner, config, cache, report, tree-sitter generic tier,
 # catalog/native-toolchain tiers) is always compiled; each family below adds its heavy engines.
@@ -113,6 +113,7 @@ poly-engines-python = { workspace = true, optional = true }
 poly-engines-sql = { workspace = true, optional = true }
 poly-engines-typos = { workspace = true, optional = true }
 poly-engines-uncomment = { workspace = true, optional = true }
+poly-frontend-api.workspace = true
 poly-grammar.workspace = true
 rayon.workspace = true
 regex.workspace = true
@@ -140,7 +141,10 @@ zip.workspace = true
 alef-component-runtime.workspace = true
 criterion.workspace = true
 insta.workspace = true
+jsonschema.workspace = true
 owo-colors.workspace = true
+# The document schema drift test needs the schemars derives, which the released core never links. ~keep
+poly-core = { path = ".", features = ["schemars"] }
 poly-engines = { workspace = true, features = ["misc"] }
 proptest.workspace = true
 tracing-subscriber.workspace = true
@@ -167,4 +171,8 @@ harness = false
 
 [[bench]]
 name = "discover_walk"
+harness = false
+
+[[bench]]
+name = "run_control"
 harness = false

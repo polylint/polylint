@@ -98,7 +98,17 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0081](0081-polylint-js-types-published-type-facts.md) | skif's Type-Aware Analysis Is the Published Crate `polylint-js-types` | Accepted |
 | [0082](0082-poly-lock-follows-moved-hook-source-tags.md) | `poly lock` Follows Moved Hook Source Tags | Accepted |
 | [0083](0083-run-context.md) | One Per-Run `RunContext` for Run State and Injected Services | Accepted |
+| [0084](0084-the-result-cache-is-a-store-a-host-can-replace.md) | The Result Cache Is a Store a Host Can Replace | Accepted |
+| [0085](0085-whole-project-results-in-the-lint-document.md) | Whole-Project Results in the Lint Document | Accepted |
+| [0086](0086-versioned-json-output-schemas.md) | Versioned JSON Schemas for the Lint and Format Documents | Accepted |
+| [0087](0087-stable-rule-ids-and-finding-fingerprints.md) | Stable Rule Ids and Finding Fingerprints | Accepted |
+| [0088](0088-fix-applicability-and-alternative-fixes.md) | Fix Applicability and Alternative Fixes | Accepted |
+| [0089](0089-run-verdict-and-reason-kinds-in-the-document.md) | Run Verdict and Reason Kinds in the Document | Accepted |
+| [0091](0091-changed-since-narrows-a-run-to-a-revision-range.md) | `--changed-since` Narrows a Run to a Revision Range | Accepted |
+| [0093](0093-poly-metrics-per-symbol-document.md) | `poly metrics`: A Per-Symbol Metrics Document | Accepted |
 | [0097](0097-grammar-cache-and-mirror-under-polys-settings.md) | The Grammar Cache and Mirror Follow poly's Settings | Accepted |
+| [0099](0099-tool-executor.md) | A `ToolExecutor` Seam for the Tools a Run Starts | Accepted |
+| [0100](0100-run-cancellation-and-deadline.md) | Run Cancellation and Deadline | Accepted |
 
 ## Conventions
 
