@@ -7,20 +7,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
-### Changed
-
-- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
-  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
-  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
-  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
-  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
-  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
-
-### Fixed
-
-- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
-  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
-  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
 ### Breaking changes
 
 - **`Diagnostic`, `Edit` and the report structs are `#[non_exhaustive]`.** `poly_engine_api::engine::{Diagnostic, Edit}`
@@ -46,6 +32,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   of being omitted. Ids follow `<engine>/<code>`, and `<engine>:<language>/<code>` for an engine registered for several
   languages; stable ids on findings themselves (#268) are not part of this change. Engines gain an optional
   `RuleCatalog` facet (ADR 0072) to opt in.
+- **A failed component load can be retried or reset.** `ComponentHost::reset` returns a component's failed slot to unloaded so
+  its next use loads it again, and `reset_all` does that for every component; `HostOptions::retries` and `retry_delay` add a
+  bounded, off-by-default retry policy that also covers a panic during load. (ADR 0039)
 - **Quality findings carry their measured value in `metadata`.** `file-too-long`, `function-too-long`,
   `type-too-long`, `too-many-parameters`, `nesting-too-deep` and `cyclomatic-complexity` now set `value`, `threshold`,
   `unit` (`lines`, `params`, `depth` or `complexity`) and `symbol` (the enclosing function, method or type; absent for
@@ -89,7 +78,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   its line text changes. Both are optional additive fields on `Diagnostic` (`with_rule_id`, `with_fingerprint`), in the
   JSON and TOON documents and, as trailing optional fields, on the component wire; components that send neither keep
   working. See ADR 0087.
-### Added
 
 - **The `--format json` documents are versioned and have published schemas.** `poly lint` and `poly fmt` JSON
   documents, and the MCP lint and format structured output, now always carry `schema_version` (`1`) and `poly_version`
@@ -130,7 +118,25 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
   executor. `RunContext` gains `extension::<T>()` (ADR 0099).
 
+### Changed
+
+- **A catalog tool without a recipe reports its failures under the rule code `failed`.** The file-level finding gains
+  `code = "failed"` and `metadata.granularity = "file"` (still no span), so it can be addressed by
+  `poly: allow-file[failed]` and `[per-file-ignores]`. A line-scoped `poly: allow[failed]` cannot suppress a spanless
+  finding; it needs the file-scoped form. Findings from recipe-tier tools are unchanged, and results cached before this
+  change are not served.
+- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
+  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
+  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
+  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
+  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
+  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
+
 ### Fixed
+
+- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
+  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
+  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
 
 - **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
   files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
