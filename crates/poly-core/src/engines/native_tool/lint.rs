@@ -106,22 +106,18 @@ pub(crate) fn parse_shellcheck_json(engine_name: &str, json: &str) -> anyhow::Re
 
 /// Normalize one shellcheck finding.
 pub(super) fn comment_to_diagnostic(engine_name: &str, c: ShellcheckComment) -> Diagnostic {
-    Diagnostic {
-        engine: engine_name.to_owned(),
-        code: Some(format!("SC{}", c.code)),
-        severity: shellcheck_level_to_severity(&c.level),
-        title: c.message,
-        description: None,
-        url: None,
-        span: Some(Span {
-            start_line: c.line,
-            start_col: c.column,
-            end_line: c.end_line,
-            end_col: c.end_column,
-        }),
-        fix: Vec::new(),
-        metadata: Default::default(),
-    }
+    Diagnostic::new(
+        engine_name.to_owned(),
+        shellcheck_level_to_severity(&c.level),
+        c.message,
+    )
+    .with_code(format!("SC{}", c.code))
+    .with_span(Span {
+        start_line: c.line,
+        start_col: c.column,
+        end_line: c.end_line,
+        end_col: c.end_column,
+    })
 }
 
 /// Pipe `src.content` through `shellcheck --format=json1 -` and parse the
