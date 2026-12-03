@@ -1,4 +1,4 @@
-//! Stamps the stable `rule_id` and `fingerprint` of every finding of a run (ADR 0095).
+//! Stamps the stable `rule_id` and `fingerprint` of every finding of a run (ADR 0087).
 //!
 //! Engines never compute either: a component that predates the fields sends neither, and a fingerprint
 //! computed per engine would not be uniform. The runner stamps them once, after the findings of a file are

@@ -28,7 +28,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   every engine. The fingerprint is the same on every machine and when the finding moves to another line, and changes when
   its line text changes. Both are optional additive fields on `Diagnostic` (`with_rule_id`, `with_fingerprint`), in the
   JSON and TOON documents and, as trailing optional fields, on the component wire; components that send neither keep
-  working. See ADR 0095.
+  working. See ADR 0087.
 
 ### Fixed
 

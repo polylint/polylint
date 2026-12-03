@@ -615,7 +615,7 @@ pub struct Diagnostic {
     pub rule_id: Option<String>,
     /// Identity of the finding across runs (`poly1:<hex>`): stable when the finding moves to
     /// another line, different when its line text changes. Set by the runner, never by an engine
-    /// (ADR 0095).
+    /// (ADR 0087).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub fingerprint: Option<String>,
 }

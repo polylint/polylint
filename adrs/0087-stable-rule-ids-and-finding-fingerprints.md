@@ -1,4 +1,4 @@
-# 0095 — Stable Rule Ids and Finding Fingerprints
+# 0087 — Stable Rule Ids and Finding Fingerprints
 
 - Status: Accepted
 - Date: 2026-12-02

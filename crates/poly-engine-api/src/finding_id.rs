@@ -1,4 +1,4 @@
-//! Stable identities for findings: the rule id and the fingerprint (ADR 0095).
+//! Stable identities for findings: the rule id and the fingerprint (ADR 0087).
 //!
 //! The runner stamps both onto every [`Diagnostic`](crate::engine::Diagnostic); engines may set a
 //! rule id of their own, and never a fingerprint. This module is the pure part: the spelling of an

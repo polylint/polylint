@@ -97,7 +97,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0080](0080-engines-keep-their-own-cache-in-polys-cache.md) | Engines Keep Their Own Cache in poly's Cache | Accepted |
 | [0081](0081-polylint-js-types-published-type-facts.md) | skif's Type-Aware Analysis Is the Published Crate `polylint-js-types` | Accepted |
 | [0082](0082-poly-lock-follows-moved-hook-source-tags.md) | `poly lock` Follows Moved Hook Source Tags | Accepted |
-| [0095](0095-stable-rule-ids-and-finding-fingerprints.md) | Stable Rule Ids and Finding Fingerprints | Accepted |
+| [0087](0087-stable-rule-ids-and-finding-fingerprints.md) | Stable Rule Ids and Finding Fingerprints | Accepted |
 
 ## Conventions
 
