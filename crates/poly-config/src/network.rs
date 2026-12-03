@@ -37,10 +37,17 @@ pub fn set_offline(value: bool) {
     }
 }
 
+/// Whether the run reading it must not touch the network: the answer of the
+/// [`RunContext`](crate::RunContext) pinned on this thread, else [`process_offline`].
+#[must_use]
+pub fn offline() -> bool {
+    crate::run_context::with_pinned(|context| context.offline()).unwrap_or_else(process_offline)
+}
+
 /// Whether the process must not touch the network: [`set_offline`] was called
 /// with `true`, or `POLY_OFFLINE` is set to anything but a falsey word.
 #[must_use]
-pub fn offline() -> bool {
+pub(crate) fn process_offline() -> bool {
     OFFLINE.load(Ordering::Relaxed) || env_flag(OFFLINE_ENV)
 }
 
