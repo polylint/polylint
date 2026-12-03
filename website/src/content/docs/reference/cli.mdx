@@ -74,6 +74,23 @@ and `--max-skips`.
 | `--exclude <GLOB>` | Exclude paths from discovery. Repeatable; merged with `[discovery] exclude`. An unanchored glob matches at any depth — lead with `/` to anchor it to the config directory. |
 | `--include-excluded` | Check explicitly named files or directory roots even when excluded. Overrides `[discovery] force_exclude`. Exclusions below an included directory remain active. |
 
+### Changed files
+
+| Flag | Effect |
+| --- | --- |
+| `--changed-since <REV>` | Process only the files changed between `merge-base(<REV>, --to)` and `--to`, where normal discovery reaches them: `[discovery] exclude`, generated-file handling and `[per-file-ignores]` still apply. A rename counts as the new path; a deleted file is not processed. |
+| `--to <REV>` | The end of the range (default `HEAD`). Requires `--changed-since`. |
+
+The range is **committed changes only**: staged, unstaged and untracked edits are not part of it. It cannot be combined with
+named paths. A change-scoped run is a path-scoped run: the whole-project phase is skipped (with the same note) unless
+`--workspace always` is given, and cross-file analysis stays off, as for any narrowed run
+([ADR 0026](https://github.com/polylint/polylint/blob/main/adrs/0026-cross-file-analysis-stages.md)).
+
+A range that changed no existing file exits `0` with `note: no changed files between <REV> and <to>`. Outside a git repository,
+with a revision that does not resolve, or in a shallow clone that lacks the revision or a merge base, the run exits `2` and
+names the cause; it never falls back to processing everything. When the two revisions share no merge base in a full clone, the
+direct `<REV>..<to>` range is used and a note says so. Fix a shallow clone with `git fetch --unshallow` (or a deeper `--depth`).
+
 ### Run-scoped overrides
 
 | Flag | Effect |

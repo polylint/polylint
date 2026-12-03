@@ -23,6 +23,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **`poly lint --changed-since <rev> [--to <rev>]`, also `poly fmt`.** Processes only the files changed between
+  `merge-base(<rev>, <to>)` and `<to>` (default `HEAD`), where normal discovery reaches them, so excludes, generated files
+  and `[per-file-ignores]` still apply. Committed changes only: staged, unstaged and untracked edits are not in the range.
+  The run is path-scoped (the whole-project phase is skipped unless `--workspace always`). An empty range exits 0 with a
+  note; outside a git repository, with an unresolvable revision or in a shallow clone missing the revision or a merge base
+  it exits 2. See ADR 0091.
 - **A `verdict` object and typed reason kinds in the `--format json` / `toon` document.** `verdict` carries `status`
   (`clean`, `findings` or `not_verified`, the outcome the exit code reports), `findings` (true even when the run is
   not verified, so errors in some files and findings in others report both) and `reasons`, each with a closed `kind`

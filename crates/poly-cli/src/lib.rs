@@ -16,6 +16,7 @@ use crate::missing_paths::reject_missing_paths;
 pub mod adr_cmd;
 pub mod auto_lock;
 pub mod cache_cmd;
+mod changed_since;
 pub mod cli;
 pub mod commit;
 mod component_notes;
@@ -132,6 +133,23 @@ pub enum OutputFormat {
 pub struct CommonArgs {
     /// Files or directories to process (default: current directory).
     pub paths: Vec<PathBuf>,
+
+    /// Only process the files changed since this revision: those changed between
+    /// `merge-base(REV, --to)` and `--to` (default `HEAD`), kept only where normal
+    /// discovery would reach them (excludes, generated files and per-file ignores apply).
+    ///
+    /// Committed changes only: staged, unstaged and untracked edits are not in the range.
+    /// A renamed file counts as its new path and a deleted file is not processed. A range
+    /// that changed nothing exits 0 with a note. Outside a git repository, with a revision
+    /// that does not resolve, or in a shallow clone missing the revision or a merge base,
+    /// the run exits 2 instead of processing everything. The run is path-scoped, so the
+    /// whole-project phase is skipped unless `--workspace always` is given.
+    #[arg(long, value_name = "REV", conflicts_with = "paths")]
+    pub changed_since: Option<String>,
+
+    /// End of the `--changed-since` range (default `HEAD`).
+    #[arg(long, value_name = "REV", requires = "changed_since")]
+    pub to: Option<String>,
 
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
@@ -388,7 +406,8 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // path-scoped meant a repo whose CI ran `poly lint .` quietly got the weaker
     // check for several sessions and reported itself clean on that basis —
     // silent under-checking, the expensive failure direction.
-    let narrowed_to_paths = !common.paths.is_empty() && !any_path_is_workspace_root(&common.paths);
+    let narrowed_to_paths =
+        common.changed_since.is_some() || (!common.paths.is_empty() && !any_path_is_workspace_root(&common.paths));
     let path_scoped = narrowed_to_paths && !force_workspace;
     // Loaded *before* the per-file run, not after it: the per-file tier decides
     // there and then whether a file's language went unlinted, and a run that is
@@ -749,10 +768,10 @@ fn prepare(common: &CommonArgs) -> Result<(Vec<PathBuf>, Config, RunOptions), Ex
 fn prepare_with_poly(
     common: &CommonArgs,
 ) -> Result<(Vec<PathBuf>, Config, RunOptions, poly_config::PolyConfig), ExitCode> {
-    let paths = if common.paths.is_empty() {
-        vec![PathBuf::from(".")]
-    } else {
-        common.paths.clone()
+    let paths = match changed_since::selected_paths(common)? {
+        Some(changed) => changed,
+        None if common.paths.is_empty() => vec![PathBuf::from(".")],
+        None => common.paths.clone(),
     };
     reject_missing_paths(&paths)?;
     install_set_overrides(&common.set)?;
