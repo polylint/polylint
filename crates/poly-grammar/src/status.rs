@@ -110,19 +110,47 @@ fn fetch_missing(names: &[String]) -> Result<(), String> {
 }
 
 fn inspect(name: &str, downloaded: &[String]) -> GrammarState {
-    if !tree_sitter_language_pack::has_language(name) {
+    inspect_with(
+        tree_sitter_language_pack::has_language(name),
+        downloaded.iter().any(|installed| installed == name),
+        || tree_sitter_language_pack::has_parser(name),
+        || ensure_trusted(false),
+    )
+}
+
+/// The state of a grammar from the two facts that need no load (`known`, `cached`) and two probes
+/// called only when the decision reaches them.
+///
+/// `loadable` answers [`tree_sitter_language_pack::has_parser`], which loads the library it finds,
+/// so `trust` must decide first: a cache this release cannot vouch for never reaches the loader.
+fn inspect_with(
+    known: bool,
+    cached: bool,
+    loadable: impl FnOnce() -> bool,
+    trust: impl FnOnce() -> Result<(), GateError>,
+) -> GrammarState {
+    if !known {
         return GrammarState::Unknown;
     }
-    if !tree_sitter_language_pack::has_parser(name) {
+    if !cached {
+        // Outside the download cache, `loadable` can only answer for a grammar compiled into the
+        // binary or one in the build's own library directory; neither is the gate's to judge.
+        return if loadable() {
+            GrammarState::Bundled
+        } else {
+            GrammarState::Missing
+        };
+    }
+    // The name has a library in the download cache, so it is the gate's to judge before anything
+    // loads it. A refusal outranks a missing library: establishing that the cache holds no parser
+    // would itself need the load the gate forbids.
+    if let Err(GateError::Untrusted(reason) | GateError::Unavailable(reason)) = trust() {
+        return GrammarState::Untrusted(reason);
+    }
+    if !loadable() {
         return GrammarState::Missing;
     }
-    if !downloaded.iter().any(|installed| installed == name) {
-        return GrammarState::Bundled;
-    }
-    match ensure_trusted(false) {
-        Ok(()) => GrammarState::Installed,
-        Err(GateError::Untrusted(reason) | GateError::Unavailable(reason)) => GrammarState::Untrusted(reason),
-    }
+    GrammarState::Installed
 }
 
 #[cfg(test)]

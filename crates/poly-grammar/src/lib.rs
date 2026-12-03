@@ -221,19 +221,27 @@ pub fn prefetch(names: &[&str]) -> Result<(), GrammarError> {
     tree_sitter_language_pack::prefetch(names).map_err(|error| classify(&names.join(", "), &error))
 }
 
-/// The digest gate over the grammars among `names` that come from the pack's cache; one compiled
-/// into the binary needs none.
+/// The digest gate over a grammar that is, or may become, a library in the pack's download cache;
+/// one compiled into the binary needs none.
 fn require_trusted(names: &[&str]) -> Result<(), GrammarError> {
+    let offline = poly_config::network::offline();
     let downloaded = tree_sitter_language_pack::downloaded_languages();
-    // A name the pack knows and that has a library in the download cache must pass the digest
-    // gate. `has_language` (a static table) is safe; `has_parser` is not, because it loads the
-    // library it finds, so it is never part of this decision. An unknown name is settled by
-    // `get_language` as `Unknown` without touching the gate.
-    let from_cache = |name: &str| tree_sitter_language_pack::has_language(name) && downloaded.iter().any(|d| d == name);
-    let Some(name) = names.iter().copied().find(|name| from_cache(name)) else {
+    // `has_language` (a static table) is safe. `has_parser` loads the library it finds, so it is
+    // consulted only for a name absent from the download cache, where there is nothing to load:
+    // `true` then means a grammar compiled into the binary, `false` one the pack would download.
+    // An unknown name is settled by `get_language` as `Unknown` without touching the gate.
+    let known = |name: &str| tree_sitter_language_pack::has_language(name);
+    let cached = |name: &str| downloaded.iter().any(|d| d == name);
+    let needs_the_gate = |name: &str| {
+        if !known(name) || cached(name) {
+            return known(name);
+        }
+        !offline && !tree_sitter_language_pack::has_parser(name)
+    };
+    let Some(name) = names.iter().copied().find(|name| needs_the_gate(name)) else {
         return Ok(());
     };
-    gate::ensure_trusted(!poly_config::network::offline()).map_err(|error| match error {
+    gate::ensure_trusted(!offline).map_err(|error| match error {
         gate::GateError::Untrusted(reason) => GrammarError::Untrusted {
             name: name.to_owned(),
             reason,
