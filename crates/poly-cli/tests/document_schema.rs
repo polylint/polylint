@@ -1,4 +1,4 @@
-//! `poly config schema --kind …` and the documents it describes (ADR 0083).
+//! `poly config schema --kind …` and the documents it describes (ADR 0086).
 //!
 //! The documents are produced by the real binary over a small repository, so a field added to a
 //! document without its schema fails here as well as in the drift test of `poly-core`.

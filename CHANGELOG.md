@@ -16,7 +16,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `schemas/format-document.v1.schema.json`, kept in step with the types by a test, and `poly config schema --kind
   poly-toml|lint-document|format-document` prints them (default `poly-toml`). The MCP `schemas.output` call returns the
   same files. Additive changes keep `schema_version`; a removed or retyped field bumps it, and the previous version stays
-  documented for one minor series (ADR 0083).
+  documented for one minor series (ADR 0086).
 
 ### Fixed
 

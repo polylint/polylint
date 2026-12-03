@@ -15,7 +15,7 @@
 //! differently.
 //!
 //! The document carries a `schema_version` and the producing `poly_version`, and its shape is
-//! published as a committed JSON Schema (ADR 0083).
+//! published as a committed JSON Schema (ADR 0086).
 
 use serde::Serialize;
 
@@ -75,7 +75,7 @@ fn no_discovery_notes(report: &DiscoveryReport) -> bool {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct LintDocument {
     /// Version of this document's shape. Always present; additive changes keep it, a removed or
-    /// retyped field bumps it (ADR 0083). Names the committed schema the document validates
+    /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
     /// against: `schemas/{kind}-document.v<N>.schema.json`.
     #[cfg_attr(feature = "schemars", schemars(extend("const" = 1)))]
     pub schema_version: u32,
@@ -170,7 +170,7 @@ impl LintDocument {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct FormatDocument {
     /// Version of this document's shape. Always present; additive changes keep it, a removed or
-    /// retyped field bumps it (ADR 0083). Names the committed schema the document validates
+    /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
     /// against: `schemas/{kind}-document.v<N>.schema.json`.
     #[cfg_attr(feature = "schemars", schemars(extend("const" = 1)))]
     pub schema_version: u32,

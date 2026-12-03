@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "schema_version": {
-      "description": "Version of this document's shape. Always present; additive changes keep it, a removed or\nretyped field bumps it (ADR 0083). Names the committed schema the document validates\nagainst: `schemas/{kind}-document.v<N>.schema.json`.",
+      "description": "Version of this document's shape. Always present; additive changes keep it, a removed or\nretyped field bumps it (ADR 0086). Names the committed schema the document validates\nagainst: `schemas/{kind}-document.v<N>.schema.json`.",
       "type": "integer",
       "format": "uint32",
       "minimum": 0,

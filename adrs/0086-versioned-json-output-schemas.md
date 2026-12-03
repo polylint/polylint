@@ -1,4 +1,4 @@
-# 0083 — Versioned JSON Schemas for the Lint and Format Documents
+# 0086 — Versioned JSON Schemas for the Lint and Format Documents
 
 - Status: Accepted
 - Date: 2026-12-02

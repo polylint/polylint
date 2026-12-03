@@ -1,4 +1,4 @@
-//! The published JSON Schemas of the lint and format documents (ADR 0083).
+//! The published JSON Schemas of the lint and format documents (ADR 0086).
 //!
 //! The schemas are committed under `schemas/` and embedded with `include_str!`, so the binary
 //! prints them without `schemars` in the build and without network access, identically in every

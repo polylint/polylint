@@ -1,4 +1,4 @@
-//! The committed JSON Schemas of the lint and format documents must match the types (ADR 0083).
+//! The committed JSON Schemas of the lint and format documents must match the types (ADR 0086).
 //!
 //! Compared as parsed JSON: `poly fmt` owns the committed files' layout. Regenerate with
 //! `UPDATE_SCHEMA=1 cargo test -p poly-core --test document_schema`.
@@ -53,7 +53,7 @@ fn committed_format_document_schema_matches_generated() {
 fn the_file_names_carry_the_schema_version() {
     assert_eq!(
         SCHEMA_VERSION, 1,
-        "bumping the version adds new .v<N> files, see ADR 0083"
+        "bumping the version adds new .v<N> files, see ADR 0086"
     );
 }
 
