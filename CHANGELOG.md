@@ -26,7 +26,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - **The agent plugin resolves poly through npm before any download (ADR 0107).** `scripts/mcp-launch.sh`
   keeps the pinned-version check on a cached or `PATH` binary, then runs exactly
   `@polylint/polylint@<pin>` through `npx` — the same prebuilt binaries in per-platform packages — and
-  downloads a release archive only when that is unavailable. Homebrew now runs only with
+  downloads a release archive only when that is unavailable. An unreachable npm registry falls
+  through to the archive instead of ending startup. Homebrew now runs only with
   `POLY_LAUNCHER=brew`, so `auto` never mutates the host package manager, and `POLY_LAUNCHER` also
   accepts `npx`. The launcher's repository constant points at `polylint/polylint`. The npm package
   declares the MCP Registry identity in `mcpName`, a root `server.json` describes the entry, and

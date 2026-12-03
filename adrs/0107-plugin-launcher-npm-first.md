@@ -27,9 +27,10 @@ an `mcpName` equal to the entry name.
 - **Tier order is cached/`PATH` binary → exact npm package → explicit `brew` → download.** The cached
   binary or the one on `PATH` wins whenever it reports at least `PINNED_VERSION`; otherwise the
   launcher runs `npx --yes @polylint/polylint@<exact pin>`, which resolves the per-platform optional
-  dependency. `npx` needs `node` and `npx` on `PATH`; when either is missing the tier is skipped.
-  npm's update notifier, fund and audit notices are disabled so only the server protocol reaches
-  stdout.
+  dependency. `npx` needs `node` and `npx` on `PATH`; when either is missing the tier is skipped. The
+  package is resolved through a `--version` probe before `npx` replaces the launcher process, so an
+  unreachable registry falls through to the archive tier instead of ending startup. npm's update
+  notifier, fund and audit notices are disabled so only the server protocol reaches stdout.
 - **`brew` runs only when explicitly requested.** `POLY_LAUNCHER=auto|npx|brew|download` selects the
   tier; `auto` never installs through Homebrew, because that mutates the host package manager. The
   GitHub archive download stays the last resort, and every failure path names the npm command first.

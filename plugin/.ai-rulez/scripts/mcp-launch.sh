@@ -71,11 +71,20 @@ fi
 # works wherever an npm registry (or mirror) is reachable and needs no curl, wget or brew. Both
 # bins (poly, polylint) map to one script and npx resolves the one named like the unscoped package.
 # npm writes install progress to stderr only; the update notifier, fund and audit notices are off
-# so nothing but the server's own protocol reaches stdout. ~keep
+# so nothing but the server's own protocol reaches stdout.
+#
+# The package is resolved through `--version` first, and only a successful run execs npx. Exec'ing
+# straight away would make an unreachable registry fatal in auto mode: npm's failure would replace
+# the launcher and the archive tier below could never run. The probe's stdout is captured, so the
+# only bytes npx writes to the server's stdout after this point are the server's own. ~keep
 if want npx && have node && have npx; then
   log "running ${NPM_PACKAGE}@${PINNED_VERSION} via npx ..."
   export npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
-  exec npx --yes "${NPM_PACKAGE}@${PINNED_VERSION}" "$@"
+  if npx_version="$(npx --yes "${NPM_PACKAGE}@${PINNED_VERSION}" --version 2>/dev/null)" &&
+    [[ "$npx_version" == *"$PINNED_VERSION"* ]]; then
+    exec npx --yes "${NPM_PACKAGE}@${PINNED_VERSION}" "$@"
+  fi
+  log "npx could not run ${NPM_PACKAGE}@${PINNED_VERSION}; trying the next source"
 fi
 
 if want_explicit brew && have brew; then

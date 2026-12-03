@@ -114,13 +114,32 @@ make_broken_cli() {
 cached_binary() { printf '%s/bin/%s' "$PLUGIN_ROOT" "$BINARY_NAME"; }
 
 # node and an npx that announces itself and echoes argv one line per argument, so a test can see
-# exactly which package spec and which forwarded arguments the launcher handed to npx.
+# exactly which package spec and which forwarded arguments the launcher handed to npx. The
+# `--version` probe answers with the pinned version, which is what makes the launcher exec npx.
 make_npx() {
 	xberg_stub node 'exit 0'
 	xberg_stub npx \
+		"if [ \"\$1\" = \"--version\" ] || [ \"\$3\" = \"--version\" ]; then printf '%s\\n' '${PINNED_VERSION}'; exit 0; fi" \
 		"printf 'NPX:ran\\n'" \
 		'for a in "$@"; do printf "NPX[%s]\n" "$a"; done' \
 		'exit 0'
+}
+
+# An npx that exists but cannot serve the package: npm is unreachable, or the package it resolves
+# is not the pinned release. Both must reach the next tier instead of ending the launcher.
+make_failing_npx() {
+	local reported="${1:-}"
+	xberg_stub node 'exit 0'
+	if [ -n "$reported" ]; then
+		xberg_stub npx \
+			"if [ \"\$1\" = \"--version\" ] || [ \"\$3\" = \"--version\" ]; then printf '%s\\n' '${reported}'; exit 0; fi" \
+			"printf 'NPX:ran\\n'" \
+			'exit 0'
+	else
+		xberg_stub npx \
+			"printf 'npm ERR! network\\n' >&2" \
+			'exit 1'
+	fi
 }
 
 # --- launcher selection -------------------------------------------------------------------------
@@ -326,6 +345,27 @@ make_npx() {
 	xberg_assert_status 0
 	[[ "$output" == *"NPX:ran"* ]]
 	xberg_assert_trace_empty
+}
+
+@test "mcp-launch should_fall_through_when_npx_cannot_reach_the_registry" {
+	make_failing_npx
+	launch
+
+	xberg_assert_status 1
+	[[ "$output" != *"NPX:ran"* ]]
+	xberg_assert_output_contains "npx could not run ${NPM_PACKAGE}@${PINNED_VERSION}"
+	# Reaching the end proves the failed npm tier did not replace the launcher; a later tier is
+	# still allowed to run. ~keep
+	xberg_assert_output_contains "could not locate or install"
+}
+
+@test "mcp-launch should_fall_through_when_npx_reports_the_wrong_version" {
+	make_failing_npx "0.0.1"
+	launch
+
+	xberg_assert_status 1
+	[[ "$output" != *"NPX:ran"* ]]
+	xberg_assert_output_contains "npx could not run ${NPM_PACKAGE}@${PINNED_VERSION}"
 }
 
 @test "mcp-launch should_not_fall_back_to_download_or_brew_when_npx_is_requested_but_unavailable" {
