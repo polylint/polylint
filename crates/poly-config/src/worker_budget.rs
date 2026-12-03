@@ -98,6 +98,11 @@ impl WorkerBudget {
             if state.queue.front() == Some(&ticket) && state.in_use + slots <= state.capacity {
                 state.queue.pop_front();
                 state.in_use += slots;
+                drop(state);
+                // The head left, so the waiter behind it may be grantable now and would otherwise
+                // sleep until this run released its slots. The front check still decides who is
+                // served, so arrival order is unchanged.
+                self.released.notify_all();
                 return WorkerSlots {
                     budget: Arc::clone(self),
                     slots,

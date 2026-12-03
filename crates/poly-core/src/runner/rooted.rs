@@ -89,7 +89,11 @@ fn run_unpinned<T: Relativize + Send>(
     body: impl FnOnce(&[PathBuf]) -> anyhow::Result<T> + Send,
 ) -> anyhow::Result<T> {
     let jobs = effective_jobs(opts.jobs);
-    if super::ensure_global_pool(jobs) {
+    // A call from the main thread runs its parallel iterators on the global pool, which is what
+    // `ensure_global_pool` sized. A call from inside a rayon worker may be on another pool — a
+    // host's, with a worker count of its own — and rayon does not say which pool a worker belongs
+    // to, so a nested run is given a pool of its own rather than silently using that one.
+    if rayon::current_thread_index().is_none() && super::ensure_global_pool(jobs) {
         return body(paths);
     }
     let pool = plain_pool(jobs)?;

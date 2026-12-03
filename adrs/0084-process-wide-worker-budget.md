@@ -26,8 +26,9 @@ rather than a poly one. `POLY_JOBS` did not exist; `-j/--jobs` was the only poly
   arriving behind it. The process has one instance, created by `process_budget` on the first ask;
   a later, smaller capacity lowers it, and slots already granted stay granted until their run ends.
 - **It lives on the per-run container.** `RunContext::builder(trust).workers(n)` (ADR 0083) asks
-  for the budget; a builder without it has none. `RunContext` carries the `Arc<WorkerBudget>`, and
-  a run reads it through `RunContext::worker_budget`. The budget is not a field of `RunOptions`.
+  for the budget; a builder without it has none unless `POLY_JOBS` names one, which sizes the
+  budget to that cap (see below). `RunContext` carries the `Arc<WorkerBudget>`, and a run reads it
+  through `RunContext::worker_budget`. The budget is not a field of `RunOptions`.
 - **A rooted run reserves before it builds its pool.** It asks for its `jobs` (rayon's default when
   unset), is granted at most the budget's capacity, sizes the pool to exactly the granted slots,
   and releases them when the run ends. With a budget of K, the live pools of concurrent rooted

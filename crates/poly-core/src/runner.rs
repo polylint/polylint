@@ -735,6 +735,9 @@ where
 const WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 
 static POOL_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Whether this process installed its own global pool. `build_global` fails when a host already
+/// did, and that pool's size is not ours to claim.
+static POOL_OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The result cache of the run: `[cache] dir` when the config names one, else the cache of the run's
 /// root, the process working directory or the root [`rooted`] entered (a child started there would
@@ -762,9 +765,11 @@ pub(super) fn ensure_global_pool(jobs: Option<usize>) -> bool {
         {
             builder = builder.num_threads(n);
         }
-        let _ = builder.build_global();
+        // A host that already built the process pool makes this fail; its size is whatever the host
+        // chose, so the request cannot be honoured and the run gets a pool of its own.
+        POOL_OURS.store(builder.build_global().is_ok(), Ordering::Release);
     });
-    POOL_JOBS.load(Ordering::Acquire) == jobs.unwrap_or(0)
+    POOL_OURS.load(Ordering::Acquire) && POOL_JOBS.load(Ordering::Acquire) == jobs.unwrap_or(0)
 }
 
 // These tests lint real Python/JS/... sources, so they need every engine family.

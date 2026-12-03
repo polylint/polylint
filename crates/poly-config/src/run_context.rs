@@ -56,7 +56,9 @@ pub struct RunContext {
 impl RunContext {
     /// A context for a library caller. `trust` is required so the caller always states whether a
     /// repository's exec-capable keys are honoured. Offline mode is off and no overrides apply
-    /// until the builder says otherwise; the process flags and environment are not consulted.
+    /// until the builder says otherwise; the process flags are not consulted. The environment is
+    /// not either, with one exception: `POLY_JOBS` caps the worker budget of a builder that never
+    /// calls [`RunContextBuilder::workers`], so a host can bound every run without touching code.
     #[must_use]
     pub fn builder(trust: TrustMode) -> RunContextBuilder {
         RunContextBuilder {
