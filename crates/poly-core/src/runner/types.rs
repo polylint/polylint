@@ -113,6 +113,15 @@ pub struct RunOptions {
     /// the run reports are spelled relative to it. `poly hooks` roots a `lint` or `fmt`
     /// hook at the staged snapshot this way instead of starting a child.
     pub root: Option<PathBuf>,
+    /// The per-run state and policy (trust mode, offline mode, `--set` overrides) that replace the
+    /// process-wide statics for this run. `None` — the CLI's default — reads the process's, exactly as
+    /// before.
+    ///
+    /// With a context the run executes on a worker pool of its own, every worker of which has the
+    /// context pinned, so overlapping runs in one process cannot see each other's. A caller that
+    /// loads the run's [`Config`](crate::Config) should do so with the context entered
+    /// ([`RunContext::enter`](poly_config::RunContext::enter)), so the load reads it too.
+    pub context: Option<Arc<poly_config::RunContext>>,
     /// A host and index standing in for the embedded ones. Test seam; not part of the supported
     /// API.
     #[doc(hidden)]
@@ -395,9 +404,20 @@ pub struct FormatError {
 /// change to the other.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct LintError {
     /// File that could not be linted.
     pub path: PathBuf,
     /// The engine's error, already flattened to a message.
     pub message: String,
+}
+
+impl LintError {
+    /// A failure to lint `path`, with the engine's flattened error `message`.
+    pub fn new(path: impl Into<PathBuf>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
 }

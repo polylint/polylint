@@ -7,8 +7,36 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`Diagnostic`, `Edit` and the report structs are `#[non_exhaustive]`.** `poly_engine_api::engine::{Diagnostic, Edit}`
+  and `poly_core::{SkippedFile, LintError, DegradedTool, SuppressedDiagnostic}` plus `report::{RunSummary,
+  LintDocument, FormatDocument}` can no longer be built with a struct literal or matched exhaustively outside their
+  crate, so a field added later is not a breaking change. Build them with the new constructors:
+  `Diagnostic::new(engine, severity, title)` with `with_code`, `with_description`, `with_span`, `with_url`, `with_fix`
+  and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored, missing_components)`;
+  and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
+  `Diagnostic { engine, code, severity, title, description, span, url, fix, metadata }` with
+  `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
+  `Span` stays a plain struct.
+
+### Added
+
+- **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
+  `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
+  the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots
+  the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
+  uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
+  (ADR 0083).
+
 ### Fixed
 
+- **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
+  files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
+  and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
+  exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
+  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree — that
+  check runs only with `[engines.rumdl] cross_file_links = true` and `MD051` enabled, and is otherwise off.
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
   whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
   backtick guard now applies to scripts only, where it protects template literals.

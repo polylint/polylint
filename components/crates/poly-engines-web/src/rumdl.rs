@@ -9,7 +9,8 @@
 //! keys, which selects the rule-based formatter (apply all auto-fixable rules iteratively until
 //! convergence). MDX always uses the rule-based formatter.
 //!
-//! Optional cross-file link-fragment checking (`cross_file_links = true`) runs rumdl's `MD051`
+//! The lint cache key folds in the state of each relative link target (see [`link_targets`]), so
+//! `MD057` follows the filesystem. Optional cross-file link-fragment checking (`cross_file_links = true`) runs rumdl's `MD051`
 //! workspace check as a project check; see [`links`].
 //!
 //! Config layering: rumdl defaults → opinionated override (line-length 120) → user
@@ -22,6 +23,7 @@
 //! `enable` / `extend_enable` / `disable` keys remain accepted as aliases and are
 //! unioned with their canonical counterparts.
 
+mod link_targets;
 mod links;
 
 use std::borrow::Cow;
@@ -99,7 +101,7 @@ static LANGUAGES: &[Language] = &[Language::Markdown, Language::Mdx];
 
 impl Engine for RumdlEngine {
     fn overridden_hooks(&self) -> u32 {
-        poly_engine_api::desc::hooks::SKIP_REASON
+        poly_engine_api::desc::hooks::SKIP_REASON | poly_engine_api::desc::hooks::LINT_CACHE_SALT
     }
 
     fn name(&self) -> &'static str {
@@ -162,6 +164,11 @@ impl Engine for RumdlEngine {
 
     fn skip_reason(&self, src: &SourceFile) -> Option<Cow<'static, str>> {
         contains_go_template_markdown(&src.content).then_some(Cow::Borrowed(GO_TEMPLATE_SKIP))
+    }
+
+    /// `MD057` reads the filesystem: the cache key folds in whether each relative link target exists.
+    fn lint_cache_salt(&self, src: &SourceFile) -> Option<String> {
+        link_targets::salt(&src.path, &src.content)
     }
 
     fn lint(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
@@ -563,29 +570,18 @@ fn map_warning(w: &LintWarning, engine: &str) -> Diagnostic {
         .fix
         .as_ref()
         .filter(|_| w.rule_name.as_deref() != Some(MD038))
-        .map(|f| Edit {
-            start_byte: f.range.start,
-            end_byte: f.range.end,
-            replacement: f.replacement.clone(),
-        })
+        .map(|f| Edit::new(f.range.start, f.range.end, f.replacement.clone()))
         .into_iter()
         .collect();
-    Diagnostic {
-        engine: engine.to_owned(),
-        code: w.rule_name.clone(),
-        severity,
-        title: w.message.clone(),
-        description: None,
-        url: None,
-        span: Some(Span {
+    Diagnostic::new(engine.to_owned(), severity, w.message.clone())
+        .with_code(w.rule_name.clone())
+        .with_span(Span {
             start_line: w.line as u32,
             start_col: w.column as u32,
             end_line: w.end_line as u32,
             end_col: w.end_column as u32,
-        }),
-        fix,
-        metadata: Default::default(),
-    }
+        })
+        .with_fix(fix)
 }
 
 #[cfg(test)]

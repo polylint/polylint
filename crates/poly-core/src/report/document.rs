@@ -37,6 +37,7 @@ use crate::runner::{
 /// [`checked`](Self::checked) against the file count it expected.
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct RunSummary {
     /// Files the run inspected and had rules for.
     ///
@@ -54,6 +55,19 @@ pub struct RunSummary {
     pub missing_components: usize,
 }
 
+impl RunSummary {
+    /// A summary of `checked` inspected files, `skipped` skipped, `errored` failed, and
+    /// `missing_components` downloadable components the run needed and could not use.
+    pub fn new(checked: usize, skipped: usize, errored: usize, missing_components: usize) -> Self {
+        Self {
+            checked,
+            skipped,
+            errored,
+            missing_components,
+        }
+    }
+}
+
 fn is_zero(count: &usize) -> bool {
     *count == 0
 }
@@ -69,6 +83,7 @@ fn no_discovery_notes(report: &DiscoveryReport) -> bool {
 /// A whole lint run, as a machine consumer sees it.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct LintDocument {
     /// Per-file results, including synthetic entries for files the run failed
     /// on or declined, which carry no diagnostics of their own.
@@ -138,12 +153,12 @@ impl LintDocument {
             discovery: run.discovery.clone(),
             suppressed: run.suppressed.clone(),
             degraded: run.degraded.clone(),
-            summary: RunSummary {
-                checked: run.checked,
-                skipped: run.skipped.len(),
-                errored: run.errors.len(),
-                missing_components: run.components.missing.len(),
-            },
+            summary: RunSummary::new(
+                run.checked,
+                run.skipped.len(),
+                run.errors.len(),
+                run.components.missing.len(),
+            ),
             configs: run.configs.clone(),
             components: run.components.clone(),
         }
@@ -154,6 +169,7 @@ impl LintDocument {
 /// [`LintDocument`], field for field and for the same reasons.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct FormatDocument {
     /// Per-file results, including synthetic entries for failed and declined
     /// files.
@@ -199,12 +215,12 @@ impl FormatDocument {
             skipped: run.skipped.clone(),
             degraded: run.degraded.clone(),
             discovery: run.discovery.clone(),
-            summary: RunSummary {
-                checked: run.checked,
-                skipped: run.skipped.len(),
-                errored: run.errors.len(),
-                missing_components: run.components.missing.len(),
-            },
+            summary: RunSummary::new(
+                run.checked,
+                run.skipped.len(),
+                run.errors.len(),
+                run.components.missing.len(),
+            ),
             configs: run.configs.clone(),
             components: run.components.clone(),
         }

@@ -117,17 +117,7 @@ fn the_language_is_part_of_the_key() {
 fn an_empty_payload_means_nothing_found_and_findings_round_trip() {
     assert!(decode_payload(&[]).is_some_and(|found| found.is_empty()));
     assert_eq!(encode_payload(&[]), Vec::<u8>::new());
-    let finding = Diagnostic {
-        engine: "ruff".to_owned(),
-        code: Some("F401".to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title: "unused".to_owned(),
-        description: None,
-        span: None,
-        url: None,
-        fix: Vec::new(),
-        metadata: Default::default(),
-    };
+    let finding = Diagnostic::new("ruff", crate::engine::Severity::Warning, "unused").with_code("F401".to_owned());
     let round_tripped = decode_payload(&encode_payload(std::slice::from_ref(&finding))).unwrap();
     assert_eq!(round_tripped.len(), 1);
     assert_eq!(round_tripped[0].code, finding.code);
@@ -378,21 +368,11 @@ mod narrowed_lint {
             if !self.finds || !src.content.starts_with('x') {
                 return Ok(Vec::new());
             }
-            Ok(vec![Diagnostic {
-                engine: self.name.to_owned(),
-                code: Some("F001".to_owned()),
-                severity: Severity::Warning,
-                title: "rename x".to_owned(),
-                description: None,
-                url: None,
-                span: None,
-                fix: vec![Edit {
-                    start_byte: 0,
-                    end_byte: 1,
-                    replacement: "y".to_owned(),
-                }],
-                metadata: BTreeMap::new(),
-            }])
+            Ok(vec![
+                Diagnostic::new(self.name.to_owned(), Severity::Warning, "rename x")
+                    .with_code("F001".to_owned())
+                    .with_fix(vec![Edit::new(0, 1, "y")]),
+            ])
         }
     }
 
