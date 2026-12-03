@@ -61,11 +61,12 @@ A change to what is hashed or how changes the algorithm tag, so a consumer can t
 ### Wire
 
 `WireDiagnostic` gains `rule_id` and `fingerprint` as its last two fields, both `#[serde(default)]`. The encoding is
-positional (ADR 0058), and a decoder fills missing trailing fields with their defaults, so a finding from a component
-built before them (nine fields) still decodes, and the host derives both values. The protocol version is bumped to
-4: a positional decoder cannot skip a longer trailing array, so a protocol-3 host would fail every response from a
-component built against this change. The handshake compares the version, so the mismatch is rejected at load time
-instead of at the first finding.
+positional (ADR 0058), and a decoder fills missing trailing fields with their defaults, so a nine-field array still
+decodes. That tolerance is a decoder property, not a compatibility path: the protocol version is bumped to 4, and the
+handshake compares it, so a component built against protocol 3 is rejected at load time, before the host can derive
+its ids, and must be rebuilt against protocol 4. The bump is also required in the other direction: a positional
+decoder cannot skip a longer trailing array, so a protocol-3 host would fail every response from a component built
+against this change.
 
 ## Consequences
 

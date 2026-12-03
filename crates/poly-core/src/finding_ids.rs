@@ -85,9 +85,35 @@ fn slash_path(path: &Path, base: Option<&Path>) -> String {
         .join("/")
 }
 
+/// `components` with `.` dropped and every `..` cancelling the normal component before it.
+///
+/// A `..` with nothing to cancel (at the root, after a prefix, or leading a relative path) is kept: it
+/// cannot be resolved without the working directory. Resolving lexically keeps two spellings of one
+/// directory from producing two fingerprints for the same file.
+fn normalized<'a>(components: &[Component<'a>]) -> Vec<Component<'a>> {
+    let mut resolved = Vec::with_capacity(components.len());
+    for component in components {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => match resolved.last() {
+                Some(Component::Normal(_)) => {
+                    resolved.pop();
+                }
+                Some(Component::RootDir | Component::Prefix(_)) => {}
+                _ => resolved.push(*component),
+            },
+            _ => resolved.push(*component),
+        }
+    }
+    resolved
+}
+
 /// `path` made relative to `base`, walking up with `..` where they diverge.
+///
+/// `base` is normalized first so equivalent spellings of one run root (a trailing `..` segment)
+/// produce one relative path, and therefore one fingerprint.
 fn relative_to(base: &Path, path: &Path) -> std::path::PathBuf {
-    let base_components: Vec<Component<'_>> = base.components().collect();
+    let base_components = normalized(&base.components().collect::<Vec<_>>());
     let target: Vec<Component<'_>> = path.components().collect();
     let common = base_components
         .iter()

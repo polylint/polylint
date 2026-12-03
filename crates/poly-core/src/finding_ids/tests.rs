@@ -51,6 +51,25 @@ fn a_target_outside_the_root_is_relative_to_it_with_parent_components() {
     );
 }
 
+#[test]
+fn equivalent_run_root_spellings_agree_on_the_relative_path() {
+    let project = Path::new("/work/project/a.py");
+    let plain = relative_to(Path::new("/work/tools"), project);
+    let dotted = relative_to(Path::new("/work/tools/../tools"), project);
+    assert_eq!(plain, dotted);
+    assert_eq!(plain, PathBuf::from("../project/a.py"));
+
+    let inside = Path::new("/work/tools/src/a.py");
+    assert_eq!(
+        relative_to(Path::new("/work/tools/../tools"), inside),
+        PathBuf::from("src/a.py")
+    );
+    assert_eq!(
+        slash_path(inside, Some(Path::new("/work/tools"))),
+        slash_path(inside, Some(Path::new("/work/tools/../tools")))
+    );
+}
+
 fn fingerprints(diagnostics: &[Diagnostic]) -> Vec<String> {
     diagnostics.iter().map(|d| d.fingerprint.clone().unwrap()).collect()
 }
