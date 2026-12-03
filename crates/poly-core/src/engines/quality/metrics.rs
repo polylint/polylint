@@ -43,10 +43,11 @@ pub fn check_file_too_long(src: &SourceFile, threshold: i64, out: &mut Vec<Diagn
         1,
         lines as u32,
         1,
+        measured(lines, threshold, "lines", None),
     ));
 }
 
-fn count_lines(content: &str) -> usize {
+pub(super) fn count_lines(content: &str) -> usize {
     if content.is_empty() {
         return 0;
     }
@@ -64,7 +65,7 @@ fn count_lines(content: &str) -> usize {
 pub fn check_definitions(
     grammar: &str,
     root: Node,
-    source: &[u8],
+    content: &str,
     language: &Language,
     settings: &Settings,
     out: &mut Vec<Diagnostic>,
@@ -77,12 +78,13 @@ pub fn check_definitions(
         return;
     }
 
-    let Some(defs) = definitions::collect(grammar, root, source) else {
+    let Some(defs) = definitions::collect(grammar, root, content.as_bytes()) else {
         return;
     };
 
     for def in defs {
         let lines = def.end_row - def.start_row + 1;
+        let symbol = super::symbol::text(content, def.name);
         match def.kind {
             DefKind::Function => {
                 if settings.function_too_long.enabled && (lines as i64) > settings.function_too_long.threshold {
@@ -96,6 +98,7 @@ pub fn check_definitions(
                         1,
                         (def.end_row + 1) as u32,
                         1,
+                        measured(lines, settings.function_too_long.threshold, "lines", symbol),
                     ));
                 }
                 if settings.too_many_parameters.enabled
@@ -113,6 +116,7 @@ pub fn check_definitions(
                         1,
                         (def.start_row + 1) as u32,
                         1,
+                        measured(count, settings.too_many_parameters.threshold, "params", symbol),
                     ));
                 }
             }
@@ -125,6 +129,7 @@ pub fn check_definitions(
                         1,
                         (def.end_row + 1) as u32,
                         1,
+                        measured(lines, settings.type_too_long.threshold, "lines", symbol),
                     ));
                 }
             }
@@ -138,18 +143,26 @@ pub fn check_definitions(
 ///
 /// `max` is the configured ceiling, reported alongside the measured depth so
 /// the message names the threshold a reader would have to change.
-pub fn nesting_diagnostic(finding: &super::nesting::NestingFinding, index: &LineIndex<'_>, max: i64) -> Diagnostic {
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some("nesting-too-deep".to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title: format!("nesting depth is {} (max {max})", finding.depth),
-        description: Some("extract a helper function to flatten this branch".to_owned()),
-        span: Some(span_of(index, finding.start_byte, finding.end_byte)),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }
+pub fn nesting_diagnostic(
+    finding: &super::nesting::NestingFinding,
+    index: &LineIndex<'_>,
+    content: &str,
+    max: i64,
+) -> Diagnostic {
+    Diagnostic::new(
+        "quality",
+        crate::engine::Severity::Warning,
+        format!("nesting depth is {} (max {max})", finding.depth),
+    )
+    .with_code("nesting-too-deep".to_owned())
+    .with_description("extract a helper function to flatten this branch".to_owned())
+    .with_span(span_of(index, finding.start_byte, finding.end_byte))
+    .with_metadata(measured(
+        finding.depth,
+        max,
+        "depth",
+        super::symbol::text(content, finding.symbol),
+    ))
 }
 
 /// Like [`nesting_diagnostic`], the configured ceiling is carried into the
@@ -159,19 +172,42 @@ pub fn nesting_diagnostic(finding: &super::nesting::NestingFinding, index: &Line
 pub fn complexity_diagnostic(
     finding: &super::complexity::ComplexityFinding,
     index: &LineIndex<'_>,
+    content: &str,
     max: i64,
 ) -> Diagnostic {
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some("cyclomatic-complexity".to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title: format!("cyclomatic complexity is {} (max {max})", finding.complexity),
-        description: Some("split this function into smaller pieces".to_owned()),
-        span: Some(span_of(index, finding.start_byte, finding.end_byte)),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
+    Diagnostic::new(
+        "quality",
+        crate::engine::Severity::Warning,
+        format!("cyclomatic complexity is {} (max {max})", finding.complexity),
+    )
+    .with_code("cyclomatic-complexity".to_owned())
+    .with_description("split this function into smaller pieces".to_owned())
+    .with_span(span_of(index, finding.start_byte, finding.end_byte))
+    .with_metadata(measured(
+        finding.complexity,
+        max,
+        "complexity",
+        super::symbol::text(content, finding.symbol),
+    ))
+}
+
+/// The `value`, `threshold`, `unit` and (for a function or type) `symbol` metadata keys every
+/// measured-value finding carries beside its title.
+fn measured(
+    value: usize,
+    threshold: i64,
+    unit: &str,
+    symbol: Option<&str>,
+) -> std::collections::BTreeMap<String, String> {
+    let mut metadata = std::collections::BTreeMap::from([
+        ("value".to_owned(), value.to_string()),
+        ("threshold".to_owned(), threshold.to_string()),
+        ("unit".to_owned(), unit.to_owned()),
+    ]);
+    if let Some(symbol) = symbol {
+        metadata.insert("symbol".to_owned(), symbol.to_owned());
     }
+    metadata
 }
 
 /// Build a 1-based [`crate::engine::Span`] covering the byte range
@@ -181,23 +217,24 @@ pub(super) fn span_of(index: &LineIndex<'_>, start: usize, end: usize) -> crate:
     index.span(start, end)
 }
 
-fn diagnostic(code: &str, title: String, start_line: u32, start_col: u32, end_line: u32, end_col: u32) -> Diagnostic {
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some(code.to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title,
-        description: None,
-        span: Some(crate::engine::Span {
+fn diagnostic(
+    code: &str,
+    title: String,
+    start_line: u32,
+    start_col: u32,
+    end_line: u32,
+    end_col: u32,
+    metadata: std::collections::BTreeMap<String, String>,
+) -> Diagnostic {
+    Diagnostic::new("quality", crate::engine::Severity::Warning, title)
+        .with_code(code.to_owned())
+        .with_span(crate::engine::Span {
             start_line,
             start_col,
             end_line,
             end_col,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }
+        })
+        .with_metadata(metadata)
 }
 
 #[cfg(test)]

@@ -175,22 +175,14 @@ fn served(paths: &[&Path], cached: bool) -> Vec<PathBuf> {
 }
 
 fn finding(code: &str) -> Diagnostic {
-    Diagnostic {
-        engine: ENGINE.to_owned(),
-        code: Some(code.to_owned()),
-        severity: Severity::Error,
-        title: code.to_owned(),
-        description: None,
-        span: Some(Span {
+    Diagnostic::new(ENGINE.to_owned(), Severity::Error, code.to_owned())
+        .with_code(code.to_owned())
+        .with_span(Span {
             start_line: 1,
             start_col: 1,
             end_line: 1,
             end_col: 1,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+        })
 }
 
 fn write(root: &Path, name: &str, contents: &str) {

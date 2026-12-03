@@ -28,7 +28,7 @@ use poly_config::v2::{ComponentInstallPolicy, OnMissing};
 use poly_frontend_api::dto::FailureKind;
 use poly_frontend_api::dto::{
     CacheFreedReport, CacheStatsReport, ConfigProblem, PartialValidation, RulesReport, ValidateReport, ValidatedFile,
-    WorkspaceReport, WorkspaceToolReport,
+    WorkspaceReport,
 };
 use poly_frontend_api::wire::{InstallMode, RunCall, RunRequest};
 
@@ -372,6 +372,82 @@ fn rules_wire_via_component(
     }
 }
 
+/// Every lint engine's rules for `poly rules list --all`: the registry's in-process inventories
+/// ([`poly_core::rule_listing::engine_rule_listing`]) with the ast-grep engine's rules, resolved
+/// under `config` exactly as [`rules_report_for`] resolves them.
+///
+/// An engine that cannot enumerate its rules is listed with `enumerable: false`. When the ast-grep
+/// rules cannot be resolved (its component is not installed and `config` forbids installing it),
+/// that engine is listed the same way with the failure as its reason, so the rest of the
+/// inventory still answers.
+pub fn all_rules_report_for(resolved: &Config, dirs: &[String]) -> AllRulesReport {
+    use poly_core::rule_listing::{EngineRules, ListedRule, engine_rule_listing, rule_id};
+
+    let mut engines = engine_rule_listing();
+    let astgrep = match rules_report_for(resolved, dirs, false, None) {
+        Ok(report) => (
+            report.dirs,
+            report.builtin_pack_enabled,
+            EngineRules {
+                engine: ASTGREP_ENGINE.to_string(),
+                languages: Vec::new(),
+                enumerable: true,
+                reason: None,
+                rules: report
+                    .rules
+                    .into_iter()
+                    .map(|rule| ListedRule {
+                        id: rule_id(ASTGREP_ENGINE, None, &rule.id),
+                        engine: ASTGREP_ENGINE.to_string(),
+                        language: Some(rule.language),
+                        default_severity: rule.default_severity,
+                        description: None,
+                        url: None,
+                    })
+                    .collect(),
+            },
+        ),
+        Err(error) => (
+            if dirs.is_empty() {
+                resolved.rules_dirs.clone()
+            } else {
+                dirs.to_vec()
+            },
+            resolved.rules_builtin_pack,
+            EngineRules {
+                engine: ASTGREP_ENGINE.to_string(),
+                languages: Vec::new(),
+                enumerable: false,
+                reason: Some(format!("{error:#}")),
+                rules: Vec::new(),
+            },
+        ),
+    };
+    let (dirs, builtin_pack_enabled, astgrep) = astgrep;
+    engines.retain(|engine| engine.engine != ASTGREP_ENGINE);
+    engines.push(astgrep);
+    engines.sort_by(|a, b| a.engine.cmp(&b.engine));
+    AllRulesReport {
+        dirs,
+        builtin_pack_enabled,
+        engines,
+    }
+}
+
+/// The name of the ast-grep engine, whose rules come from rule files and not from the engine.
+const ASTGREP_ENGINE: &str = "astgrep";
+
+/// The `poly rules list --all` document ([`all_rules_report_for`]).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AllRulesReport {
+    /// Rule directories searched for the ast-grep engine's user rules.
+    pub dirs: Vec<String>,
+    /// Whether poly's built-in ast-grep rule pack is enabled.
+    pub builtin_pack_enabled: bool,
+    /// One record per lint engine, sorted by name.
+    pub engines: Vec<poly_core::rule_listing::EngineRules>,
+}
+
 /// The one conversion from the engine's report to the frontend DTO.
 pub fn rules_report_from_wire(dirs: Vec<String>, wire: poly_component_protocol::WireRulesReport) -> RulesReport {
     use poly_frontend_api::dto::{RuleInfo, RuleTestOutcome};
@@ -545,27 +621,12 @@ fn run_planned(
         },
         false,
     )?;
-    Ok(WorkspaceReport {
-        passed: outcome.passed,
-        fixed: fix,
-        tools: outcome
-            .tools
-            .iter()
-            .map(|tool| WorkspaceToolReport {
-                id: tool.id.clone(),
-                failed: tool.failed,
-                cached: tool.cached,
-                output: String::from_utf8_lossy(&tool.output).into_owned(),
-            })
-            .collect(),
-        untrusted: outcome.untrusted.then(|| poly_workspace::UNTRUSTED_SKIP.to_owned()),
-        // `passed` with no tools reads as a pass; say when nothing ran.
-        notes: if planned || outcome.untrusted {
-            Vec::new()
-        } else {
-            vec![NOTHING_PLANNED.to_owned()]
-        },
-    })
+    let mut report = outcome.to_report(fix);
+    // `passed` with no tools reads as a pass; say when nothing ran.
+    if !planned && !outcome.untrusted {
+        report.notes.push(NOTHING_PLANNED.to_owned());
+    }
+    Ok(report)
 }
 
 /// Lint what `call` names and run the whole-project phase, as `poly lint` does: the per-file

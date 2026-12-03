@@ -44,7 +44,7 @@ pub(super) fn run<T: Relativize + Send>(
     let mut builder = rayon::ThreadPoolBuilder::new()
         .stack_size(WORKER_STACK_SIZE)
         .start_handler(move |_| pin(pinned_root.clone(), pinned_context.clone(), pinned_tree.clone()));
-    if let Some(jobs) = opts.jobs.filter(|&jobs| jobs > 0) {
+    if let Some(jobs) = poly_config::sandbox::effective_jobs(opts.jobs).filter(|&jobs| jobs > 0) {
         builder = builder.num_threads(jobs);
     }
     let pool = builder
@@ -113,13 +113,13 @@ impl<'a> Prefix<'a> {
         Self { root, text }
     }
 
-    fn path(&self, path: &mut PathBuf) {
+    pub(super) fn path(&self, path: &mut PathBuf) {
         if let Ok(relative) = path.strip_prefix(self.root) {
             *path = relative.to_path_buf();
         }
     }
 
-    fn text(&self, text: &mut String) {
+    pub(super) fn text(&self, text: &mut String) {
         if text.contains(&self.text) {
             *text = text.replace(&self.text, "");
         }

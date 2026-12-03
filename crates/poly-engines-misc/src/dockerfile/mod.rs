@@ -437,17 +437,9 @@ fn make_diag(
     message: impl Into<String>,
     span: Option<EngineSpan>,
 ) -> Diagnostic {
-    Diagnostic {
-        engine: engine.to_owned(),
-        code: Some(code.to_owned()),
-        severity,
-        title: message.into(),
-        description: None,
-        span,
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }
+    Diagnostic::new(engine.to_owned(), severity, message)
+        .with_code(code.to_owned())
+        .with_span(span)
 }
 
 // ---------------------------------------------------------------------------

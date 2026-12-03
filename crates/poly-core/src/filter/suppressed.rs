@@ -48,6 +48,7 @@ pub enum SuppressionReason {
 /// can see that poly had no rule name to report.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct SuppressedDiagnostic {
     /// File the dropped diagnostic was reported against.
     pub path: PathBuf,
@@ -56,19 +57,32 @@ pub struct SuppressedDiagnostic {
     pub code: Option<String>,
     /// The mechanism that dropped it.
     pub reason: SuppressionReason,
+    /// The id of the engine that produced the diagnostic. Not serialized: the SARIF writer needs it
+    /// to name the rule and the JSON document has never carried it.
+    #[serde(skip)]
+    pub engine: String,
+    /// The diagnostic's severity. Not serialized, like [`engine`](Self::engine).
+    #[serde(skip)]
+    pub severity: crate::engine::Severity,
+    /// The diagnostic's title. Not serialized, like [`engine`](Self::engine).
+    #[serde(skip)]
+    pub title: String,
+    /// The diagnostic's span, when it had one. Not serialized, like [`engine`](Self::engine).
+    #[serde(skip)]
+    pub span: Option<crate::engine::Span>,
 }
 
 impl SuppressedDiagnostic {
     /// Record `diagnostic` as dropped from `path` by `reason`.
-    pub(crate) fn new(
-        path: &std::path::Path,
-        diagnostic: &crate::engine::Diagnostic,
-        reason: SuppressionReason,
-    ) -> Self {
+    pub fn new(path: &std::path::Path, diagnostic: &crate::engine::Diagnostic, reason: SuppressionReason) -> Self {
         Self {
             path: path.to_path_buf(),
             code: diagnostic.code.clone(),
             reason,
+            engine: diagnostic.engine.clone(),
+            severity: diagnostic.severity,
+            title: diagnostic.title.clone(),
+            span: diagnostic.span,
         }
     }
 }

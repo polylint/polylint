@@ -123,7 +123,10 @@
 //! A non-zero exit is a per-file error, never a silently unchanged file: the file is
 //! reported as failed rather than counted as formatted.
 
+use std::borrow::Cow;
+
 use poly_engine_api::options::OptionsExt;
+use poly_engine_api::tool_executor::ToolRunConfig;
 use tracing::warn;
 
 use crate::config::EngineConfig;
@@ -292,13 +295,24 @@ impl NativeToolEngine {
 
     /// Returns the probed version string, or `None` when the tool is absent.
     ///
-    /// Memoised in a static `OnceLock`; subsequent calls within the same
-    /// process are free.
-    fn probed_version(&self) -> Option<&'static str> {
-        self.role
-            .probe_lock()
-            .get_or_init(|| probe_tool(self.role.spec()))
-            .as_deref()
+    /// Memoised in a static `OnceLock` for the process, so later calls are free. A run whose
+    /// context sets tool settings (an executor or budgets) probes through them and memoises in
+    /// its own [`ProbeMemo`](poly_engine_api::tool_executor::ProbeMemo) instead, because the
+    /// process-wide answer belongs to a local run with the default budgets.
+    fn probed_version(&self) -> Option<Cow<'static, str>> {
+        let spec = self.role.spec();
+        match ToolRunConfig::current() {
+            Some(config) => config
+                .probes()
+                .get_or_probe(&format!("native:{}", spec.probe_binary()), || probe_tool(spec))
+                .map(Cow::Owned),
+            None => self
+                .role
+                .probe_lock()
+                .get_or_init(|| probe_tool(spec))
+                .as_deref()
+                .map(Cow::Borrowed),
+        }
     }
 
     /// shfmt indents as the file's `.editorconfig` says, unless the table sets the indentation
@@ -318,7 +332,7 @@ impl NativeToolEngine {
         }
         provision::select(
             self.role.spec(),
-            self.probed_version(),
+            self.probed_version().as_deref(),
             provision::install_auto(cfg),
             &spec::SHELLCHECK_DOWNLOAD,
             provision::catalog_download,
@@ -408,10 +422,26 @@ impl Engine for NativeToolEngine {
     /// A downloaded `shellcheck` is keyed by its own version and build, not by the host's
     /// (absent) one, so results never cross between binaries.
     fn run_context(&self, cfg: &EngineConfig) -> String {
-        match self.shellcheck(cfg) {
+        let mut context = match self.shellcheck(cfg) {
             Some(selected) if !selected.salt.is_empty() => selected.salt,
             _ => crate::host_hooks::run_context(self.host_hook(), cfg),
+        };
+        // The probed version is part of the tool's identity. When a run supplies its own executor,
+        // that probe is run-scoped, so the key must be too; otherwise two runs with different tool
+        // versions would share cached output.
+        if let Some(config) = ToolRunConfig::current() {
+            let spec = self.role.spec();
+            let probed = config
+                .probes()
+                .get_or_probe(&format!("native:{}", spec.probe_binary()), || probe_tool(spec))
+                .unwrap_or_else(|| "absent".to_owned());
+            if context.is_empty() {
+                context = format!("executor:{probed}");
+            } else {
+                context = format!("{context} | executor:{probed}");
+            }
         }
+        context
     }
 
     /// `enabled` is uniform across every wrapped toolchain binary — a native

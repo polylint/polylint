@@ -36,6 +36,7 @@ const COVERAGE: &[(&str, Coverage)] = &[
     ("no-cache", Param("no_cache")),
     ("jobs", Param("jobs")),
     ("fix-generated", Param("fix_generated")),
+    ("unsafe-fixes", Param("unsafe_fixes")),
     ("config", Param("config")),
     ("debug", Param("debug")),
     ("format", Param("format")),
@@ -48,6 +49,16 @@ const COVERAGE: &[(&str, Coverage)] = &[
         "exit-nonzero-on-fix",
         Excluded("no exit codes over MCP; `results[].changed` says what was rewritten"),
     ),
+    (
+        "changed-since",
+        Excluded("CLI only for now: the MCP tools take explicit `paths`"),
+    ),
+    ("to", Excluded("the end of the `--changed-since` range")),
+    (
+        "report-scope",
+        Excluded("CLI only: scopes a `--changed-since` run, which the MCP tools do not take"),
+    ),
+    ("hunk-context", Excluded("widens `--report-scope hunks`")),
     ("check", Excluded("removed flag, kept hidden for its error message")),
     ("timings", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
@@ -60,6 +71,10 @@ const COVERAGE: &[(&str, Coverage)] = &[
     (
         "trust",
         Excluded("never: the server enforces trust so a model cannot widen it"),
+    ),
+    (
+        "sandbox",
+        Excluded("server-wide: `poly --sandbox mcp` or `POLY_SANDBOX=1`; a client cannot switch it per call"),
     ),
     (
         "set",
@@ -119,7 +134,7 @@ fn every_cli_flag_is_a_parameter_or_excluded_with_a_reason() {
     let fix_only: BTreeSet<String> = fix.difference(&check).cloned().collect();
     assert_eq!(
         fix_only,
-        BTreeSet::from(["fix_generated".to_owned()]),
+        BTreeSet::from(["fix_generated".to_owned(), "unsafe_fixes".to_owned()]),
         "`fix` takes `check`'s parameters plus the ones only a write reads"
     );
     assert!(check.is_subset(&fix), "`check` takes nothing `fix` lacks: {check:?}");
@@ -178,6 +193,10 @@ const STATE_COVERAGE: &[(&str, Reach)] = &[
     ("cache gc max-age", On("manage", "max_age_days")),
     ("cache gc max-size", On("manage", "max_size")),
     ("config show format", On("info", "format")),
+    (
+        "config schema kind",
+        Left("selects which schema to print; `info` exposes each under poly://schema/"),
+    ),
     (
         "config schema output",
         Left("writes a file; the schemas are resources under poly://schema/"),

@@ -8,6 +8,7 @@ use tempfile::TempDir;
 use super::*;
 
 mod open_for_run;
+mod previous_layout;
 
 /// The per-repo slot [`repo_cache_dir`] creates in the *real* per-user cache
 /// home for a temporary repository, removed again when the test ends.
@@ -516,9 +517,9 @@ fn stat_index_records_are_keyed_relative_to_the_checkout() {
     let (repo, linked) = repo_and_linked_worktree(&tmp);
     let cache_dir = tmp.path().join("cache");
     let mut main = ResultCache::open(cache_dir.clone(), true).unwrap();
-    main.checkout = Some(Arc::new(checkout::Checkout::new(&repo)));
+    main.fast.checkout = Some(Arc::new(checkout::Checkout::new(&repo)));
     let mut other = ResultCache::open(cache_dir, true).unwrap();
-    other.checkout = Some(Arc::new(checkout::Checkout::new(&linked)));
+    other.fast.checkout = Some(Arc::new(checkout::Checkout::new(&linked)));
 
     assert_eq!(
         main.path_key(&repo.join("a.py")),
@@ -549,9 +550,9 @@ fn each_checkout_has_its_own_stat_index_seeded_from_a_sibling() {
     let (repo, linked) = repo_and_linked_worktree(&tmp);
     let cache_dir = tmp.path().join("cache");
     let mut main = ResultCache::open(cache_dir.clone(), true).unwrap();
-    main.checkout = Some(Arc::new(checkout::Checkout::new(&repo)));
+    main.fast.checkout = Some(Arc::new(checkout::Checkout::new(&repo)));
     let mut other = ResultCache::open(cache_dir, true).unwrap();
-    other.checkout = Some(Arc::new(checkout::Checkout::new(&linked)));
+    other.fast.checkout = Some(Arc::new(checkout::Checkout::new(&linked)));
     assert_ne!(
         main.stat_index_path(Namespace::Lint),
         other.stat_index_path(Namespace::Lint)
@@ -597,7 +598,7 @@ fn each_checkout_has_its_own_stat_index_seeded_from_a_sibling() {
 }
 
 fn main_checkout_id(cache: &ResultCache) -> u64 {
-    cache.checkout.as_ref().unwrap().id()
+    cache.fast.checkout.as_ref().unwrap().id()
 }
 
 /// The per-checkout slot [`checkout_cache_dir`] creates in the real cache home,

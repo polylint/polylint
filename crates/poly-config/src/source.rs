@@ -236,6 +236,13 @@ pub(crate) fn merge_extends(
     }
     let mut merged = toml::Table::new();
     for entry in &sources {
+        // A remote base would fetch over the network, which a sandboxed run must not do.
+        if crate::sandbox::enabled() && entry.git.is_some() {
+            bail!(
+                "sandbox mode: refusing remote `extends` base {:?} of {declared_by}",
+                entry.display_id()
+            );
+        }
         let base_path = resolver
             .resolve(entry, declaring_dir)
             .with_context(|| format!("resolving `extends` base {:?} of {declared_by}", entry.display_id()))?;
@@ -265,13 +272,7 @@ pub(crate) fn apply_local_override(
     if !source.is_file(&override_path) {
         return Ok(table);
     }
-    let Some(text) = source.read(&override_path)? else {
-        return Ok(table);
-    };
-    let mut override_table: toml::Table =
-        toml::from_str(&text).with_context(|| format!("parsing config {}", override_path.display()))?;
-    crate::merge::validate_directives(&override_table)
-        .with_context(|| format!("parsing config {}", override_path.display()))?;
+    let mut override_table = crate::parse_config_file(&override_path, source)?;
     let local_extends = extends::take_extends(&mut override_table)
         .with_context(|| format!("parsing `extends` in {}", override_path.display()))?;
     if !local_extends.is_empty() {

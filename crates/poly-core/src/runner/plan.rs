@@ -23,7 +23,10 @@ use crate::engines::rule_config::RuleSelection;
 use crate::filter::SeverityRemap;
 use crate::host_hooks::oxfmt_native::FormatIgnore;
 use crate::language::Language;
-use crate::registry::{OPT_IN_ENGINES, TREE_SITTER_ENGINE, engines_for, merge_external_engines};
+use crate::registry::{
+    OPT_IN_ENGINES, TREE_SITTER_ENGINE, engines_for, has_subprocess_engine, merge_external_engines,
+    sandboxed_engines_for,
+};
 use crate::resolve::ConfigSet;
 use crate::runner::RunOptions;
 use crate::runner::selection::{self, EngineSelection};
@@ -432,7 +435,13 @@ pub(super) fn plan_engines_with(
     withdrawal: &mut Option<Withdrawal>,
 ) -> Vec<EnginePlan> {
     let mut disabled = None;
-    let engines = retaining_capable(with_component_engines(engines_for(language), components), kind);
+    let sandboxed = poly_config::sandbox::enabled();
+    let registry_engines = if sandboxed {
+        sandboxed_engines_for(language)
+    } else {
+        engines_for(language)
+    };
+    let engines = retaining_capable(with_component_engines(registry_engines, components), kind);
     let mut engines = retaining_enabled(engines, language, config, kind, &mut disabled);
     drop_superseded_fallbacks(&mut engines, components, language, config, kind);
     // Asked *after* the enabled filter, not before: a disabled tier-one
@@ -455,7 +464,7 @@ pub(super) fn plan_engines_with(
         // asked for by name in `[tools]`, and is the authority the project's
         // pre-commit gate runs; it takes the language over from the built-in
         // formatter, whose opinions would otherwise fight it.
-        let candidates = retaining_capable(catalog_engines_for(language, config, kind), kind);
+        let candidates = retaining_capable(planned_catalog_engines(language, config, kind, sandboxed), kind);
         if candidates.iter().any(|engine| engine.takes_over_tier_one()) {
             engines.retain(|engine| {
                 !engine.provides_language_format(language, &config.engine_config(language, engine.name(), kind))
@@ -483,7 +492,7 @@ pub(super) fn plan_engines_with(
             scoped
         }
     } else {
-        retaining_capable(catalog_engines_for(language, config, kind), kind)
+        retaining_capable(planned_catalog_engines(language, config, kind, sandboxed), kind)
     };
     if generic_formatter_superseded(kind, &catalog) {
         // A tool confined by `files` takes only those files from the generic formatter.
@@ -504,6 +513,7 @@ pub(super) fn plan_engines_with(
     }
     let merged = merge_catalog_engines(language, config, kind, engines, catalog);
     let (merged, selection_emptied) = selection::apply(selection, merged, language, config, kind);
+    let sandbox_dropped = sandboxed && withheld_by_sandbox(language, config, kind);
     // Selection is reported ahead of config: it names this invocation, which is
     // the thing the reader is looking at.
     *withdrawal = if selection_emptied {
@@ -513,16 +523,20 @@ pub(super) fn plan_engines_with(
             .filter(|disabled| disabled.dropped_coverage || merged.is_empty())
             .map(|disabled| Withdrawal::Disabled(disabled.table))
     };
+    if withdrawal.is_none() && sandbox_dropped {
+        *withdrawal = Some(Withdrawal::Sandbox);
+    }
     merged
         .into_iter()
         .map(|engine| {
             let cfg = config.engine_config(language, engine.name(), kind);
             let mut args = cache_args(&cfg);
-            if kind == Kind::Lint {
-                let context = engine.run_context(&cfg);
-                if !context.is_empty() {
-                    args.insert("__run_context".to_string(), toml::Value::String(context));
-                }
+            // Part of every cache key, not just lint: a formatter's run context can differ per
+            // run too (a native tool probed through a different executor), and a key that left it
+            // out could serve one run's formatted output to another.
+            let context = engine.run_context(&cfg);
+            if !context.is_empty() {
+                args.insert("__run_context".to_string(), toml::Value::String(context));
             }
             let serialized_args = ResultCache::serialize_args(&args);
             let severity_remap = build_severity_remap(&cfg);
@@ -754,6 +768,21 @@ fn catalog_engines_for(language: &Language, config: &Config, kind: Kind) -> Vec<
     engines
 }
 
+/// The catalog engines a run plans: none in sandbox mode, where a catalog tool is a program to run
+/// whatever the config enables.
+fn planned_catalog_engines(language: &Language, config: &Config, kind: Kind, sandboxed: bool) -> Vec<Box<dyn Engine>> {
+    if sandboxed {
+        return Vec::new();
+    }
+    catalog_engines_for(language, config, kind)
+}
+
+/// Whether sandbox mode left out an engine this run would otherwise have planned for `language`: a
+/// native toolchain, or a catalog tool the config enables.
+fn withheld_by_sandbox(language: &Language, config: &Config, kind: Kind) -> bool {
+    has_subprocess_engine(language) || !catalog_engines_for(language, config, kind).is_empty()
+}
+
 /// Whether `tool` takes `language` as enabled: always when `files` names its files, else when the language
 /// is among the recipe's `default_languages` (all of the tool's languages when that list is empty).
 fn takes_by_default(tool: &poly_catalog::Tool, config: &poly_config::ToolConfig, language: &Language) -> bool {
@@ -772,12 +801,21 @@ fn takes_by_default(tool: &poly_catalog::Tool, config: &poly_config::ToolConfig,
 /// downloads or `dlopen`s a grammar under contention. Only grammars for files
 /// routed to the `treesitter` engine are prefetched (tier-1 languages handled by
 /// a native backend never touch the pack). A failure is non-fatal: the per-file
-/// path still lazily loads each grammar on first use.
+/// path still lazily loads each grammar on first use. Under `--offline` nothing
+/// is prefetched: the pack would fetch a manifest from the network, and the
+/// per-file path already reports an uncached grammar as not cached.
 ///
 /// A language the pack has no grammar for (`text`, `csv`) is left out: the
 /// generic tier only normalizes whitespace there, and asking the pack for it
 /// failed the whole prefetch with a warning on every run that saw such a file.
 pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
+    if poly_config::network::offline() {
+        return;
+    }
+    if let Err(error) = poly_grammar::prepare() {
+        tracing::warn!(%error, "tier-2 grammar prefetch skipped");
+        return;
+    }
     let grammars: FxHashSet<&str> = plans
         .iter()
         .filter(|(_, engine_plans)| engine_plans.iter().any(|plan| plan.engine.name() == "treesitter"))
@@ -791,7 +829,7 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
         return;
     }
     let grammars: Vec<&str> = grammars.into_iter().collect();
-    if let Err(error) = tree_sitter_language_pack::prefetch(&grammars) {
+    if let Err(error) = poly_grammar::prefetch(&grammars) {
         tracing::warn!(%error, "tier-2 grammar prefetch failed; falling back to lazy load");
     }
 }
