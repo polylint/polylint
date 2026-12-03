@@ -17,6 +17,7 @@ use poly_component_index::{Component, ComponentIndex, ComponentKind};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+use super::grammars::GrammarRow;
 use super::prune;
 
 /// Version of the `--format json|toon` documents.
@@ -145,13 +146,18 @@ pub struct Listing {
     /// Needed components that are not usable (`status` only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub missing: Option<Vec<String>>,
+    /// The tier-2 grammars the paths need and where each stands (`status` only).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grammars: Vec<GrammarRow>,
 }
 
 impl Listing {
     /// Whether `status` found everything the paths need usable.
     #[must_use]
     pub fn ok(&self) -> bool {
-        self.missing.as_ref().is_none_or(Vec::is_empty) && self.components.iter().all(|c| c.verified != Some(false))
+        self.missing.as_ref().is_none_or(Vec::is_empty)
+            && self.components.iter().all(|c| c.verified != Some(false))
+            && self.grammars.iter().all(|g| g.usable)
     }
 }
 
@@ -321,6 +327,7 @@ fn listing(
         lock: env.no_host.clone(),
         components,
         missing,
+        grammars: Vec::new(),
     }
 }
 
@@ -436,7 +443,7 @@ pub fn sync(env: &Env<'_>, needed: &[String]) -> anyhow::Result<Actions> {
     }
     actions
         .notes
-        .push("only components are synced: grammar and tool downloads have no standalone entry point yet".into());
+        .push("tool downloads have no standalone entry point yet".into());
     Ok(actions)
 }
 
@@ -568,7 +575,12 @@ pub fn import(env: &Env<'_>, archive: &Path) -> anyhow::Result<Actions> {
         .lock_entries()
         .into_iter()
         .find(|entry| entry.sha256 == digest)
-        .with_context(|| format!("the archive's sha256 {digest} matches no component in the lock for this platform"))?;
+        .with_context(|| {
+            format!(
+                "the archive's sha256 {digest} matches no component in the lock for this platform, \
+                 nor the grammar archive this release embeds for it"
+            )
+        })?;
     let lock: ComponentLock = serde_json::from_str(lock_json).context("the component lock is not valid")?;
     ArtifactCache::new(manager.cache_root(), TrustPolicy::EmbeddedKeys(lock.public_keys))
         .install_from_reader(entry, bytes.as_slice())

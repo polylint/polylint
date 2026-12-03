@@ -7,9 +7,23 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`Diagnostic`, `Edit` and the report structs are `#[non_exhaustive]`.** `poly_engine_api::engine::{Diagnostic, Edit}`
+  and `poly_core::{SkippedFile, LintError, DegradedTool, SuppressedDiagnostic}` plus `report::{RunSummary,
+  LintDocument, FormatDocument}` can no longer be built with a struct literal or matched exhaustively outside their
+  crate, so a field added later is not a breaking change. Build them with the new constructors:
+  `Diagnostic::new(engine, severity, title)` with `with_code`, `with_description`, `with_span`, `with_url`, `with_fix`
+  and `with_metadata`; `Edit::new(start, end, replacement)`; and `new` on the others. Replace
+  and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored, missing_components)`;
+  and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
+  `Diagnostic { engine, code, severity, title, description, span, url, fix, metadata }` with
+  `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
+  `Span` stays a plain struct.
+
 ### Added
 
-- **A process-wide worker budget for concurrent runs (ADR 0084).** `RunContext::builder(trust).workers(n)` bounds
+- **A process-wide worker budget for concurrent runs (ADR 0103).** `RunContext::builder(trust).workers(n)` bounds
   the sum of the worker pools that runs carrying the context build, reserving slots before a rooted run builds its
   pool and releasing them when it ends, so concurrent rooted runs never exceed the budget together. The new
   `POLY_JOBS` environment variable caps that budget and an unrooted run's `-j`, so the CLI honours one operator
@@ -17,15 +31,201 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   later unrooted run's differing `jobs` now gets a pool of its own instead of being silently ignored. With no budget
   and one run, the global pool and its thread count are unchanged. `RunOptions` gains the `pool` field, which breaks
   exhaustive struct literals.
+- **A `suppressed` entry names the finding and the evidence of the suppression.** Inline and `[per-file-ignores]`
+  entries now carry the diagnostic the run found (`engine`, `severity`, `title`, `span`, ...), flattened into the entry,
+  so each matches one finding in what `results` would have held. An inline entry adds `justification`, the directive's
+  reason text, and `directive_span`, its line; a per-file-ignore entry adds `matched`, the glob. A rule's default path
+  exclusions keep the compact `path`/`code`/`reason` form unless the run passes `--show-suppressed` (MCP
+  `show_suppressed`). A run that suppressed nothing serializes as before. Library users: `SuppressedDiagnostic::code`
+  is now the `code()` accessor, and the type is no longer `PartialEq`/`Eq`.
+- **A `SourceTree` abstraction lets a run lint sources held in memory.** `poly_core::SourceTree` abstracts the
+  three things the runner needs from the world — enumerate, read, stat — with `FsTree` as the unchanged default
+  and `MemTree` backed by a `BTreeMap<PathBuf, Arc<[u8]>>`. Pass one as `RunOptions::source_tree` and discovery,
+  the config cascade (`poly.toml`, `poly.local.toml`, `extends` bases) and every in-process engine read it
+  together. An engine that needs a real path declares `Engine::needs_filesystem`; a mem-tree run drops it from the
+  plan and reports each file it alone covered as `needs_filesystem` (charged to `--deny-skips`) instead of passing
+  it off as clean. A tree with no stat identity disables the stat fast path, and a writing run over one is refused
+  (ADR 0102).
+- **A run reports its own timings and streams its progress.** `RunOptions::timings` now collects per run: the report is
+  returned on `LintRun::timings` / `FormatRun::timings` and serialized under `timings` in the `--format json` document
+  only when the run asked for it, so every other document is byte-identical. Two runs in one process no longer share a
+  collector. `RunOptions::events` takes a `RunEvents` sink: one start/finish pair per phase, one outcome per discovered
+  file (checked, cached, skipped with its reason, errored), the findings each file kept after suppression, and each
+  degraded tool. The sink observes and never participates — a run without one behaves exactly as before. Each
+  per-file engine call is also its own `tracing` span (`engine`, `path`, `language`), and `--log-format json` renders
+  stderr log lines as one JSON object each for a log collector.
+- **`poly lint --fail-on <error|warning|info>` and `--max-warnings <N>` gate on severity.** Only error-severity findings
+  failed a run, so a team adopting the quality and style rules (which report as warnings) could not make them blocking
+  without rewriting every rule's severity. `--fail-on warning` exits 1 on any finding at or above warning, and
+  `--max-warnings 3` exits 1 when more than three warnings remain; the run names what crossed the gate on stderr. A run
+  that did not verify still exits 2 under any gate. The defaults are unchanged.
+- **`poly components status`, `sync` and `import` cover grammars.** `status` lists the tier-2 grammars the paths need
+  and where each stands, `sync` downloads the missing ones (`--offline` only checks, exit 2), and `import` installs the
+  pack's `parsers-<platform>.tar.zst` for air-gapped hosts, rejecting an archive whose digest is not the embedded one.
+- **`poly lint --format sarif` writes a SARIF 2.1.0 log.** One document on stdout, for GitHub code scanning and IDE
+  viewers, validated against the official schema. Each finding is a result with a rule index, a mapped level
+  (`info` and `hint` are both `note`) and a relative location; suppressed findings carry `suppressions`; skipped
+  files, run errors and degraded tools are invocation notifications, and `executionSuccessful` is false when the run
+  exits 2. `poly fmt`, `poly cache`, `poly components` and `poly rules list` reject `--format sarif` with an error.
+- **A pluggable artifact source for component installs.** A program embedding `poly-component-host` can set
+  `HostOptions::artifact_source` to an `ArtifactSource` that supplies a component archive's bytes from somewhere other
+  than an HTTP origin; `DirSource` (a directory of archives) and `OfflineSource` ship with it. Size, SHA-256 and
+  signature are still checked against the lock before anything is installed, and a source is never called offline, under
+  `install = "never"` or for an intact cached component; a damaged cached copy is repaired from the source. The default,
+  including `POLY_COMPONENT_MIRROR`, is unchanged.
+- **Sandbox mode: `--sandbox` / `POLY_SANDBOX=1`.** The stricter companion of repository trust (ADR 0094) for CI jobs
+  linting a stranger's contribution, long-running hosts such as `poly mcp` and embeddings. It implies `--offline`, starts
+  no subprocess (native and catalog tools, recipes, whole-project tools and hooks do not run), treats every repository
+  as untrusted whatever the trust store holds, refuses remote `extends` bases and local ones outside the checkout, and
+  runs in-process engines only. Files only an external tool covers are skipped with the reason `sandbox`, so they count
+  under `--deny-skips` and `--max-skips`. The new `POLY_MAX_FILE_SIZE` and `POLY_JOBS` environment variables cap
+  `[discovery] max_file_size` and the worker count; a repository config cannot loosen them. The default is unchanged.
+- **`poly fetch` lists and downloads what a run needs.** `poly fetch --plan --format json .` prints a versioned manifest
+  (`schema_version`, `artifacts`, `unresolved`) of the engine components the paths need and the tools `poly.lock`
+  pins, each with URL, SHA-256 and cache destination, without touching the network. `--platform <triple>` selects the
+  target and fails, listing the targets, when the component lock has none for it. Without `--plan` the missing
+  artifacts are downloaded and verified into the normal caches; with `--offline` it checks and exits 2 naming what is
+  missing. A tool the lock does not pin is listed under `unresolved` (run `poly lock`).
+- **`poly rules list --all` lists the rules of every lint engine.** Without `--all` the command lists ast-grep rules
+  only; with it, each engine that can enumerate its rules in process (ruff, and ast-grep through its rule files) is
+  listed with every rule's id (`ruff/F401`), default severity, description, documentation URL and language. A rule
+  ruff has not given a code yet (a preview rule such as `unnecessary-regular-expression-compile`) is listed under its
+  kebab-case name, since the engine can still report it. An engine
+  that cannot enumerate, including every component-hosted one, appears with `"enumerable": false` and a reason instead
+  of being omitted. Ids follow `<engine>/<code>`, and `<engine>:<language>/<code>` for an engine registered for several
+  languages; stable ids on findings themselves (#268) are not part of this change. Engines gain an optional
+  `RuleCatalog` facet (ADR 0072) to opt in.
+- **A failed component load can be retried or reset.** `ComponentHost::reset` returns a component's failed slot to unloaded so
+  its next use loads it again, and `reset_all` does that for every component; `HostOptions::retries` and `retry_delay` add a
+  bounded, off-by-default retry policy that also covers a panic during load. (ADR 0039)
+- **Quality findings carry their measured value in `metadata`.** `file-too-long`, `function-too-long`,
+  `type-too-long`, `too-many-parameters`, `nesting-too-deep` and `cyclomatic-complexity` now set `value`, `threshold`,
+  `unit` (`lines`, `params`, `depth` or `complexity`) and `symbol` (the enclosing function, method or type; absent for
+  file-level and anonymous findings), so a consumer no longer parses the title. Titles and default pretty output are
+  unchanged; JSON and `--verbose` output gain the entries. The quality engine version is bumped, so cached results
+  from before the change are not served.
+- **`poly metrics` prints the per-symbol metrics of every file.** One versioned JSON (or TOON) document lists every
+  function and type with `lines`, `params`, `cyclomatic` and `max_nesting`, whatever the quality thresholds are, using
+  the same measurements the quality findings carry. A language without a structural model is listed with `lines` only.
+  Results are cached per file like lint results, and `poly lint` output and speed are unchanged. The document's shape
+  is published as `schemas/metrics-document.v1.schema.json` (ADR 0093).
+- **`poly lint --changed-since <rev> [--to <rev>]`, also `poly fmt`.** Processes only the files changed between
+  `merge-base(<rev>, <to>)` and `<to>` (default `HEAD`), where normal discovery reaches them, so excludes, generated files
+  and `[per-file-ignores]` still apply. Committed changes only: staged, unstaged and untracked edits are not in the range.
+  The run is path-scoped (the whole-project phase is skipped unless `--workspace always`). An empty range exits 0 with a
+  note; outside a git repository, with an unresolvable revision or in a shallow clone missing the revision or a merge base
+  it exits 2. See ADR 0091.
+- **`poly lint --changed-since <rev> --report-scope files|hunks|lines [--hunk-context N]`.** Reports only the findings in or
+  near the lines the range changed. `lines` keeps findings whose span intersects an added or modified line; `hunks` keeps
+  those overlapping a changed hunk widened by `--hunk-context` lines on each side (default 0); `files` is the unchanged
+  default. Hunks come from a zero-context diff with rename detection, so a renamed, partially edited file maps to the right
+  lines. The JSON and TOON document gains a `scope` block (`report_scope`, `hunk_context`, `out_of_scope`) and each finding
+  `in_scope: true`; findings outside the scope are counted, never dropped silently, and a run with only out-of-scope findings
+  exits 0. A finding with no location is kept and marked `scope: "project"`. `--report-scope` requires `--changed-since` and
+  conflicts with `--fix`; `--hunk-context` requires `--report-scope hunks`. Output without `--report-scope` is unchanged.
+  See ADR 0092.
+- **A `verdict` object and typed reason kinds in the `--format json` / `toon` document.** `verdict` carries `status`
+  (`clean`, `findings` or `not_verified`, the outcome the exit code reports), `findings` (true even when the run is
+  not verified, so errors in some files and findings in others report both) and `reasons`, each with a closed `kind`
+  (`run_errors`, `component_missing`, `skips_over_budget`, `workspace_tool_failed`), the `detail` the CLI prints and a
+  `count`. Every `skipped`, `degraded` and `errors` entry also gets a `kind` beside its unchanged text, so a consumer
+  no longer matches message prefixes. The verdict is computed in `poly-core`; the exit codes do not change. The MCP
+  server returns the same document. See ADR 0089.
+- **Fix applicability and alternative fixes (`poly_engine_api::engine::{Fix, Applicability}`).** A `Diagnostic` gains
+  `fixes: Vec<Fix>`, each a set of edits tagged `safe`, `unsafe` or `suggestion` (build with `Fix::new` and
+  `Diagnostic::with_fixes`), and JSON output reports every fix with its applicability. The fixes are alternatives: a
+  fixing run applies at most one. `fix` stays as an alias for the first safe fix and is deprecated for the 0.x series.
+  The ruff engine now reports unsafe and display-only fixes (as `unsafe` and `suggestion`) instead of dropping them.
+  Component protocol: `WireDiagnostic` gains a trailing `fixes` field; a component that does not send it still works,
+  its `fix` read as one safe fix.
+- **`poly lint --fix --unsafe-fixes`** also applies the first unsafe fix of a finding that has no safe one, for every
+  engine, overriding the per-engine `unsafe_fixes` option for the run; without the flag the option keeps its meaning.
+  A suggestion is never applied. MCP: the `fix` tool takes `unsafe_fixes`.
+- **Stable rule ids and finding fingerprints (#268).** Every finding of a lint run carries `rule_id`
+  (`<engine>/<code>`, `<engine>:<language>/<code>` for an engine registered for several languages such as `biome`,
+  `<engine>/unknown` without a code) and `fingerprint` (`poly1:` plus a blake3 digest of the rule id, the
+  run-root-relative path, the whitespace-normalised first span line and an occurrence index), computed by the runner for
+  every engine. The fingerprint is the same on every machine and when the finding moves to another line, and changes when
+  its line text changes. Both are optional additive fields on `Diagnostic` (`with_rule_id`, `with_fingerprint`), in the
+  JSON and TOON documents and, as trailing optional fields, on the component wire; components that send neither keep
+  working. See ADR 0087.
+- **The `--format json` documents are versioned and have published schemas.** `poly lint` and `poly fmt` JSON
+  documents, and the MCP lint and format structured output, now always carry `schema_version` (`1`) and `poly_version`
+  (the producing build). This is the one deliberate change to the default JSON output: a consumer that compares whole
+  documents must mask `poly_version`. The shapes are published as `schemas/lint-document.v1.schema.json` and
+  `schemas/format-document.v1.schema.json`, kept in step with the types by a test, and `poly config schema --kind
+  poly-toml|lint-document|format-document` prints them (default `poly-toml`). The MCP `schemas.output` call returns the
+  same files. Additive changes keep `schema_version`; a removed or retyped field bumps it, and the previous version stays
+  documented for one minor series (ADR 0086).
+- **`poly lint --format json` / `toon` carries the whole-project phase.** A `whole_project` field holds each tool's id,
+  failure flag, cached flag, reason and ANSI-free output (capped at 64 KiB per tool), so the document explains an exit
+  code raised by `cargo clippy`, `cargo-deny` or a `workspace = true` hook job. A phase withheld from an untrusted
+  repository is recorded as `untrusted`. The field is omitted when the phase did not run, so such runs serialize as
+  before. It is the MCP server's `WorkspaceReport`, which now also carries each tool's `reason` (ADR 0085).
+- **A library host can supply the result cache.** `poly_cache::CacheStore` (`get`, `put`, and an optional local stat fast
+  path) is the storage seam, set per run in `RunOptions::cache_store`. `LocalDirStore` (the former `ResultCache`, which
+  stays as an alias) is the default with an unchanged layout, so existing caches stay valid; `MemoryStore` is a bounded
+  in-process store that writes nothing to disk. A failed write is logged once and the run goes on without a cache. A
+  shared store is a trust boundary the host owns. `poly cache` still operates on the local directory only, and says so
+  (ADR 0084).
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **A configuration can be loaded from a TOML table or string, not only a file.** `PolyConfig::from_table` /
+  `PolyConfig::from_toml_str` (and the `Config::from_table` / `Config::from_toml_str` wrappers) run the same
+  validation, v1/v2 detection and `extends` resolution as `load_file`, with every relative path anchored at a
+  supplied base directory instead of the process working directory, so a caller holding configuration in memory
+  gets the same `Config` and `ConfigFingerprint` as the identical document on disk (ADR 0020).
+- **A host can cancel a run or give it a deadline.** `poly_config::RunControl` (re-exported from `poly_engine_api`) is
+  passed with `RunContext::builder(trust).control(control)`. `cancel()` stops the run from any thread and
+  `with_deadline(instant)` stops it once the instant passes; the run checks between files and phases, before every
+  write, in the tool wait loop and before a component call, kills only its own tool process groups, and returns
+  `Err` carrying `Stopped::Cancelled` or `Stopped::DeadlineExceeded` plus a `FilesExamined` count, never a partial
+  report. A single in-process engine call, a project engine mid-run and an in-flight sidecar call are not
+  interruptible. An async host (#245) bridges its token by calling `RunControl::cancel()`, for example from a guard
+  dropped with the request future. The default control never stops (ADR 0100).
+- **A run can start its tools through its own `ToolExecutor` and set its own tool budgets.** A library caller sets
+  `RunContextToolsExt::tool_executor` and `tool_budgets` on the `RunContext` builder; native, catalog and recipe tools
+  and their version and presence probes then go through the executor, a budget replaces the default of its kind
+  without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
+  executor. `RunContext` gains `extension::<T>()` (ADR 0099).
+
+### Changed
+
+- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
+  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
+  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
+  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
+  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
+  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
+- **A catalog tool without a recipe reports its failures under the rule code `failed`.** The file-level finding gains
+  `code = "failed"` and `metadata.granularity = "file"` (still no span), so it can be addressed by
+  `poly: allow-file[failed]` and `[per-file-ignores]`. A line-scoped `poly: allow[failed]` cannot suppress a spanless
+  finding; it needs the file-scoped form. Findings from recipe-tier tools are unchanged, and results cached before this
+  change are not served.
+- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
+  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
+  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
+  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
+  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
+  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
 
 ### Fixed
 
+- **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
+  as a run error (exit 2), so a tree holding a Jinja template named `.py` or a deliberately broken fixture could
+  never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
+  formatter failures that are not parse errors still fail the run.
+  A decline after another formatter already changed the file fails that file and writes nothing.
+- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
+  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
+  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
+- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
+  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
+  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
 - **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
   files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
   and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
@@ -42,6 +242,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   would not have been invalidated. The orchard grammar wraps an item's attributes in an `attributes` field, which broke
   the test-context carve-out in five Rust rules and `allow-attribute-without-reason`; they now read that field. The
   OpenCode plugin test also expects the pinned MCP launcher added in #239.
+
+### Security
+
+- **Tree-sitter grammars are verified against digests the release embeds.** A grammar is a native library loaded into
+  the process, but its SHA-256 came from a manifest the language pack downloads at run time. Each release now embeds
+  the digest of the pack's archive for every platform (`crates/poly-grammar/grammar-digests.json`, refreshed with
+  `mise run grammars:digests`), and a grammar is neither downloaded nor loaded until the pack's cache records that
+  digest; any other is refused as `untrusted` ([ADR 0098](adrs/0098-grammars-are-verified-against-digests-the-release-embeds.md)).
+  A cache written by an older poly keeps working once its manifest matches.
 
 ## [0.36.1] - 2026-11-19
 

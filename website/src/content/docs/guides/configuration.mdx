@@ -457,11 +457,26 @@ alongside `results`, one entry per dropped finding:
 {
   "suppressed": [
     { "path": "crates/app/src/frb_generated.rs", "code": "placeholder-implementation", "reason": "default-path-exclusion" },
-    { "path": "tests/unused.py", "code": "F401", "reason": "per-file-ignore" },
-    { "path": "src/loader.py", "code": "F401", "reason": "inline-suppression" }
+    {
+      "path": "tests/unused.py", "engine": "ruff", "code": "F401", "severity": "error",
+      "title": "`os` imported but unused", "span": { "start_line": 1, "start_col": 8, "end_line": 1, "end_col": 10 },
+      "reason": "per-file-ignore", "matched": "tests/**"
+    },
+    {
+      "path": "src/loader.py", "engine": "ruff", "code": "F401", "severity": "error",
+      "title": "`os` imported but unused", "span": { "start_line": 3, "start_col": 8, "end_line": 3, "end_col": 10 },
+      "reason": "inline-suppression", "justification": "re-exported for the plugin loader",
+      "directive_span": { "start_line": 2, "start_col": 3, "end_line": 2, "end_col": 59 }
+    }
   ]
 }
 ```
+
+Inline and per-file-ignore entries carry the finding itself (the same fields it had in `results`), so an entry
+matches one specific finding. An inline entry adds the directive's reason text as `justification` and its location as
+`directive_span`; a per-file-ignore entry adds the glob that matched as `matched`. A glob is never a `justification`.
+A rule's default path exclusions keep the compact `path`, `code` and `reason` form, since one entry per excluded
+finding is most of a large run's suppressions; `--show-suppressed` gives them the finding and the matched glob too.
 
 **`results` plus `suppressed` is the unfiltered finding set**, so you can audit what a config or a
 comment removed without re-running with the filters off. The array is omitted when nothing was

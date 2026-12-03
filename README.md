@@ -227,6 +227,8 @@ engine and the MCP server in and downloads nothing. For controlled networks:
 
 ```sh
 poly components sync .             # install what this directory needs, ahead of time
+poly fetch --plan --format json .  # list every component and locked tool a run needs, with digests
+poly fetch .                       # download and verify them (components and locked tools)
 poly components import <archive>   # seed an air-gapped host
 poly --offline lint .              # forbid every download (also POLY_OFFLINE=1)
 ```
@@ -361,6 +363,16 @@ The quality engine never duplicates an engine rule: where ruff or oxlint already
 counts as lint coverage only for languages whose control flow it can model — Python, Rust, Go, JavaScript, JSX,
 TypeScript, TSX, Java, Kotlin, C, C++, C# and Ruby. Everything these tiers report is **warning** severity, and
 warnings alone do not fail a run, so turning polylint on does not redden an unconfigured CI.
+
+The six metric rules (`file-too-long`, `function-too-long`, `type-too-long`, `too-many-parameters`,
+`nesting-too-deep`, `cyclomatic-complexity`) also put the measurement in each finding's `metadata`: `value`,
+`threshold`, `unit` (`lines`, `params`, `depth` or `complexity`) and `symbol`, the enclosing function, method or type
+name (absent for `file-too-long` and for an anonymous function). JSON output carries it, and `--verbose` pretty output
+prints it; the default pretty output is unchanged.
+
+`poly metrics` prints the measurements of every function and type, whatever the thresholds are, as one versioned JSON
+document (`--format json`, the default, or `toon`); see the [CLI reference](https://polylint.github.io/polylint/reference/cli/) and
+[ADR 0093](adrs/0093-poly-metrics-per-symbol-document.md).
 
 [adrlint](https://github.com/polylint/adrlint) is an opt-in MADR engine for numbered ADR files (`NNNN-*.md`),
 enabled with `[engines.adrlint] enabled = true`; see

@@ -1,5 +1,5 @@
 //! Concurrent rooted runs share a process-wide worker budget, and a later unrooted run's `jobs`
-//! is honoured instead of silently ignored (ADR 0084).
+//! is honoured instead of silently ignored (ADR 0103).
 //!
 //! The engines below count the files being linted at once rather than the process's threads: the
 //! budget bounds worker tasks, and a pool's thread count is only what it uses to run them.

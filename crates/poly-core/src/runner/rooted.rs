@@ -13,7 +13,7 @@
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 
-use poly_config::worker_budget::{WorkerBudget, effective_jobs, env_budget};
+use poly_config::worker_budget::{WorkerBudget, env_budget};
 use poly_engine_api::run_root;
 
 use super::types::{FormatRun, LintRun, RunOptions};
@@ -22,13 +22,13 @@ use crate::discover::DiscoveryReport;
 
 /// Whether the run `opts` describes executes on a pool of its own rather than the global one.
 pub(super) fn owns_pool(opts: &RunOptions) -> bool {
-    opts.root.is_some() || opts.context.is_some()
+    opts.root.is_some() || opts.context.is_some() || opts.source_tree.is_some()
 }
 
 /// Run `body` over `paths` as the run `opts` describes:
 ///
-/// - a root or context runs on a pool of its own with them pinned, over the root-joined paths,
-///   with the result spelled relative to the root;
+/// - a root, context or source tree runs on a pool of its own with them pinned, over the
+///   root-joined paths, with the result spelled relative to the root;
 /// - an unrooted run with a host-supplied pool runs inside it;
 /// - otherwise it runs on the global pool, or on a pool of its own when it asks for a `jobs`
 ///   the already-sized global pool cannot honour.
@@ -58,13 +58,13 @@ fn run_owned<T: Relativize + Send>(
         Some(root) => paths.iter().map(|path| root.join(path)).collect(),
         None => paths.to_vec(),
     };
-    let (pinned_root, pinned_context) = (root.clone(), opts.context.clone());
+    let (pinned_root, pinned_context, pinned_tree) = (root.clone(), opts.context.clone(), opts.source_tree.clone());
     // The slots are held for as long as the pool lives, so concurrent pools together never exceed
     // the process budget. Reserving before the pool is built is what makes the bound hold.
     let slots = budget(opts).map(|budget| budget.acquire(requested_threads(opts.jobs)));
     let mut builder = rayon::ThreadPoolBuilder::new()
         .stack_size(WORKER_STACK_SIZE)
-        .start_handler(move |_| pin(pinned_root.clone(), pinned_context.clone()));
+        .start_handler(move |_| pin(pinned_root.clone(), pinned_context.clone(), pinned_tree.clone()));
     if let Some(slots) = &slots {
         builder = builder.num_threads(slots.granted());
     } else if let Some(jobs) = opts.jobs.filter(|&jobs| jobs > 0) {
@@ -73,6 +73,9 @@ fn run_owned<T: Relativize + Send>(
     let pool = builder
         .build()
         .map_err(|error| anyhow::anyhow!("cannot start the worker pool for the run: {error}"))?;
+    // The closure may run on the calling thread rather than on a pooled worker; entering the tree
+    // here covers that thread, and the start handler covers every worker the pool spawns.
+    let _tree = opts.source_tree.clone().map(crate::source_tree::enter);
     let mut done = pool.install(|| body(&joined))?;
     drop(slots);
     if let Some(root) = &root {
@@ -88,7 +91,7 @@ fn run_unpinned<T: Relativize + Send>(
     paths: &[PathBuf],
     body: impl FnOnce(&[PathBuf]) -> anyhow::Result<T> + Send,
 ) -> anyhow::Result<T> {
-    let jobs = effective_jobs(opts.jobs);
+    let jobs = poly_config::sandbox::effective_jobs(opts.jobs);
     // A call from the main thread runs its parallel iterators on the global pool, which is what
     // `ensure_global_pool` sized. A call from inside a rayon worker may be on another pool — a
     // host's, with a worker count of its own — and rayon does not say which pool a worker belongs
@@ -135,22 +138,34 @@ fn plain_pool(jobs: Option<usize>) -> anyhow::Result<rayon::ThreadPool> {
         .map_err(|error| anyhow::anyhow!("cannot start the worker pool for the run: {error}"))
 }
 
-/// Pin the run's root and context on the calling thread for the rest of its life.
-fn pin(root: Option<Arc<Path>>, context: Option<Arc<poly_config::RunContext>>) {
+/// Pin the run's root, context and tree on the calling thread for the rest of its life.
+fn pin(
+    root: Option<Arc<Path>>,
+    context: Option<Arc<poly_config::RunContext>>,
+    tree: Option<Arc<dyn crate::source_tree::SourceTree>>,
+) {
     if let Some(root) = root {
         run_root::pin(root);
     }
     if let Some(context) = context {
         poly_config::run_context::pin(context);
     }
+    if let Some(tree) = tree {
+        crate::source_tree::pin(tree);
+    }
 }
 
-/// Call `body` over `paths` as [`run`] would see them, on the calling thread with the root
-/// entered, for a question asked before a run (no pool, nothing re-spelled).
+/// Call `body` over `paths` as [`run`] would see them, on the calling thread with the root,
+/// context and tree entered, for a question asked before a run (no pool, nothing re-spelled).
 pub(super) fn probe<T>(opts: &RunOptions, paths: &[PathBuf], body: impl FnOnce(&[PathBuf]) -> T) -> T {
     let _context = match &opts.context {
         Some(context) => Some(context.enter()),
         None if owns_pool(opts) => Some(poly_config::RunContext::leave()),
+        None => None,
+    };
+    let _tree = match &opts.source_tree {
+        Some(tree) => Some(crate::source_tree::enter(Arc::clone(tree))),
+        None if owns_pool(opts) => Some(crate::source_tree::leave()),
         None => None,
     };
     let Some(root) = opts.root.as_deref() else {
@@ -176,13 +191,13 @@ impl<'a> Prefix<'a> {
         Self { root, text }
     }
 
-    fn path(&self, path: &mut PathBuf) {
+    pub(super) fn path(&self, path: &mut PathBuf) {
         if let Ok(relative) = path.strip_prefix(self.root) {
             *path = relative.to_path_buf();
         }
     }
 
-    fn text(&self, text: &mut String) {
+    pub(super) fn text(&self, text: &mut String) {
         if text.contains(&self.text) {
             *text = text.replace(&self.text, "");
         }

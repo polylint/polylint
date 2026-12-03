@@ -439,6 +439,13 @@ impl Engine for ComponentEngine {
         self.name
     }
 
+    /// A hosted component runs in its own copy of the engine API and reads the project files its
+    /// host hooks name from the real filesystem, so a run over an in-memory tree does not route to
+    /// it until the component wire protocol carries those reads (ADR 0102).
+    fn needs_filesystem(&self) -> bool {
+        true
+    }
+
     fn languages(&self) -> &'static [Language] {
         self.languages
     }

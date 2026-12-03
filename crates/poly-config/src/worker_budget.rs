@@ -192,6 +192,15 @@ fn env_cap() -> Option<usize> {
         .filter(|&workers| workers > 0)
 }
 
+/// Serialises the tests that set process-wide environment variables, whichever module they live
+/// in: `sandbox` and this module both drive `POLY_JOBS`, and one lock per module would let them
+/// overwrite each other's value.
+#[cfg(test)]
+pub(crate) fn env_test_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    lock(&LOCK)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
@@ -202,8 +211,7 @@ mod tests {
     /// Run `body` with `POLY_JOBS` set to `value`, serialised because the environment is shared by
     /// every test in this binary.
     fn with_jobs_env<R>(value: Option<&str>, body: impl FnOnce() -> R) -> R {
-        static LOCK: Mutex<()> = Mutex::new(());
-        let _guard = lock(&LOCK);
+        let _guard = env_test_lock();
         let saved = std::env::var(JOBS_ENV).ok();
         // SAFETY: the lock above serialises every test that touches the variable.
         unsafe {

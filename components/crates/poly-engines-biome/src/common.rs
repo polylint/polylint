@@ -66,17 +66,9 @@ pub(crate) fn map_biome_diag(
 
     let span = diag.location().span.map(|range| text_range_to_span(index, range));
 
-    Diagnostic {
-        engine: engine_name.to_owned(),
-        code,
-        severity,
-        title,
-        description: None,
-        span,
-        url: None,
-        fix: vec![],
-        metadata: Default::default(),
-    }
+    Diagnostic::new(engine_name.to_owned(), severity, title)
+        .with_code(code)
+        .with_span(span)
 }
 
 /// Build `(enabled_strs, disabled_strs)` from a `[lint.<lang>.biome]` engine
