@@ -467,6 +467,7 @@ fn a_missing_native_tool_is_reported_degraded_on_both_surfaces() {
             "tool": "rustfmt",
             "language": "rust",
             "reason": "not found on PATH",
+            "kind": "missing_native_tool",
             "files": ["src/lib.rs"],
         }]),
         "{mcp_document}"

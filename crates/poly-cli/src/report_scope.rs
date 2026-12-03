@@ -149,24 +149,28 @@ fn mode_name(mode: ReportScope) -> &'static str {
     }
 }
 
-/// The lint document of `run` as the requested format, carrying the scope block and the
+/// The lint document `document` as the requested format, carrying the scope block and the
 /// per-finding markers. Without a scope request this is the unchanged document.
-pub(crate) fn render(run: &LintRun, applied: Option<Applied>, format: OutputFormat) -> Result<String, RenderError> {
+pub(crate) fn render(
+    document: LintDocument,
+    applied: Option<Applied>,
+    format: OutputFormat,
+) -> Result<String, RenderError> {
     let Some(applied) = applied else {
         return match format {
-            OutputFormat::Toon => report::report_lint_toon_run(run),
-            _ => report::report_lint_json_run(run),
+            OutputFormat::Toon => report::render_toon(&document),
+            _ => report::render_json(&document),
         };
     };
-    let document = scoped_document(run, applied)?;
+    let document = scoped_document(document, applied)?;
     match format {
         OutputFormat::Toon => report::render_toon(&document),
         _ => report::render_json(&document),
     }
 }
 
-fn scoped_document(run: &LintRun, applied: Applied) -> Result<Value, RenderError> {
-    let mut document = serde_json::to_value(LintDocument::from_run(run)).map_err(|e| RenderError::new("json", e))?;
+fn scoped_document(document: LintDocument, applied: Applied) -> Result<Value, RenderError> {
+    let mut document = serde_json::to_value(document).map_err(|e| RenderError::new("json", e))?;
     mark_findings(&mut document);
     if let Some(object) = document.as_object_mut() {
         object.insert(

@@ -12,12 +12,15 @@
 //! ([`RunContext::enter`]). Where nothing is pinned every reader answers the process statics, so a
 //! run without a context behaves exactly as before.
 
+use std::any::{Any, TypeId};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::merge::merge_tables;
+use crate::run_control::{RunControl, Stopped};
 use crate::trust::TrustMode;
 
 thread_local! {
@@ -48,6 +51,28 @@ pub struct RunContext {
     trust: TrustMode,
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
+    control: RunControl,
+    extensions: Extensions,
+}
+
+/// Typed values that crates above `poly-config` attach to a [`RunContext`], one per type.
+///
+/// `poly-config` is the lowest crate that every layer reads, so a seam whose type lives higher up
+/// (the tool executor of `poly-engine-api`) cannot be a named field here. It is stored by its
+/// `TypeId` instead and read back with [`RunContext::extension`].
+#[derive(Clone, Default)]
+struct Extensions(HashMap<TypeId, Arc<dyn Any + Send + Sync>>);
+
+impl std::fmt::Debug for Extensions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Extensions({})", self.0.len())
+    }
+}
+
+impl Extensions {
+    fn get<T: Any>(&self) -> Option<&T> {
+        self.0.get(&TypeId::of::<T>())?.downcast_ref()
+    }
 }
 
 impl RunContext {
@@ -60,6 +85,8 @@ impl RunContext {
             trust,
             offline: false,
             layers: Vec::new(),
+            control: RunControl::default(),
+            extensions: Extensions::default(),
         }
     }
 
@@ -72,6 +99,8 @@ impl RunContext {
             trust: crate::trust::process_mode(),
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
+            control: RunControl::default(),
+            extensions: Extensions::default(),
         }
     }
 
@@ -91,6 +120,26 @@ impl RunContext {
     #[must_use]
     pub fn overrides(&self) -> Option<&toml::Table> {
         self.overrides.as_deref()
+    }
+
+    /// The handle that stops this run; see [`RunControl`]. A context that was given none holds one
+    /// that never stops.
+    #[must_use]
+    pub fn control(&self) -> &RunControl {
+        &self.control
+    }
+
+    /// The value of type `T` a higher layer attached with [`RunContextBuilder::extension_with`].
+    #[must_use]
+    pub fn extension<T: Any + Send + Sync>(&self) -> Option<&T> {
+        self.extensions.get::<T>()
+    }
+
+    /// The context pinned on the calling thread, if any: what [`enter`](Self::enter) or a run's
+    /// worker pool put there.
+    #[must_use]
+    pub fn current() -> Option<Arc<Self>> {
+        PINNED.with(|slot| slot.borrow().clone())
     }
 
     pub(crate) fn overrides_shared(&self) -> Option<Arc<toml::Table>> {
@@ -124,6 +173,8 @@ pub struct RunContextBuilder {
     trust: TrustMode,
     offline: bool,
     layers: Vec<toml::Table>,
+    control: RunControl,
+    extensions: Extensions,
 }
 
 impl RunContextBuilder {
@@ -142,6 +193,24 @@ impl RunContextBuilder {
         self
     }
 
+    /// Let the host stop the run through `control` (and give it a deadline); see [`RunControl`].
+    #[must_use]
+    pub fn control(mut self, control: RunControl) -> Self {
+        self.control = control;
+        self
+    }
+
+    /// Attach a value of type `T`, one per type, for a layer above this crate to read back with
+    /// [`RunContext::extension`]. `change` receives the value attached so far, or `T::default()`,
+    /// so several builder methods of that layer compose into one value.
+    #[must_use]
+    pub fn extension_with<T: Any + Clone + Default + Send + Sync>(mut self, change: impl FnOnce(&mut T)) -> Self {
+        let mut value = self.extensions.get::<T>().cloned().unwrap_or_default();
+        change(&mut value);
+        self.extensions.0.insert(TypeId::of::<T>(), Arc::new(value));
+        self
+    }
+
     /// The finished context.
     #[must_use]
     pub fn build(self) -> RunContext {
@@ -153,6 +222,8 @@ impl RunContextBuilder {
             trust: self.trust,
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
+            control: self.control,
+            extensions: self.extensions,
         }
     }
 }
@@ -195,6 +266,22 @@ impl Drop for Entered {
 /// that runs nothing but one run.
 pub fn pin(context: Arc<RunContext>) {
     PINNED.with(|slot| *slot.borrow_mut() = Some(context));
+}
+
+/// Whether the run executing on the calling thread should stop. A thread with no context pinned
+/// belongs to a run that cannot be stopped and always answers `Ok`.
+///
+/// # Errors
+///
+/// The [`Stopped`] reason of the pinned context's [`RunControl`].
+pub fn check_stopped() -> Result<(), Stopped> {
+    with_pinned(|context| context.control.check()).unwrap_or(Ok(()))
+}
+
+/// The [`RunControl`] of the context pinned on the calling thread, if any.
+#[must_use]
+pub fn pinned_control() -> Option<RunControl> {
+    with_pinned(|context| context.control.clone())
 }
 
 /// Call `read` with the context pinned on the calling thread, if any.
