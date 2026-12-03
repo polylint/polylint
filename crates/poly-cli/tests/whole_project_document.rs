@@ -1,6 +1,9 @@
 //! The whole-project phase's result is part of the `json` / `toon` document, so a
 //! consumer reading stdout alone can tell why the run exited 1.
-#![cfg(unix)]
+//!
+//! Driven through the shipped binary, which a core-only build cannot run: a dev build embeds no
+//! component lock, so a discovered file fails as `incompatible` before the phase's verdict counts.
+#![cfg(all(unix, feature = "bundled-mcp"))]
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -20,7 +23,10 @@ fn repo(config: &str) -> TempDir {
         assert!(status.success(), "git {args:?}");
     };
     git(&["init", "-q"]);
-    std::fs::write(dir.path().join("ok.py"), "x = 1\n").expect("write");
+    // A plain `.txt` file: this is a whole-project test, so the per-file tier must not be the
+    // thing that decides the exit code. A core-only build embeds no component lock, and a Python
+    // file there fails the run as `incompatible` before the phase's verdict is reached.
+    std::fs::write(dir.path().join("ok.txt"), "plain text\n").expect("write");
     std::fs::write(dir.path().join("poly.toml"), config).expect("write config");
     dir
 }
