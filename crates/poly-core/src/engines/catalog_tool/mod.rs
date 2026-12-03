@@ -205,6 +205,12 @@ fn quoted_argv(tool: &Tool, arguments: &[String]) -> String {
     line
 }
 
+/// Rule code of the file-level finding a recipe-less tool produces when it fails a file.
+const FAILED_CODE: &str = "failed";
+
+/// Shape of a recipe-less tool's findings, folded into the cache-key version so older cached results are not served.
+const FINDING_SHAPE: u32 = 2;
+
 /// Maximum number of bytes of a failing linter's output surfaced in the
 /// file-level diagnostic message, so a chatty tool cannot flood the report.
 const MAX_SNIPPET_LEN: usize = 2000;
@@ -405,7 +411,7 @@ impl CatalogToolEngine {
         }
         let filter = FileFilter::catalog(&tool.path_globs);
         let version = format!(
-            "{CATALOG_VERSION_PREFIX}{}:{}:mode={mode:?}:stdin={stdin}:args={arguments:?}:env={env:?}:root={root:?}:{}",
+            "{CATALOG_VERSION_PREFIX}{}:{}:mode={mode:?}:stdin={stdin}:args={arguments:?}:env={env:?}:root={root:?}:shape={FINDING_SHAPE}:{}",
             tool.name,
             probe.as_deref().unwrap_or("absent"),
             filter.key(),
@@ -847,8 +853,9 @@ impl CatalogToolEngine {
 
     /// Map a [`LintOutcome`] to diagnostics: a passing run yields none; a failing
     /// run yields exactly one file-level [`Severity::Warning`] carrying a trimmed
-    /// snippet of the tool's output (no span, no rule code — breadth-tier
-    /// fidelity).
+    /// snippet of the tool's output. It has no span, since the tool's output is not
+    /// parsed, but carries the rule code [`FAILED_CODE`] and file-level
+    /// `granularity` metadata, so it can be suppressed, baselined and exported by rule.
     fn diagnostics_for(&self, outcome: LintOutcome) -> Vec<Diagnostic> {
         if outcome.success {
             return Vec::new();
@@ -858,7 +865,14 @@ impl CatalogToolEngine {
         } else {
             outcome.message
         };
-        vec![Diagnostic::new(self.tool.name.clone(), Severity::Warning, snippet)]
+        vec![
+            Diagnostic::new(self.tool.name.clone(), Severity::Warning, snippet)
+                .with_code(FAILED_CODE.to_string())
+                .with_metadata(std::collections::BTreeMap::from([(
+                    "granularity".to_string(),
+                    "file".to_string(),
+                )])),
+        ]
     }
 }
 
