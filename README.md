@@ -55,7 +55,8 @@ flowchart LR
 Files are discovered once (respecting `.gitignore`) and processed in parallel. The result cache is keyed by file
 bytes, engine, engine version and resolved config, so an upgrade or a config change invalidates exactly what it
 affects. `--debug` prints per-file engine timing and cache hits, and `--timings` prints per-phase wall time and a
-per-engine table.
+per-engine table. `-j N` sizes the worker pool, and `POLY_JOBS=N` caps it — and the sum of the pools a process
+runs for overlapping rooted runs — without a config change.
 
 ---
 

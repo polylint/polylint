@@ -51,7 +51,7 @@ Options:
           had been run. Also set by `POLY_TRUST=1`
 
   -j, --jobs <JOBS>
-          Number of parallel jobs (default: all logical cores)
+          Number of parallel jobs (default: all logical cores). `POLY_JOBS` caps it when set
 
   -q, --quiet
           Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip

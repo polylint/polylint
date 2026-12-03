@@ -141,7 +141,7 @@ pub struct CommonArgs {
     #[arg(long)]
     pub no_cache: bool,
 
-    /// Number of parallel jobs (default: all logical cores).
+    /// Number of parallel jobs (default: all logical cores). `POLY_JOBS` caps it when set.
     #[arg(short = 'j', long)]
     pub jobs: Option<usize>,
 
@@ -413,7 +413,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     let overlap_phase = workspace_plan.is_some() && !common.fix;
     let phase_options = poly_workspace::WorkspaceLintOptions {
         fix: common.fix,
-        jobs: common.jobs,
+        jobs: poly_config::worker_budget::effective_jobs(common.jobs),
         no_cache: common.no_cache,
         report_to_stdout: pretty,
     };
@@ -684,7 +684,7 @@ fn run_request(common: &CommonArgs) -> RunRequest {
             OnMissing::Skip => OnMissingMode::Skip,
         }),
         no_cache: common.no_cache,
-        jobs: common.jobs,
+        jobs: poly_config::worker_budget::effective_jobs(common.jobs),
         fix_generated: common.fix_generated,
         debug: global().debug,
     }

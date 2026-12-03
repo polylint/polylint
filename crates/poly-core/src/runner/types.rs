@@ -6,6 +6,7 @@
 //! caller) serializes and asserts against, and they change for different
 //! reasons than the code that fills them in.
 
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use crate::language::Language;
 use crate::runner::{DegradedTool, SkippedFile, SuppressedDiagnostic};
 
 /// Options controlling a lint/format run.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct RunOptions {
     /// Collect per-phase and per-engine timings (`--timings`); read them back
     /// with [`crate::timings::take`]. Does not change what the run does.
@@ -86,6 +87,14 @@ pub struct RunOptions {
     /// and `poly lint --no-workspace`, where nothing else does lint Rust — keeps
     /// the accurate skip.
     pub externally_linted_languages: Vec<Language>,
+    /// A worker pool the host owns, which an unrooted run executes inside with `install` instead
+    /// of the global pool. `None` keeps the global pool (the CLI's path).
+    ///
+    /// Safe to share between unrooted runs because such a run pins nothing on a worker. A run with
+    /// a [`root`](RunOptions::root) or a [`context`](RunOptions::context) needs a pool whose every
+    /// worker pins that value for its whole life (ADR 0073, ADR 0083), so it builds one of its own
+    /// and ignores this.
+    pub pool: Option<Arc<rayon::ThreadPool>>,
     /// `--only` — restrict the run to engines with these names, by
     /// [`crate::engine::Engine::name`]. Empty means every routed engine.
     ///
@@ -126,6 +135,33 @@ pub struct RunOptions {
     /// API.
     #[doc(hidden)]
     pub component_injection: Option<ComponentInjection>,
+}
+
+// Written by hand because rayon's `ThreadPool` does not implement `Debug`; it is reported as its
+// thread count so the rest of the struct keeps the derived shape.
+impl fmt::Debug for RunOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunOptions")
+            .field("timings", &self.timings)
+            .field("no_cache", &self.no_cache)
+            .field("jobs", &self.jobs)
+            .field("exclude", &self.exclude)
+            .field("force_exclude", &self.force_exclude)
+            .field("fix_generated", &self.fix_generated)
+            .field("generated", &self.generated)
+            .field("explicit_config", &self.explicit_config)
+            .field("config_resolver", &self.config_resolver)
+            .field("externally_linted_languages", &self.externally_linted_languages)
+            .field("only", &self.only)
+            .field("skip", &self.skip)
+            .field("on_missing", &self.on_missing)
+            .field("install", &self.install)
+            .field("root", &self.root)
+            .field("context", &self.context)
+            .field("pool", &self.pool.as_ref().map(|pool| pool.current_num_threads()))
+            .field("component_injection", &self.component_injection)
+            .finish()
+    }
 }
 
 /// Per-engine debug record for one file. Collected only when debug output is

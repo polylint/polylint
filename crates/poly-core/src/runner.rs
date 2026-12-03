@@ -130,7 +130,6 @@ fn lint_run_here(
     collect_debug: bool,
 ) -> anyhow::Result<LintRun> {
     start_timings(opts);
-    configure_pool(opts);
     let cache = open_cache(config, !opts.no_cache)?;
     let phase = timings::phase("config resolve");
     let configs = build_config_set(paths, config, opts)?;
@@ -524,7 +523,6 @@ fn format_run_here(
     collect_debug: bool,
 ) -> anyhow::Result<FormatRun> {
     start_timings(opts);
-    configure_pool(opts);
     let cache = open_cache(config, !opts.no_cache)?;
     let explicit: FxHashSet<&std::path::Path> = paths.iter().map(PathBuf::as_path).collect();
     let phase = timings::phase("config resolve");
@@ -749,21 +747,15 @@ fn open_cache(config: &Config, enabled: bool) -> anyhow::Result<ResultCache> {
     ResultCache::open_for_run(config.cache_dir.as_deref(), &start, enabled && config.cache_enabled)
 }
 
-/// Size the global pool once. A rooted run brings a pool of its own ([`rooted`]).
-fn configure_pool(opts: &RunOptions) {
-    if !rooted::owns_pool(opts) {
-        configure_global_pool(opts.jobs);
-    }
-}
-
-fn configure_global_pool(jobs: Option<usize>) {
+/// Size the global pool once, for `jobs`, and say whether a run that asked for `jobs` may use it.
+///
+/// The first unrooted run sizes the process's global pool. A later run with a different `jobs`
+/// cannot resize it, so it gets a pool of its own ([`rooted`]) rather than having its request
+/// silently ignored. `POLY_JOBS` has already been applied to `jobs` by the caller.
+pub(super) fn ensure_global_pool(jobs: Option<usize>) -> bool {
     static INIT: Once = Once::new();
-    static WARNED: Once = Once::new();
-    if INIT.is_completed() && jobs.unwrap_or(0) != POOL_JOBS.load(std::sync::atomic::Ordering::Relaxed) {
-        WARNED.call_once(|| tracing::debug!(?jobs, "the worker pool is already sized; `jobs` is ignored"));
-    }
     INIT.call_once(|| {
-        POOL_JOBS.store(jobs.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        POOL_JOBS.store(jobs.unwrap_or(0), Ordering::Release);
         let mut builder = rayon::ThreadPoolBuilder::new().stack_size(WORKER_STACK_SIZE);
         if let Some(n) = jobs
             && n > 0
@@ -772,6 +764,7 @@ fn configure_global_pool(jobs: Option<usize>) {
         }
         let _ = builder.build_global();
     });
+    POOL_JOBS.load(Ordering::Acquire) == jobs.unwrap_or(0)
 }
 
 // These tests lint real Python/JS/... sources, so they need every engine family.

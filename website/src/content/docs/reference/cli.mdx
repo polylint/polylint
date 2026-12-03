@@ -209,7 +209,7 @@ The MCP server returns this same document, so both surfaces answer the coverage 
 | Flag | Effect |
 | --- | --- |
 | `--no-cache` | Bypass the result cache. |
-| `-j`, `--jobs <N>` | Parallel jobs. Default: logical cores. |
+| `-j`, `--jobs <N>` | Parallel jobs. Default: logical cores. `POLY_JOBS` caps the value, and the sum of the worker pools overlapping rooted runs build. |
 
 ## Skips and coverage
 

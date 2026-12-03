@@ -9,6 +9,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A process-wide worker budget for concurrent runs (ADR 0084).** `RunContext::builder(trust).workers(n)` bounds
+  the sum of the worker pools that runs carrying the context build, reserving slots before a rooted run builds its
+  pool and releasing them when it ends, so concurrent rooted runs never exceed the budget together. The new
+  `POLY_JOBS` environment variable caps that budget and an unrooted run's `-j`, so the CLI honours one operator
+  limit with no config change; a host can also lend an `Arc<rayon::ThreadPool>` through `RunOptions::pool`, and a
+  later unrooted run's differing `jobs` now gets a pool of its own instead of being silently ignored. With no budget
+  and one run, the global pool and its thread count are unchanged. `RunOptions` gains the `pool` field, which breaks
+  exhaustive struct literals.
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots

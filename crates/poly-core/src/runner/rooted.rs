@@ -13,6 +13,7 @@
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::sync::Arc;
 
+use poly_config::worker_budget::{WorkerBudget, effective_jobs, env_budget};
 use poly_engine_api::run_root;
 
 use super::types::{FormatRun, LintRun, RunOptions};
@@ -24,37 +25,110 @@ pub(super) fn owns_pool(opts: &RunOptions) -> bool {
     opts.root.is_some() || opts.context.is_some()
 }
 
-/// Run `body` over `paths` as the run `opts` describes: unchanged when it names no
-/// root and no context, else on a pool of its own with them pinned, over the root-joined
-/// paths, with the result spelled relative to the root.
+/// Run `body` over `paths` as the run `opts` describes:
+///
+/// - a root or context runs on a pool of its own with them pinned, over the root-joined paths,
+///   with the result spelled relative to the root;
+/// - an unrooted run with a host-supplied pool runs inside it;
+/// - otherwise it runs on the global pool, or on a pool of its own when it asks for a `jobs`
+///   the already-sized global pool cannot honour.
 pub(super) fn run<T: Relativize + Send>(
     opts: &RunOptions,
     paths: &[PathBuf],
     body: impl FnOnce(&[PathBuf]) -> anyhow::Result<T> + Send,
 ) -> anyhow::Result<T> {
-    if !owns_pool(opts) {
-        return body(paths);
+    if owns_pool(opts) {
+        return run_owned(opts, paths, body);
     }
+    if let Some(pool) = &opts.pool {
+        return pool.install(|| body(paths));
+    }
+    run_unpinned(opts, paths, body)
+}
+
+/// A root or context needs a dedicated pool: every worker pins the value for its whole life, so
+/// no task of the run, stolen or not, can see another run's (ADR 0073, ADR 0083).
+fn run_owned<T: Relativize + Send>(
+    opts: &RunOptions,
+    paths: &[PathBuf],
+    body: impl FnOnce(&[PathBuf]) -> anyhow::Result<T> + Send,
+) -> anyhow::Result<T> {
     let root: Option<Arc<Path>> = opts.root.as_deref().map(Arc::from);
     let joined: Vec<PathBuf> = match &root {
         Some(root) => paths.iter().map(|path| root.join(path)).collect(),
         None => paths.to_vec(),
     };
     let (pinned_root, pinned_context) = (root.clone(), opts.context.clone());
+    // The slots are held for as long as the pool lives, so concurrent pools together never exceed
+    // the process budget. Reserving before the pool is built is what makes the bound hold.
+    let slots = budget(opts).map(|budget| budget.acquire(requested_threads(opts.jobs)));
     let mut builder = rayon::ThreadPoolBuilder::new()
         .stack_size(WORKER_STACK_SIZE)
         .start_handler(move |_| pin(pinned_root.clone(), pinned_context.clone()));
-    if let Some(jobs) = opts.jobs.filter(|&jobs| jobs > 0) {
+    if let Some(slots) = &slots {
+        builder = builder.num_threads(slots.granted());
+    } else if let Some(jobs) = opts.jobs.filter(|&jobs| jobs > 0) {
         builder = builder.num_threads(jobs);
     }
     let pool = builder
         .build()
         .map_err(|error| anyhow::anyhow!("cannot start the worker pool for the run: {error}"))?;
     let mut done = pool.install(|| body(&joined))?;
+    drop(slots);
     if let Some(root) = &root {
         done.relativize(&Prefix::new(root));
     }
     Ok(done)
+}
+
+/// The global pool when it was sized for this run's `jobs`, else a pool of the run's own: a later
+/// unrooted run's `jobs` is applied rather than silently ignored.
+fn run_unpinned<T: Relativize + Send>(
+    opts: &RunOptions,
+    paths: &[PathBuf],
+    body: impl FnOnce(&[PathBuf]) -> anyhow::Result<T> + Send,
+) -> anyhow::Result<T> {
+    let jobs = effective_jobs(opts.jobs);
+    if super::ensure_global_pool(jobs) {
+        return body(paths);
+    }
+    let pool = plain_pool(jobs)?;
+    pool.install(|| body(paths))
+}
+
+/// The worker budget the run reserves from: the context's, else the one `POLY_JOBS` asks for.
+fn budget(opts: &RunOptions) -> Option<Arc<WorkerBudget>> {
+    opts.context
+        .as_ref()
+        .and_then(|context| context.worker_budget())
+        .or_else(env_budget)
+}
+
+/// The worker count a run asks for: its `jobs` when set, else rayon's default.
+fn requested_threads(jobs: Option<usize>) -> usize {
+    jobs.filter(|&jobs| jobs > 0).unwrap_or_else(default_thread_count)
+}
+
+/// The number of workers rayon builds when a pool names no count: `RAYON_NUM_THREADS`, else the
+/// machine's parallelism.
+fn default_thread_count() -> usize {
+    std::env::var("RAYON_NUM_THREADS")
+        .ok()
+        .and_then(|text| text.trim().parse::<usize>().ok())
+        .filter(|&workers| workers > 0)
+        .or_else(|| std::thread::available_parallelism().ok().map(std::num::NonZero::get))
+        .unwrap_or(1)
+}
+
+/// A pool for an unrooted run whose `jobs` the global pool cannot honour.
+fn plain_pool(jobs: Option<usize>) -> anyhow::Result<rayon::ThreadPool> {
+    let mut builder = rayon::ThreadPoolBuilder::new().stack_size(WORKER_STACK_SIZE);
+    if let Some(jobs) = jobs.filter(|&jobs| jobs > 0) {
+        builder = builder.num_threads(jobs);
+    }
+    builder
+        .build()
+        .map_err(|error| anyhow::anyhow!("cannot start the worker pool for the run: {error}"))
 }
 
 /// Pin the run's root and context on the calling thread for the rest of its life.
@@ -251,6 +325,76 @@ mod tests {
         assert!(seen.1, "every worker of the run sees its root");
         assert_eq!(seen.0, vec![PathBuf::from("a.py")], "reported relative to the root");
         assert!(run_root::get().is_none(), "the caller's thread is left unrooted");
+    }
+
+    #[test]
+    fn an_unrooted_run_executes_in_the_pool_its_host_supplied() {
+        let pool = Arc::new(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(2)
+                .thread_name(|index| format!("host-pool-{index}"))
+                .build()
+                .expect("host pool"),
+        );
+        let opts = RunOptions {
+            pool: Some(pool),
+            ..RunOptions::default()
+        };
+        let paths = vec![PathBuf::from("a.py")];
+        let seen = run(&opts, &paths, |given| {
+            let on_host = std::thread::current()
+                .name()
+                .is_some_and(|name| name.starts_with("host-pool-"));
+            Ok(Seen(given.to_vec(), on_host))
+        })
+        .unwrap();
+        assert!(seen.1, "the run executed on the host's pool, not the global one");
+        assert_eq!(seen.0, paths);
+    }
+
+    #[test]
+    fn a_rooted_run_with_a_worker_budget_still_sees_only_its_root_and_is_capped_by_it() {
+        let root = tempfile::tempdir().unwrap();
+        // `POLY_JOBS`, if the developer set it, lowers the budget the context asks for.
+        let capacity = poly_config::worker_budget::effective_capacity(Some(2)).expect("a budget");
+        let context = Arc::new(
+            poly_config::RunContext::builder(poly_config::trust::TrustMode::Enforce)
+                .workers(2)
+                .build(),
+        );
+        let opts = RunOptions {
+            root: Some(root.path().to_path_buf()),
+            // More than the budget: the pool is capped to the two slots the run gets.
+            jobs: Some(4),
+            context: Some(context),
+            ..RunOptions::default()
+        };
+        let paths = vec![PathBuf::from("a.py")];
+        let seen = run(&opts, &paths, |given| {
+            use rayon::prelude::*;
+            let rooted = (0..64)
+                .into_par_iter()
+                .all(|_| run_root::get().as_deref() == Some(root.path()));
+            Ok(Capped(given.to_vec(), rooted, rayon::current_num_threads()))
+        })
+        .unwrap();
+        assert!(seen.1, "every worker of the run sees its root with a budget as well");
+        assert_eq!(
+            seen.2, capacity,
+            "a `jobs` above the budget is capped to the slots the run got"
+        );
+        assert_eq!(seen.0, vec![PathBuf::from("a.py")], "reported relative to the root");
+    }
+
+    /// The paths a body received, whether its workers saw the expected root, and its pool size.
+    struct Capped(Vec<PathBuf>, bool, usize);
+
+    impl Relativize for Capped {
+        fn relativize(&mut self, prefix: &Prefix<'_>) {
+            for path in &mut self.0 {
+                prefix.path(path);
+            }
+        }
     }
 
     /// The paths a body received and whether its workers saw the expected root.

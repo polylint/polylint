@@ -72,7 +72,7 @@ Options:
           hook-source fetches. Also set by `POLY_OFFLINE=1`
 
   -j, --jobs <JOBS>
-          Number of parallel jobs (default: all logical cores)
+          Number of parallel jobs (default: all logical cores). `POLY_JOBS` caps it when set
 
       --trust
           Honour this repository's config keys that run programs for this run, as if `poly trust`
