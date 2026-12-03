@@ -1,5 +1,5 @@
 //! `poly config` — inspect shared configuration: the effective, fully-resolved
-//! config (`poly config show`) and the `poly.toml` JSON Schema. Locking remote
+//! config (`poly config show`) and the JSON Schemas (`poly config schema`). Locking remote
 //! `extends` bases is `poly lock`.
 
 use std::path::{Path, PathBuf};
@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
 use clap::{Args, Subcommand, ValueEnum};
-use poly_core::report::{render_json, render_toon};
+use poly_core::report::{FORMAT_DOCUMENT_SCHEMA, LINT_DOCUMENT_SCHEMA, render_json, render_toon};
 
 use crate::config_sources::{self, RemoteExtendsResolver};
 
@@ -34,14 +34,20 @@ enum ConfigCommand {
         #[arg(long, value_enum, default_value_t = ConfigFormat::Toml)]
         format: ConfigFormat,
     },
-    /// Print the JSON Schema for `poly.toml`.
+    /// Print a JSON Schema: the `poly.toml` schema (the default), or the schema of the document
+    /// `poly lint --format json` or `poly fmt --format json` prints.
     ///
-    /// Editors use it for validation and autocomplete — point them at it with a
-    /// `#:schema <path-or-url>` first line in `poly.toml`, or the `taplo` schema
-    /// association. The schema covers every typed section; the per-engine
-    /// `[engines.<id>]` tables (with their `.lint` / `.format` / `.lang.<id>`
-    /// sub-tables) list each backend's declared keys.
+    /// Editors use the `poly.toml` schema for validation and autocomplete — point them at it with
+    /// a `#:schema <path-or-url>` first line in `poly.toml`, or the `taplo` schema association.
+    /// It covers every typed section; the per-engine `[engines.<id>]` tables (with their
+    /// `.lint` / `.format` / `.lang.<id>` sub-tables) list each backend's declared keys.
+    ///
+    /// The document schemas are the committed `schemas/*.v1.schema.json` files, embedded in the
+    /// binary: each document's `schema_version` names the one it follows.
     Schema {
+        /// Which schema to print.
+        #[arg(long, value_enum, default_value_t = SchemaKind::PolyToml)]
+        kind: SchemaKind,
         /// Write the schema to this file instead of stdout.
         #[arg(long, value_name = "PATH")]
         output: Option<PathBuf>,
@@ -57,6 +63,17 @@ enum ConfigCommand {
         #[arg(value_name = "PATHS")]
         paths: Vec<PathBuf>,
     },
+}
+
+/// The schema `poly config schema --kind` prints.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum SchemaKind {
+    /// The `poly.toml` configuration schema.
+    PolyToml,
+    /// The document `poly lint --format json` prints.
+    LintDocument,
+    /// The document `poly fmt --format json` prints.
+    FormatDocument,
 }
 
 /// Output format for `poly config show`.
@@ -80,7 +97,7 @@ pub enum ConfigFormat {
 pub fn run_config(args: ConfigArgs) -> ExitCode {
     let result = match args.command {
         ConfigCommand::Show { format } => show(crate::global().config.as_deref(), format),
-        ConfigCommand::Schema { output } => schema(output.as_deref()),
+        ConfigCommand::Schema { kind, output } => schema(kind, output.as_deref()),
         ConfigCommand::Validate { paths } => validate(&paths),
     };
     match result {
@@ -107,15 +124,22 @@ fn show(explicit: Option<&Path>, format: ConfigFormat) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Print — or write — the `poly.toml` JSON Schema.
-fn schema(output: Option<&Path>) -> Result<ExitCode> {
-    let value = poly_core::config_schema::poly_toml_schema();
-    let mut text = serde_json::to_string_pretty(&value).context("serializing the config schema")?;
-    text.push('\n');
+/// Print — or write — the JSON Schema `kind` names.
+fn schema(kind: SchemaKind, output: Option<&Path>) -> Result<ExitCode> {
+    let (name, text) = match kind {
+        SchemaKind::PolyToml => {
+            let value = poly_core::config_schema::poly_toml_schema();
+            let mut text = serde_json::to_string_pretty(&value).context("serializing the config schema")?;
+            text.push('\n');
+            ("poly.toml", text)
+        }
+        SchemaKind::LintDocument => ("lint document", LINT_DOCUMENT_SCHEMA.to_owned()),
+        SchemaKind::FormatDocument => ("format document", FORMAT_DOCUMENT_SCHEMA.to_owned()),
+    };
     match output {
         Some(path) => {
             std::fs::write(path, text).with_context(|| format!("writing the schema to {}", path.display()))?;
-            println!("Wrote the poly.toml schema to {}.", path.display());
+            println!("Wrote the {name} schema to {}.", path.display());
         }
         None => print!("{text}"),
     }

@@ -209,7 +209,7 @@ fn inline_allow_directive_suppresses_a_project_finding() {
             .iter()
             .find(|s| s.path == allowed)
             .expect("the suppressed project finding is recorded");
-        assert_eq!(record.code.as_deref(), Some(CODE));
+        assert_eq!(record.code(), Some(CODE));
         assert_eq!(record.reason, SuppressionReason::InlineSuppression);
     });
 }

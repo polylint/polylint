@@ -48,6 +48,20 @@ pub const NO_ENGINE_SKIP: &str = "no matching engine for this file type";
 /// caller made in the invocation they are reading the output of.
 pub const FILTERED_SKIP: &str = "no engine selected by --only/--skip for this file";
 
+/// Opening words of the reason recorded for a file whose engine a downloadable component provides
+/// when that component is not installed by policy (`--offline`, `install = "never"`), completed
+/// with the component and the policy. The words come from `poly-component-host`'s
+/// `Unavailable::reason`; [`SkipKind::of`](crate::SkipKind::of) keys on them.
+pub const COMPONENT_MISSING_SKIP_PREFIX: &str = "component not installed:";
+
+/// Prefix [`Withdrawal::component_missing`] puts before a reason that would otherwise read as a
+/// caller's instruction.
+pub(super) const COMPONENT_REASON_ESCAPE: &str = "component: ";
+
+/// Opening words of the reason recorded when `--only` names an engine whose table settings leave
+/// it nothing to do in a config; completed with the engine and the setting.
+pub(super) const ONLY_SELECTS_NOTHING_SKIP_PREFIX: &str = "`--only ";
+
 /// Opening words of the reason recorded for a file whose every engine the
 /// *config* switched off; completed with the table that did it.
 ///
@@ -78,6 +92,10 @@ pub(super) enum Withdrawal {
     /// Unlike the other two this is a limit of the environment, not an instruction, so
     /// [`is_withdrawal_reason`] does not match it and the skip is charged to `--deny-skips`.
     ComponentMissing(String),
+    /// Sandbox mode left out the engines that start a subprocess, and nothing else covers the
+    /// language. Like [`Self::ComponentMissing`] a limit of the environment rather than an
+    /// instruction, so the skip is charged to `--deny-skips` and `--max-skips`.
+    Sandbox,
 }
 
 impl Withdrawal {
@@ -88,7 +106,7 @@ impl Withdrawal {
     /// instruction's reason starts with; every ordinary reason is kept verbatim.
     pub(super) fn component_missing(reason: &str) -> Self {
         if is_withdrawal_reason(reason) {
-            Self::ComponentMissing(format!("component: {reason}"))
+            Self::ComponentMissing(format!("{COMPONENT_REASON_ESCAPE}{reason}"))
         } else {
             Self::ComponentMissing(reason.to_owned())
         }
@@ -100,6 +118,7 @@ impl Withdrawal {
             Self::Selection => FILTERED_SKIP.to_owned(),
             Self::Disabled(table) => format!("{DISABLED_SKIP_PREFIX} {table}"),
             Self::ComponentMissing(reason) => reason.clone(),
+            Self::Sandbox => poly_config::sandbox::SANDBOX_SKIP.to_owned(),
         }
     }
 }
@@ -131,6 +150,13 @@ pub const NO_LINT_RULES_SKIP_PREFIX: &str = "no lint rules for";
 /// the file and nothing else lints its language, so findings may exist but the file was not
 /// checked for correctness.
 pub const QUALITY_ONLY_SKIP_SUFFIX: &str = "(quality metrics only)";
+
+/// Reason recorded for a file that only an engine needing a real path would have checked, in a run
+/// over an in-memory [`SourceTree`](crate::source_tree::SourceTree) (ADR 0102).
+///
+/// A limit of the run, not an instruction, so it is charged to `--deny-skips`: a mem-tree run must
+/// not look more complete than it was.
+pub const NEEDS_FILESYSTEM_SKIP: &str = "needs a real filesystem path (in-memory source tree)";
 
 /// Reason recorded for a machine-generated file that `[discovery] generated =
 /// false` kept out of the run — the same words from `poly lint` and `poly fmt`,
@@ -245,8 +271,12 @@ pub(super) fn is_lock_file(path: &Path) -> bool {
 /// The reason is what makes the entry actionable: a bare list of paths tells a
 /// consumer *that* poly declined without telling them whether to fix the file,
 /// the config, or their expectations.
+///
+/// Serializes with a `kind` beside the reason ([`SkipKind`](crate::SkipKind)), derived from the reason on the way out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::SkippedFileView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::SkippedFileView"))]
 #[non_exhaustive]
 pub struct SkippedFile {
     /// File that was not inspected.
@@ -325,9 +355,12 @@ pub(super) fn unmatched_explicit_paths(
     already_skipped: &[SkippedFile],
 ) -> Vec<SkippedFile> {
     // The overwhelmingly common invocation is `poly lint .` — no file arguments
-    // at all, so nothing to reconcile at all. One `is_file` stat per argument,
+    // at all, so nothing to reconcile at all. One `is_file` test per argument,
     // never per discovered file.
-    let explicit: Vec<&PathBuf> = paths.iter().filter(|path| path.is_file()).collect();
+    let explicit: Vec<&PathBuf> = paths
+        .iter()
+        .filter(|path| crate::source_tree::with_current(|tree| tree.is_file(path)))
+        .collect();
     if explicit.is_empty() {
         return Vec::new();
     }
@@ -366,13 +399,34 @@ pub(super) fn unmatched_explicit_paths(
     unmatched
 }
 
+/// The explicitly named files a metrics run discovered nothing for: no language was identified, and
+/// the exclude set did not drop them. Reported as `no_engine` skips so the document names a file it
+/// silently left out, exactly as `poly lint` does.
+pub(super) fn entryless_explicit_paths(
+    paths: &[PathBuf],
+    files: &[DiscoveredFile],
+    configs: &ConfigSet,
+    exclude: &[String],
+    force_exclude: bool,
+) -> Vec<SkippedFile> {
+    paths
+        .iter()
+        .filter(|path| path.is_file())
+        .filter(|path| !files.iter().any(|file| file.path == **path))
+        .filter(|path| !excluded_rather_than_unmatched(path, configs, exclude, force_exclude))
+        .map(|path| SkippedFile::no_engine(path))
+        .collect()
+}
+
 /// Whether an explicitly named path is missing from the run because the exclude
 /// set dropped it (already reported by the discovery note) rather than because
 /// no engine covers it.
 fn excluded_rather_than_unmatched(path: &Path, configs: &ConfigSet, exclude: &[String], force_exclude: bool) -> bool {
     // Without `force_exclude` an explicitly named file is never dropped by the
-    // exclude set, so absence can only mean "unidentified".
-    if !force_exclude {
+    // exclude set, so absence can only mean "unidentified". A run over a tree
+    // with no filesystem has no walk to re-run, and its exclude set is applied
+    // by its own listing, so the path is reported as unmatched.
+    if !force_exclude || !crate::source_tree::has_filesystem() {
         return false;
     }
     let single = [path.to_path_buf()];

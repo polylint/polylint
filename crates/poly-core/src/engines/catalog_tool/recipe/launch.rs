@@ -30,7 +30,7 @@ use poly_config::{InstallPolicy, ToolConfig};
 
 use super::resolve::cache;
 use super::resolve::{self, Network, Request, Resolver, Scope};
-use super::{install, origin, progress};
+use super::{fetch, install, origin, progress};
 
 /// How to start the tool: a program and the arguments that precede its own.
 #[derive(Debug, Clone)]
@@ -267,10 +267,10 @@ fn stamped(target: &Path, origin: &str) -> String {
 
 /// A release the config pins, with the asset that serves this host.
 #[derive(Debug)]
-struct Pinned {
-    version: String,
-    asset: Asset,
-    kind: ReleaseKind,
+pub(super) struct Pinned {
+    pub(super) version: String,
+    pub(super) asset: Asset,
+    pub(super) kind: ReleaseKind,
 }
 
 /// The release this tool is configured to run, or `None` when the config pins
@@ -434,25 +434,7 @@ fn locked_pin(
     if !answers {
         return Ok(None);
     }
-    let Some(asset) = locked.asset(&install::platform()) else {
-        return Err(format!(
-            "poly.lock pins tool `{}` {} but has no download for {}; run `poly lock` on a supported platform, \
-             or install it yourself and set `bin`",
-            tool.name,
-            locked.version,
-            install::platform()
-        ));
-    };
-    origin::check_locked_url(&tool.name, &asset.url, &locked.version, source, seeds)?;
-    Ok(Some(Pinned {
-        version: locked.version.clone(),
-        asset: Asset {
-            url: asset.url.clone(),
-            sha256: asset.sha256.clone(),
-            member: asset.member.clone(),
-        },
-        kind,
-    }))
+    fetch::pin_locked(tool, &locked, &install::platform(), kind, source, seeds).map(Some)
 }
 
 fn seeded(tool: &Tool, version: &str, release: &Release) -> Result<Pinned, String> {

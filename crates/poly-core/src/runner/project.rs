@@ -31,7 +31,7 @@ pub(super) use inputs::served_files;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use poly_cache::{Namespace, ResultCache};
+use poly_cache::{CacheStore, Namespace, ResultCache};
 use poly_component_index::ComponentIndex;
 use poly_engine_api::options::OptionsExt;
 use rayon::prelude::*;
@@ -39,7 +39,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::plan::build_severity_remap;
 use super::selection::EngineSelection;
-use super::skips::{SkippedFile, is_lock_file};
+use super::skips::{ONLY_SELECTS_NOTHING_SKIP_PREFIX, SkippedFile, is_lock_file};
 use super::types::{LintError, LintResult};
 use crate::components::ResolvedComponents;
 use crate::config::{EngineConfig, Kind};
@@ -113,6 +113,7 @@ pub(super) struct ProjectFinding {
 pub(super) struct FixMode {
     pub(super) apply: bool,
     pub(super) generated: bool,
+    pub(super) unsafe_fixes: bool,
 }
 
 /// What the phase produced.
@@ -376,7 +377,9 @@ fn only_selects_nothing(
     let current = value.map_or_else(|| "unset".to_owned(), |v| format!("\"{v}\""));
     Some(SkippedFile {
         path: root_for(configs, config_id),
-        reason: format!("`--only {asked}` selects nothing here: `[{table}] {key}` is {current}"),
+        reason: format!(
+            "{ONLY_SELECTS_NOTHING_SKIP_PREFIX}{asked}` selects nothing here: `[{table}] {key}` is {current}"
+        ),
     })
 }
 
@@ -659,7 +662,7 @@ fn report_for(
     loaded: &[ProjectFile],
     targets: Option<&[PathBuf]>,
     environment: &ProjectEnvironment,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
 ) -> Result<ProjectReport, LintError> {
     let key = cache
         .enabled()
@@ -676,8 +679,9 @@ fn report_for(
         return Ok(ProjectReport::Checked(reported));
     }
     // The engine's own cache lives in this run's cache, so `--no-cache` and `[cache] dir` reach it too (ADR 0080).
-    let engine_cache = cache.enabled().then(|| EngineCache {
-        dir: std::path::absolute(cache.root()).unwrap_or_else(|_| cache.root().to_path_buf()),
+    // A store without a local directory gives the engine none: it simply runs uncached.
+    let engine_cache = cache.local().filter(|_| cache.enabled()).map(|local| EngineCache {
+        dir: std::path::absolute(local.root()).unwrap_or_else(|_| local.root().to_path_buf()),
         salt: poly_cache::engine_data_salt(),
     });
     let request = ProjectRequest {
@@ -814,7 +818,7 @@ pub(super) fn run_project_phase(
     files: &[DiscoveredFile],
     run: &RunInputs<'_>,
     selection: EngineSelection<'_>,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     components: &ResolvedComponents,
     only: Option<&FxHashSet<&'static str>>,
 ) -> ProjectOutcome {
@@ -830,6 +834,33 @@ pub(super) fn run_project_phase(
     }
     schedule::run_plans(&mut outcome, &plans, files, run, only, cache);
     outcome
+}
+
+/// The skips a run over an in-memory tree records for the project phase, which does not run there
+/// (ADR 0102): every file a planned project check would have covered is reported as needing a real
+/// filesystem path, so the run cannot look more complete than it was.
+pub(super) fn skipped_without_filesystem(
+    files: &[DiscoveredFile],
+    run: &RunInputs<'_>,
+    selection: EngineSelection<'_>,
+    components: &ResolvedComponents,
+) -> Vec<SkippedFile> {
+    let (plans, _, mut skips) = plan_project_engines(files, run.configs, selection, components, run.paths, run.index);
+    for plan in &plans {
+        for file in files
+            .iter()
+            .filter(|file| file.config_id == plan.config_id && file.language == plan.language)
+        {
+            if skips.iter().any(|skip| skip.path == file.path) {
+                continue;
+            }
+            skips.push(SkippedFile {
+                path: file.path.clone(),
+                reason: super::skips::NEEDS_FILESYSTEM_SKIP.to_owned(),
+            });
+        }
+    }
+    skips
 }
 
 /// Run the project phase and fold its findings into `linted`, returning the checks that failed and the
@@ -848,7 +879,7 @@ pub(super) fn run_and_merge(
     files: &[DiscoveredFile],
     run: &RunInputs<'_>,
     selection: EngineSelection<'_>,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     components: &ResolvedComponents,
     fix: FixMode,
 ) -> (Vec<LintError>, Vec<SkippedFile>) {
@@ -897,7 +928,7 @@ pub(super) fn run_and_merge(
     again.findings.extend(carried.map(|mut finding| {
         // Their edits were offered to the first pass; none of them is applied by the second.
         for diagnostic in &mut finding.diagnostics {
-            diagnostic.fix.clear();
+            diagnostic.clear_fixes();
         }
         finding
     }));

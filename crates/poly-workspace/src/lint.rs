@@ -217,7 +217,7 @@ pub fn run_planned_workspace_lint(
     live_progress: bool,
 ) -> Result<WorkspaceLintOutcome> {
     let Some(PlannedWorkspace { root, mut spec }) = planned else {
-        if config.trust.hooks_withheld && !workspace_phase_disabled(config) {
+        if (config.trust.hooks_withheld || poly_config::sandbox::enabled()) && !workspace_phase_disabled(config) {
             return Ok(WorkspaceLintOutcome::untrusted());
         }
         return Ok(WorkspaceLintOutcome::skipped());
@@ -284,8 +284,9 @@ pub fn planned_workspace_tool_ids(config: &PolyConfig) -> Result<Vec<String>> {
 /// past the disabled check, so a repo that has turned the phase off never pays
 /// for the `git rev-parse` that finding it costs.
 fn planned_workspace_stage(config: &PolyConfig) -> Result<Option<(PathBuf, poly_hooks::StageSpec)>> {
-    // An untrusted `[hooks]` is not even lowered: lowering runs `skip`/`only` guards.
-    if workspace_phase_disabled(config) || config.trust.hooks_withheld {
+    // An untrusted `[hooks]` is not even lowered: lowering runs `skip`/`only` guards. Sandbox mode
+    // starts no subprocess at all, so it never lowers either.
+    if workspace_phase_disabled(config) || config.trust.hooks_withheld || poly_config::sandbox::enabled() {
         return Ok(None);
     }
     let root = poly_hooks::git::get_root()
@@ -374,9 +375,23 @@ fn workspace_lint_disabled(lint: &toml::Table) -> bool {
     lint.get("workspace").and_then(toml::Value::as_bool) == Some(false)
 }
 
+/// What a whole-project phase withheld by sandbox mode reports.
+pub const SANDBOX_PHASE_SKIP: &str =
+    "skipped (sandbox): sandbox mode starts no subprocess, so no whole-project tool ran";
+
 /// What a whole-project phase withheld from an untrusted repository reports.
 pub const UNTRUSTED_SKIP: &str = "skipped (untrusted): this repository's [hooks] whole-project tools did not run; \
                                   review them with `poly trust --show`, then run `poly trust`";
+
+/// The reason a withheld whole-project phase reports: sandbox mode when it is on, else untrusted.
+#[must_use]
+pub fn withheld_reason() -> &'static str {
+    if poly_config::sandbox::enabled() {
+        SANDBOX_PHASE_SKIP
+    } else {
+        UNTRUSTED_SKIP
+    }
+}
 
 /// Render the whole-project results under a lint-appropriate header — one
 /// `✓/× id` line per tool, with each failing tool's captured output indented
@@ -387,7 +402,7 @@ pub const UNTRUSTED_SKIP: &str = "skipped (untrusted): this repository's [hooks]
 pub fn render_workspace_outcome(outcome: &WorkspaceLintOutcome, report_to_stdout: bool) {
     if outcome.untrusted {
         let header = "whole-project checks".if_supports_color(sink_stream(report_to_stdout), |t| t.bold());
-        let block = format!("\n{header}\n  - {UNTRUSTED_SKIP}\n");
+        let block = format!("\n{header}\n  - {}\n", withheld_reason());
         if report_to_stdout {
             print!("{block}");
         } else {

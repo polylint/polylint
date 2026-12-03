@@ -86,6 +86,12 @@ pub(super) fn format_one<'f>(
     if !changed && let Some(reason) = declined_by_every_engine(engine_plans, &declined, &src) {
         return Ok(format_skip_result(f, Some(reason)));
     }
+    if changed && let Some(reason) = declined.iter().flatten().next() {
+        anyhow::bail!(
+            "{}: an engine declined the file after another changed it ({reason}); not writing the result",
+            f.path.display()
+        );
+    }
     write_and_settle(ctx, f, &original, &current, changed, settled)?;
     if !changed {
         let clean = Outcome {
@@ -132,7 +138,12 @@ fn read_input(
     if let Some(skip) = ctx.limits.skip_reason(f.config_id, probe.map(|p| p.size()), &f.path) {
         return Ok(ControlFlow::Break(format_skip_result(f, Some(skip))));
     }
-    let bytes = std::fs::read(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    let bytes = crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    if !crate::source_tree::has_filesystem()
+        && let Some(skip) = ctx.limits.skip_reason(f.config_id, Some(bytes.len() as u64), &f.path)
+    {
+        return Ok(ControlFlow::Break(format_skip_result(f, Some(skip))));
+    }
     // See the same guard on the lint path: a binary file is a skip, malformed
     // text is an error, and only a pre-decode check can distinguish them.
     if is_binary(&bytes) {
@@ -158,6 +169,12 @@ fn read_input(
 
 /// The content-based reasons a file is left unformatted before any engine runs.
 fn early_skip(ctx: &FormatCtx, f: &DiscoveredFile, original: &str) -> Option<FormatResult> {
+    if ctx.plan.fs_withdrawn(f.config_id, &f.language) {
+        return Some(format_skip_result(
+            f,
+            Some(super::skips::NEEDS_FILESYSTEM_SKIP.to_owned()),
+        ));
+    }
     if is_format_ignored(original, &f.language) {
         return Some(format_skip_result(f, None));
     }
@@ -333,6 +350,13 @@ fn run_engine(
     let clock = EngineClock::start();
     let started = clock.started();
     let config = plan.engine.format_config(src, &plan.config);
+    let _engine = tracing::info_span!(
+        "engine",
+        engine = plan.engine.name(),
+        path = %f.path.display(),
+        language = %f.language.id()
+    )
+    .entered();
     let formatted = match guard_engine_panic(plan.engine.name(), &f.path, || plan.engine.format(src, &config)) {
         Ok(formatted) => formatted,
         Err(error) => {
@@ -341,7 +365,13 @@ fn run_engine(
             };
             // A declining engine leaves the content as it is. The decline is not cached: a cache hit
             // replays output, not a decline, and would count the file as checked on the next run.
-            note_slow_engine(&f.path, src.content.len(), plan.engine.name(), clock.stop());
+            note_slow_engine(
+                &f.path,
+                src.content.len(),
+                plan.engine.name(),
+                clock.stop(),
+                ctx.timings,
+            );
             if record_debug {
                 push_engine_debug(debug.as_mut(), plan, DebugSource::Ran(started));
             }
@@ -360,7 +390,7 @@ fn run_engine(
     if record_debug {
         push_engine_debug(debug.as_mut(), plan, DebugSource::Ran(started));
     }
-    note_slow_engine(&f.path, src.content.len(), plan.engine.name(), time);
+    note_slow_engine(&f.path, src.content.len(), plan.engine.name(), time, ctx.timings);
     if let Some(key) = key
         && should_cache_result(elapsed)
         && let Err(error) = ctx.cache.put(Namespace::Fmt, key, &fmt_entry::encode(current, &out))

@@ -13,9 +13,15 @@
 //! `poly lint --format json`, taken deliberately and in one step for both the
 //! CLI and the MCP server, so the two cannot answer the same question
 //! differently.
+//!
+//! The document carries a `schema_version` and the producing `poly_version`, and its shape is
+//! published as a committed JSON Schema (ADR 0086).
 
+use poly_frontend_api::dto::WorkspaceReport;
 use serde::Serialize;
 
+use super::schema::{POLY_VERSION, SCHEMA_VERSION};
+use super::verdict::RunVerdict;
 use crate::ConfigFingerprint;
 use crate::components::ComponentsReport;
 use crate::discover::DiscoveryReport;
@@ -23,6 +29,7 @@ use crate::runner::{
     DegradedTool, FormatError, FormatResult, FormatRun, LintError, LintResult, LintRun, SkippedFile,
     SuppressedDiagnostic,
 };
+use crate::timings::TimingsReport;
 
 /// What a run actually did, in three numbers.
 ///
@@ -85,6 +92,14 @@ fn no_discovery_notes(report: &DiscoveryReport) -> bool {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct LintDocument {
+    /// Version of this document's shape. Always present; additive changes keep it, a removed or
+    /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
+    /// against: `schemas/{kind}-document.v<N>.schema.json`.
+    #[cfg_attr(feature = "schemars", schemars(extend("const" = 1)))]
+    pub schema_version: u32,
+    /// Version of the `poly` build that produced the document. Always present. It differs between
+    /// releases for the same input, so a golden test or baseline must mask it.
+    pub poly_version: &'static str,
     /// Per-file results, including synthetic entries for files the run failed
     /// on or declined, which carry no diagnostics of their own.
     pub results: Vec<LintResult>,
@@ -127,6 +142,9 @@ pub struct LintDocument {
     pub degraded: Vec<DegradedTool>,
     /// The run's own account of what it covered.
     pub summary: RunSummary,
+    /// Whether the run verified what it was asked to, and why not when it did not. `status` is the
+    /// outcome the process exit code reports for a run whose exit code depends only on the run.
+    pub verdict: RunVerdict,
     /// The configurations that governed this run, indexed by each result's
     /// `config` field.
     ///
@@ -141,12 +159,41 @@ pub struct LintDocument {
     /// Downloadable engine components the run needed. Omitted when it needed none.
     #[serde(skip_serializing_if = "no_components")]
     pub components: ComponentsReport,
+    /// Where the run's time went, present only when it was asked to collect it
+    /// (`RunOptions::timings`, `--timings`). Omitted otherwise, so a document
+    /// from a run without it is byte-identical to one from before the key existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timings: Option<TimingsReport>,
+    /// The whole-project phase (`cargo clippy`, `cargo-deny`, `workspace = true` hook jobs): each
+    /// tool's id, failure flag, reason and ANSI-free output, so the document explains an exit code
+    /// a whole-project tool raised. The same type the MCP server's `workspace` result carries.
+    ///
+    /// Omitted when the phase did not run, so a run without it serializes exactly as before. A
+    /// phase withheld from an untrusted repository is present, with no tools and `untrusted` set,
+    /// so a withheld phase reads differently from one that never ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole_project: Option<WorkspaceReport>,
 }
 
 impl LintDocument {
-    /// Build the document from a whole run.
+    /// Attach the whole-project phase's report (`None` leaves the document as `from_run` built it).
+    #[must_use]
+    pub fn with_whole_project(mut self, report: Option<WorkspaceReport>) -> Self {
+        self.whole_project = report;
+        self
+    }
+
+    /// Build the document from a whole run, with no limit on skipped files.
     pub fn from_run(run: &LintRun) -> Self {
+        Self::from_run_with_budget(run, None)
+    }
+
+    /// Build the document from a whole run whose skips are limited to `budget`
+    /// (`--max-skips`), the limit its verdict is judged under.
+    pub fn from_run_with_budget(run: &LintRun, budget: Option<usize>) -> Self {
         Self {
+            schema_version: SCHEMA_VERSION,
+            poly_version: POLY_VERSION,
             results: super::structured::lint_results_for_output(run),
             errors: run.errors.clone(),
             skipped: run.skipped.clone(),
@@ -159,8 +206,11 @@ impl LintDocument {
                 run.errors.len(),
                 run.components.missing.len(),
             ),
+            verdict: RunVerdict::of_lint(run, budget),
             configs: run.configs.clone(),
             components: run.components.clone(),
+            timings: run.timings.clone(),
+            whole_project: None,
         }
     }
 }
@@ -171,6 +221,14 @@ impl LintDocument {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[non_exhaustive]
 pub struct FormatDocument {
+    /// Version of this document's shape. Always present; additive changes keep it, a removed or
+    /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
+    /// against: `schemas/{kind}-document.v<N>.schema.json`.
+    #[cfg_attr(feature = "schemars", schemars(extend("const" = 1)))]
+    pub schema_version: u32,
+    /// Version of the `poly` build that produced the document. Always present. It differs between
+    /// releases for the same input, so a golden test or baseline must mask it.
+    pub poly_version: &'static str,
     /// Per-file results, including synthetic entries for failed and declined
     /// files.
     pub results: Vec<FormatResult>,
@@ -190,6 +248,9 @@ pub struct FormatDocument {
     pub discovery: DiscoveryReport,
     /// The run's own account of what it covered.
     pub summary: RunSummary,
+    /// Whether the run verified what it was asked to, and why not when it did not. `status` is the
+    /// outcome the process exit code reports for a run whose exit code depends only on the run.
+    pub verdict: RunVerdict,
     /// The configurations that governed this run, indexed by each result's
     /// `config` field.
     ///
@@ -204,12 +265,23 @@ pub struct FormatDocument {
     /// Downloadable engine components the run needed. Omitted when it needed none.
     #[serde(skip_serializing_if = "no_components")]
     pub components: ComponentsReport,
+    /// Where the run's time went; see [`LintDocument::timings`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timings: Option<TimingsReport>,
 }
 
 impl FormatDocument {
-    /// Build the document from a whole run.
+    /// Build the document from a whole run, with no limit on skipped files.
     pub fn from_run(run: &FormatRun) -> Self {
+        Self::from_run_with_budget(run, None)
+    }
+
+    /// Build the document from a whole run whose skips are limited to `budget`
+    /// (`--max-skips`), the limit its verdict is judged under.
+    pub fn from_run_with_budget(run: &FormatRun, budget: Option<usize>) -> Self {
         Self {
+            schema_version: SCHEMA_VERSION,
+            poly_version: POLY_VERSION,
             results: super::structured::format_results_for_output(run),
             errors: run.errors.clone(),
             skipped: run.skipped.clone(),
@@ -221,8 +293,10 @@ impl FormatDocument {
                 run.errors.len(),
                 run.components.missing.len(),
             ),
+            verdict: RunVerdict::of_format(run, budget),
             configs: run.configs.clone(),
             components: run.components.clone(),
+            timings: run.timings.clone(),
         }
     }
 }

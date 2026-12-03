@@ -121,6 +121,15 @@ impl RuleSet {
     }
 }
 
+/// The directive a suppression came from: what it said and where it sits.
+#[derive(Debug, Clone)]
+struct Origin {
+    /// The reason text after the closing bracket, trimmed of block-comment terminators.
+    reason: String,
+    /// The directive's own line, from the marker's comment opener to the end of the line.
+    span: Span,
+}
+
 /// Every inline directive found in one file's contents, compiled into the two
 /// lookups the runner needs plus the findings unjustified directives produce.
 ///
@@ -129,9 +138,9 @@ impl RuleSet {
 #[derive(Debug, Default)]
 pub(crate) struct Suppressions {
     /// Rule sets from `allow-file` directives; each covers the whole file.
-    file: Vec<RuleSet>,
-    /// `(target_line, rules)` from `allow` directives, 1-based.
-    lines: Vec<(u32, RuleSet)>,
+    file: Vec<(RuleSet, Origin)>,
+    /// `(target_line, rules, origin)` from `allow` directives, 1-based.
+    lines: Vec<(u32, RuleSet, Origin)>,
     /// `lazy-ignore` findings for directives written without a reason.
     lazy: Vec<Diagnostic>,
 }
@@ -155,18 +164,22 @@ impl Suppressions {
             };
             // Reported on the directive's own line: that is where the fix goes.
             let line_number = index as u32 + 1;
-            if !directive.justified {
+            if !directive.justified() {
                 suppressions.lazy.push(lazy_ignore(line, line_number, directive.column));
                 continue;
             }
+            let origin = Origin {
+                reason: directive.reason.clone(),
+                span: directive_span(line, line_number, directive.column),
+            };
             match directive.scope {
-                Scope::File => suppressions.file.push(directive.rules),
+                Scope::File => suppressions.file.push((directive.rules, origin)),
                 Scope::NextLine => {
                     if let Some(target) = next_target(&lines, index) {
-                        suppressions.lines.push((target, directive.rules));
+                        suppressions.lines.push((target, directive.rules, origin));
                     }
                 }
-                Scope::SameLine => suppressions.lines.push((line_number, directive.rules)),
+                Scope::SameLine => suppressions.lines.push((line_number, directive.rules, origin)),
             }
         }
         suppressions
@@ -211,30 +224,29 @@ impl Suppressions {
     ) {
         if !self.file.is_empty() || !self.lines.is_empty() {
             diagnostics.retain(|diagnostic| {
-                if self.suppresses(diagnostic) {
-                    suppressed.push(SuppressedDiagnostic::new(
-                        path,
-                        diagnostic,
-                        SuppressionReason::InlineSuppression,
-                    ));
-                    return false;
-                }
-                true
+                let Some(origin) = self.suppressing(diagnostic) else {
+                    return true;
+                };
+                suppressed.push(
+                    SuppressedDiagnostic::new(path, diagnostic, SuppressionReason::InlineSuppression)
+                        .with_directive(&origin.reason, origin.span),
+                );
+                false
             });
         }
     }
 
-    fn suppresses(&self, diagnostic: &Diagnostic) -> bool {
+    /// The directive that suppresses `diagnostic`, a file-wide one before a line-scoped one.
+    fn suppressing(&self, diagnostic: &Diagnostic) -> Option<&Origin> {
         let code = diagnostic.code.as_deref();
-        if self.file.iter().any(|rules| rules.matches(code)) {
-            return true;
+        if let Some((_, origin)) = self.file.iter().find(|(rules, _)| rules.matches(code)) {
+            return Some(origin);
         }
-        let Some(span) = diagnostic.span else {
-            return false;
-        };
+        let span = diagnostic.span?;
         self.lines
             .iter()
-            .any(|(line, rules)| *line == span.start_line && rules.matches(code))
+            .find(|(line, rules, _)| *line == span.start_line && rules.matches(code))
+            .map(|(_, _, origin)| origin)
     }
 }
 
@@ -254,8 +266,8 @@ enum Scope {
 struct Directive {
     scope: Scope,
     rules: RuleSet,
-    /// Whether the reason text carries at least one alphanumeric character.
-    justified: bool,
+    /// The reason text after the closing bracket, without block-comment terminators.
+    reason: String,
     /// 1-based column of the marker, for the `lazy-ignore` span.
     column: u32,
     /// Whether only a comment opener precedes the marker, so the line holds no code.
@@ -296,7 +308,7 @@ impl Directive {
             return Some(Self {
                 scope,
                 rules: RuleSet::parse(list),
-                justified: is_justified(reason),
+                reason: reason_text(reason, block_terminator(prefix)).to_owned(),
                 column: prefix.chars().count() as u32 + 1,
                 comment_only: is_comment_only_prefix(prefix),
             });
@@ -305,15 +317,75 @@ impl Directive {
     }
 }
 
-/// A reason justifies a directive only when it carries real text. Trailing
-/// block-comment terminators are stripped first, so `/* poly: allow[X] */` is
-/// correctly seen as having no reason at all.
-fn is_justified(reason: &str) -> bool {
+/// The closing delimiter of the block comment the marker sits in, or `None` for
+/// a line comment: `-->` closes `<!--`, `*/` closes `/*`.
+///
+/// The prefix is one line, so an opener seen later never rescues an earlier
+/// one: a `//` opener shadows everything after it. A `*` after anything else
+/// decorates a line comment (`code(); // *`), where every byte to the end of
+/// the line belongs to the reason, so only a prefix that is nothing but `*` and
+/// whitespace counts as a block-comment continuation.
+fn block_terminator(prefix: &str) -> Option<&'static str> {
+    let prefix = prefix.trim_end();
+    if !prefix.is_empty() && prefix.chars().all(|c| c == '*' || c.is_whitespace()) {
+        return Some("*/");
+    }
+    let mut rest = prefix;
+    loop {
+        let (at, opener) = ["<!--", "/*", "//"]
+            .iter()
+            .filter_map(|opener| rest.find(opener).map(|at| (at, *opener)))
+            .min_by_key(|(at, _)| *at)?;
+        let after = &rest[at + opener.len()..];
+        match opener {
+            "//" => return None,
+            "<!--" => match after.find("-->") {
+                Some(end) => rest = &after[end + 3..],
+                None => return Some("-->"),
+            },
+            _ => match after.find("*/") {
+                Some(end) => rest = &after[end + 2..],
+                None => return Some("*/"),
+            },
+        }
+    }
+}
+
+/// The prose of a directive's reason.
+///
+/// A block comment ends at its own closing delimiter, so the reason of
+/// `/* poly: allow[X] why */` is `why`; when code follows the comment on the
+/// same line (`… why */ run();`), the reason is still `why`. A line comment
+/// runs to the end of the line, so only a trailing terminator is stripped.
+fn reason_text<'a>(reason: &'a str, terminator: Option<&str>) -> &'a str {
+    if let Some(terminator) = terminator
+        && let Some(end) = reason.find(terminator)
+    {
+        return reason[..end].trim();
+    }
     let mut reason = reason.trim();
     for terminator in TERMINATORS {
         reason = reason.strip_suffix(terminator).unwrap_or(reason).trim_end();
     }
-    reason.chars().any(char::is_alphanumeric)
+    reason
+}
+
+impl Directive {
+    /// A reason justifies a directive only when it carries real text, so
+    /// `/* poly: allow[X] */` is correctly seen as having no reason at all.
+    fn justified(&self) -> bool {
+        self.reason.chars().any(char::is_alphanumeric)
+    }
+}
+
+/// Where a directive sits: its line, from the marker's column to the end of the line.
+fn directive_span(line: &str, line_number: u32, column: u32) -> Span {
+    Span {
+        start_line: line_number,
+        start_col: column,
+        end_line: line_number,
+        end_col: line.chars().count() as u32 + 1,
+    }
 }
 
 /// Whether the text immediately before the marker ends with a comment opener.
@@ -413,12 +485,7 @@ fn lazy_ignore(line: &str, line_number: u32, column: u32) -> Diagnostic {
              add the justification after the closing bracket."
             .to_owned(),
     )
-    .with_span(Span {
-        start_line: line_number,
-        start_col: column,
-        end_line: line_number,
-        end_col: line.chars().count() as u32 + 1,
-    })
+    .with_span(directive_span(line, line_number, column))
 }
 
 #[cfg(test)]
@@ -741,5 +808,90 @@ mod tests {
             let suppressions = Suppressions::parse(source);
             assert!(suppressions.is_empty(), "{source:?}");
         }
+    }
+
+    #[test]
+    fn a_suppressed_entry_keeps_the_reason_text_and_the_directive_line() {
+        let suppressions = Suppressions::parse("a = 1\n# poly: allow[F401] kept for the loader\nimport os\n");
+        let mut diagnostics = vec![diag(Some("F401"), Some(3))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        let entry = &suppressed[0];
+        assert_eq!(entry.justification.as_deref(), Some("kept for the loader"));
+        assert_eq!(
+            entry.directive_span.map(|span| (span.start_line, span.start_col)),
+            Some((2, 3))
+        );
+        assert!(
+            entry
+                .diagnostic()
+                .is_some_and(|d| d.span.is_some_and(|s| s.start_line == 3))
+        );
+        assert_eq!(entry.matched, None);
+    }
+
+    #[test]
+    fn a_block_comment_reason_is_recorded_without_its_terminator() {
+        let suppressions = Suppressions::parse("x = 1 /* poly: allow[F401] why */\n");
+        let mut diagnostics = vec![diag(Some("F401"), Some(1))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(suppressed[0].justification.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn a_block_comment_reason_ends_at_the_closing_delimiter_on_a_shared_line() {
+        let suppressions = Suppressions::parse("console.log(x); /* poly: allow[no-console] debug shim */ run();\n");
+        let mut diagnostics = vec![diag(Some("no-console"), Some(1))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(suppressed[0].justification.as_deref(), Some("debug shim"));
+    }
+
+    #[test]
+    fn a_line_comment_decorated_with_a_star_keeps_its_whole_reason() {
+        let source = "code(); // * poly: allow[X] preserve */ in generated output\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(1))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert!(diagnostics.is_empty(), "a real reason justifies the directive");
+        assert_eq!(
+            suppressed[0].justification.as_deref(),
+            Some("preserve */ in generated output")
+        );
+    }
+
+    #[test]
+    fn a_block_comment_continuation_still_ends_at_its_terminator() {
+        let source = " * poly: allow[X] why */ run();\ncode();\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(2))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(suppressed[0].justification.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn an_html_comment_reason_ends_at_its_own_terminator() {
+        let source = "<!-- poly: allow[X] required by assets/*/manifest.json -->\ncode();\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(2))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(
+            suppressed[0].justification.as_deref(),
+            Some("required by assets/*/manifest.json")
+        );
+    }
+
+    #[test]
+    fn a_c_style_reason_keeps_an_html_terminator_as_text() {
+        let source = "x = 1 /* poly: allow[X] a --> b */\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(1))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(suppressed[0].justification.as_deref(), Some("a --> b"));
     }
 }

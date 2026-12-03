@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use poly_core::SkippedFile;
 use poly_frontend_api::wire::InstallMode;
 
 use super::*;
@@ -8,29 +9,33 @@ fn skip(path: &str, reason: &str) -> SkippedFile {
     SkippedFile::new(PathBuf::from(path), reason.to_owned())
 }
 
-/// `(name, errors, blocking component, skips over budget, findings, exit code, isError)`.
-type Case<'a> = (&'a str, usize, bool, &'a [&'a SkippedFile], bool, u8, bool);
-
-/// One table, two mappings: the CLI exit code and the MCP `isError` flag come from the same
-/// verdict, so the surfaces cannot classify one run differently.
 #[test]
-fn every_run_condition_maps_to_one_exit_code_and_one_error_flag() {
-    let over = [skip("a.csproj", "no matching engine for this file type")];
-    let over: Vec<&SkippedFile> = over.iter().collect();
-    // (name, errors, blocking, over budget, findings) -> (exit code, isError)
-    let cases: [Case<'_>; 6] = [
-        ("clean", 0, false, &[], false, 0, false),
-        ("error-severity findings or drift", 0, false, &[], true, 1, false),
-        ("a file poly failed on", 1, false, &[], false, 2, true),
-        ("a blocking missing component", 0, true, &[], false, 2, true),
-        ("skips over budget", 0, false, &over, false, 2, true),
-        ("failure outranks findings", 1, false, &[], true, 2, true),
-    ];
-    for (name, errors, blocking, over_budget, findings, exit, is_error) in cases {
-        let verdict = Verdict::classify(errors, blocking, over_budget, Some(0), findings);
-        assert_eq!(verdict.exit_code(), exit, "{name}: {verdict:?}");
-        assert_eq!(verdict.is_error(), is_error, "{name}: {verdict:?}");
-    }
+fn the_wrapper_keeps_the_document_verdicts_reason_text_and_exit_code() {
+    let verdict = Verdict::from(RunVerdict {
+        status: VerdictStatus::NotVerified,
+        findings: true,
+        reasons: vec![poly_core::report::VerdictReason {
+            kind: poly_core::report::VerdictReasonKind::RunErrors,
+            detail: "the run failed on 2 files".to_owned(),
+            count: Some(2),
+        }],
+    });
+    assert_eq!(
+        verdict,
+        Verdict::NotVerified(vec!["the run failed on 2 files".to_owned()])
+    );
+    assert_eq!(verdict.exit_code(), 2);
+    assert!(verdict.is_error());
+    assert_eq!(
+        Verdict::from(RunVerdict {
+            status: VerdictStatus::Findings,
+            findings: true,
+            reasons: Vec::new()
+        })
+        .exit_code(),
+        1
+    );
+    assert!(!Verdict::Clean.is_error());
 }
 
 #[test]
@@ -62,6 +67,7 @@ fn the_request_maps_onto_the_run_options() {
         no_cache: true,
         jobs: Some(3),
         fix_generated: true,
+        show_suppressed: true,
         config: Some("poly.toml".to_owned()),
         install: InstallMode::Never,
         ..RunRequest::default()
@@ -73,7 +79,7 @@ fn the_request_maps_onto_the_run_options() {
         !options.force_exclude,
         "include_excluded beats [discovery] force_exclude"
     );
-    assert!(options.no_cache && options.fix_generated && options.explicit_config);
+    assert!(options.no_cache && options.fix_generated && options.explicit_config && options.show_suppressed);
     assert_eq!(options.jobs, Some(3));
     assert_eq!(
         options.on_missing,
@@ -101,4 +107,62 @@ fn only_and_skip_together_are_refused() {
     };
     assert!(validate(&request).is_err());
     assert!(validate(&RunRequest::default()).is_ok());
+}
+
+fn gate(fail_on: Severity, max_warnings: Option<usize>) -> Gate {
+    Gate { fail_on, max_warnings }
+}
+
+#[test]
+fn the_default_gate_fails_on_errors_alone() {
+    let default = Gate::default();
+    assert!(!default.is_crossed([Severity::Warning, Severity::Info, Severity::Hint]));
+    assert!(default.is_crossed([Severity::Warning, Severity::Error]));
+    assert!(default.widened_reasons([Severity::Error, Severity::Warning]).is_empty());
+}
+
+/// `(fail_on, severities, crossed)`: a finding at or above `fail_on` crosses; a hint never
+/// does, since `--fail-on` stops at info.
+#[test]
+fn fail_on_gates_every_severity_at_or_above_it() {
+    let cases = [
+        (Severity::Warning, vec![Severity::Info, Severity::Hint], false),
+        (Severity::Warning, vec![Severity::Warning], true),
+        (Severity::Warning, vec![Severity::Error], true),
+        (Severity::Info, vec![Severity::Hint], false),
+        (Severity::Info, vec![Severity::Info], true),
+        (Severity::Info, vec![Severity::Warning], true),
+    ];
+    for (fail_on, severities, crossed) in cases {
+        assert_eq!(
+            gate(fail_on, None).is_crossed(severities.clone()),
+            crossed,
+            "{fail_on:?} {severities:?}"
+        );
+    }
+}
+
+#[test]
+fn max_warnings_counts_only_warnings_and_fails_strictly_above_the_limit() {
+    let warnings = |count: usize| vec![Severity::Warning; count];
+    let gate = gate(Severity::Error, Some(3));
+    assert!(!gate.is_crossed(warnings(3)));
+    assert!(gate.is_crossed(warnings(4)));
+    assert!(!gate.is_crossed([warnings(3), vec![Severity::Info; 5]].concat()));
+}
+
+#[test]
+fn the_reasons_name_each_crossed_gate_with_its_count() {
+    let severities = [Severity::Warning, Severity::Warning, Severity::Info];
+    assert_eq!(
+        gate(Severity::Warning, Some(1)).widened_reasons(severities),
+        [
+            "2 findings at or above warning (--fail-on warning)",
+            "2 warnings exceed --max-warnings 1"
+        ]
+    );
+    assert_eq!(
+        gate(Severity::Info, None).widened_reasons([Severity::Info]),
+        ["1 finding at or above info (--fail-on info)"]
+    );
 }

@@ -27,17 +27,19 @@ use tracing::instrument;
 use crate::fs::PathClean as _;
 use crate::process::{Cmd, Error as ProcessError, StatusError};
 
+mod hunks;
 mod index;
 mod revision;
 #[cfg(test)]
 mod testutil;
 
+pub use self::hunks::{ChangedHunks, Hunk, changed_hunks};
 pub(crate) use self::index::{
     StagedEntry, add, checkout_index_paths, is_safe_relative_path, list_staged_entries, list_submodule_gitlinks,
     stage_contents_from, staged_blob_hashes, staged_blobs, worktree_digest,
 };
 pub use self::index::{get_staged_files, list_files};
-pub use self::revision::get_changed_files;
+pub use self::revision::{ChangedFiles, changed_since, get_changed_files};
 pub(crate) use self::revision::{
     get_ancestors_not_in_remote, get_parent_commit, get_root_commits, is_ancestor, rev_exists,
 };
@@ -69,6 +71,10 @@ pub enum Error {
         /// The `new` side of the requested range.
         new: String,
     },
+
+    /// A revision range could not be resolved, with the cause named.
+    #[error("{0}")]
+    ChangedSince(String),
 
     /// An index path that would escape the tree it is joined onto.
     #[error("refusing an index path that escapes its tree: {path}")]

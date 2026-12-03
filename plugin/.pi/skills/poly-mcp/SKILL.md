@@ -9,8 +9,8 @@ metadata:
 
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:33ed085f9627529e3848fcbeba7eb55d301ef699375276db74f93384c5ba96a9
-Source-Hash: blake3:e29edb63f2181285397efb084a4e54e55082381ef957914b76eb12f9e897c4f4
+Content-Hash: blake3:3b195b04e59c0c3366d7ad7cf17c2f89db62abca8114d937ec9a9c129be6b8ae
+Source-Hash: blake3:108cb51618f8d2000c3bacf99e64209137972e6097741656aaf37135531aa454
 Schema-Version: v1
 -->
 
@@ -65,7 +65,7 @@ trust. Gate `fix` and `manage` behind explicit intent.
   (gitignore-style globs merged with `[discovery] exclude`), `config` (path to a `poly.toml`),
   `include_excluded`, `only` / `skip` (mutually exclusive engine selection), `max_skips` (0 is
   `--deny-skips`), `install` (`config` default, `auto`, `never`), `on_missing` (`fail` / `skip`),
-  `no_cache`, `jobs`, `debug`, and on `fix` only `fix_generated`.
+  `no_cache`, `jobs`, `debug`, and on `fix` only `fix_generated` (lint and format) and `unsafe_fixes` (lint only).
 - `format` — `json` (default) or `toon`; selects only the paired text block, `structured_content` is
   always JSON.
 

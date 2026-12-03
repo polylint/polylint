@@ -701,7 +701,7 @@ impl RecipeTool {
             if let Ok(Some(new)) = outcome
                 && let Some(first) = diags.iter_mut().find(|d| d.metadata.contains_key(FIXABLE))
             {
-                first.fix = vec![Edit::new(0, members[index].src.content.len(), new)];
+                first.set_fix(vec![Edit::new(0, members[index].src.content.len(), new)]);
             }
             for diag in diags.iter_mut() {
                 diag.metadata.remove(FIXABLE);

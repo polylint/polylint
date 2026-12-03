@@ -64,6 +64,7 @@
 //! both runs' scopes and segments.
 
 use rustc_hash::FxHashMap;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -458,6 +459,10 @@ pub struct StatIndex {
     seen: Option<FileFingerprint>,
     pending: Mutex<FxHashMap<PathKey, Record>>,
     vouched: Mutex<FxHashMap<PathKey, Vouch>>,
+    /// The records this index last flushed to `file`: `loaded` is the snapshot it was opened
+    /// with, so without this a store reused across runs would never find what an earlier run
+    /// wrote. Consulted before `loaded` and `seed`, because a flushed record is the newest.
+    flushed: Mutex<FxHashMap<PathKey, Record>>,
 }
 
 /// A content check that vouched for an existing record under a new `stat`.
@@ -492,6 +497,7 @@ impl StatIndex {
             seen: None,
             pending: Mutex::new(FxHashMap::default()),
             vouched: Mutex::new(FxHashMap::default()),
+            flushed: Mutex::new(FxHashMap::default()),
         }
     }
 
@@ -513,13 +519,23 @@ impl StatIndex {
             seen,
             pending: Mutex::new(FxHashMap::default()),
             vouched: Mutex::new(FxHashMap::default()),
+            flushed: Mutex::new(FxHashMap::default()),
         }
     }
 
-    /// The record loaded for `path`, if any: this checkout's own, else the
-    /// seed's.
-    pub fn get(&self, path: &PathKey) -> Option<&Record> {
-        self.loaded.get(path).or_else(|| self.seed.get(path))
+    /// The record for `path`: what this index last flushed, else what it was opened with, else
+    /// the seed's.
+    ///
+    /// A flushed record is owned rather than borrowed: it lives behind the lock `flush` writes
+    /// it through, so there is no `&self`-lived place to borrow it from. Only a store reused
+    /// across runs ever finds one, and only on the path that has already missed the stat check.
+    pub fn get(&self, path: &PathKey) -> Option<Cow<'_, Record>> {
+        let flushed = self.flushed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(record) = flushed.get(path) {
+            return Some(Cow::Owned(record.clone()));
+        }
+        drop(flushed);
+        self.loaded.get(path).or_else(|| self.seed.get(path)).map(Cow::Borrowed)
     }
 
     /// Remember `record` for `path`, observed with a `stat` taken **before** the
@@ -580,8 +596,8 @@ impl StatIndex {
         if pending.is_empty() && vouched.is_empty() {
             return Ok(());
         }
-        if fingerprint(file) == self.seen {
-            write_records(file, &self.loaded, &self.seed, &pending, &vouched)
+        let records = if fingerprint(file) == self.seen {
+            write_records(file, &self.loaded, &self.seed, &pending, &vouched)?
         } else {
             // Another run replaced the file since it was loaded. Its record for a path this run also
             // judged may carry scopes and segments this run's did not merge (a concurrent `--only`
@@ -594,8 +610,13 @@ impl StatIndex {
                     (path, merged)
                 })
                 .collect();
-            write_records(file, &on_disk, &self.seed, &pending, &vouched)
-        }
+            write_records(file, &on_disk, &self.seed, &pending, &vouched)?
+        };
+        // `loaded` is the snapshot this index was opened with. A store reused across runs keeps
+        // this instance, so without publishing what was just written a later run would miss every
+        // record the earlier one made.
+        *self.flushed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = records;
+        Ok(())
     }
 }
 
@@ -716,35 +737,41 @@ fn encode(out: &mut Vec<u8>, path: &PathKey, record: &Record, stat: &FileStat) -
 /// Write `base` with `pending` replacing same-path entries and each `vouched`
 /// stat applied to the record it vouched for — from `base`, else from `seed` —
 /// sorted by path key so the file's bytes depend only on its contents.
+///
+/// Returns the records written, so the caller can answer later lookups from them instead of
+/// re-reading the file.
 fn write_records(
     file: &Path,
     base: &FxHashMap<PathKey, Record>,
     seed: &FxHashMap<PathKey, Record>,
     pending: &FxHashMap<PathKey, Record>,
     vouched: &FxHashMap<PathKey, Vouch>,
-) -> anyhow::Result<()> {
-    let from_seed = vouched
-        .iter()
-        .filter(|(path, _)| !pending.contains_key(path) && !base.contains_key(path))
-        .filter_map(|(path, vouch)| {
-            seed.get_key_value(path)
-                .filter(|(_, record)| record.digest == vouch.digest)
-        });
-    let mut ordered: Vec<(&PathKey, &Record)> = base
+) -> anyhow::Result<FxHashMap<PathKey, Record>> {
+    let mut records: FxHashMap<PathKey, Record> = base
         .iter()
         .filter(|(path, _)| !pending.contains_key(path))
         .chain(pending.iter())
-        .chain(from_seed)
+        .map(|(path, record)| (*path, record.clone()))
         .collect();
+    for (path, vouch) in vouched {
+        if let Some(record) = records.get_mut(path).filter(|record| record.digest == vouch.digest) {
+            record.stat = vouch.stat;
+        } else if !records.contains_key(path)
+            && let Some(record) = seed.get(path).filter(|record| record.digest == vouch.digest)
+        {
+            let record = Record {
+                stat: vouch.stat,
+                ..record.clone()
+            };
+            records.insert(*path, record);
+        }
+    }
+    let mut ordered: Vec<(&PathKey, &Record)> = records.iter().collect();
     ordered.sort_unstable_by_key(|(path, _)| path.0);
     let mut out = Vec::with_capacity(HEADER_LEN + ordered.len() * 200);
     out.extend_from_slice(MAGIC);
     for (path, record) in ordered {
-        let stat = vouched
-            .get(path)
-            .filter(|vouch| vouch.digest == record.digest)
-            .map_or(&record.stat, |vouch| &vouch.stat);
-        if encode(&mut out, path, record, stat).is_none() {
+        if encode(&mut out, path, record, &record.stat).is_none() {
             tracing::debug!("a record exceeded the index encoding limits and was dropped");
         }
     }
@@ -757,7 +784,8 @@ fn write_records(
         std::process::id()
     ));
     std::fs::write(&tmp, &out).map_err(|e| anyhow::anyhow!("index write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, file).map_err(|e| anyhow::anyhow!("index rename to {}: {e}", file.display()))
+    std::fs::rename(&tmp, file).map_err(|e| anyhow::anyhow!("index rename to {}: {e}", file.display()))?;
+    Ok(records)
 }
 
 #[cfg(test)]

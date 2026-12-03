@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-16
+- Updated: 2026-12-02 — a fifth facet, `RuleCatalog`, lists an engine's rules in process (`poly rules list --all`).
 - Related: ADR 0013, ADR 0033, ADR 0039, ADR 0041
 
 ## Context
@@ -37,6 +38,7 @@ methods, documentation and defaults unchanged:
 | `ProjectAnalysis` | `project_check`, `project_inputs`, `selection`                                                   | `project_analysis()` |
 | `PlanPolicy`      | `provides_language_lint`, `provides_language_format`, `self_manages_enabled`, `supersedes_generic_formatter` | `plan_policy()` |
 | `CatalogTakeover` | `takes_over_tier_one`, `claimed_paths`, `supplements_tier_one`                                   | `catalog_takeover()` |
+| `RuleCatalog`     | `rules` (added later; see below)                                                                 | `rule_catalog()`   |
 
 - A backend implements a facet only when it has the concern, and returns `Some(self)` from the facet's accessor on
   `Engine`. Every accessor defaults to `None`.
@@ -49,6 +51,14 @@ methods, documentation and defaults unchanged:
 - The method names are those of the old trait methods, so `poly_component_protocol::ENGINE_METHODS` keeps every entry
   and gains the four accessors as host-side entries; `tests/component_protocol_coverage.rs` scans `Engine` and the four
   facet traits.
+
+### Amendment: `RuleCatalog`
+
+`RuleCatalog::rules` lists every rule an engine can report without linting a file, as `RuleDescriptor`s (code, optional
+language, default severity, description, documentation URL). Only an engine linked into the host implements it (ruff
+today). `ComponentEngine` returns `None` from `rule_catalog()`: a component's rules need a wire request that does not
+exist yet, so `poly rules list --all` lists a component-hosted engine as `enumerable: false` with the reason. The
+protocol coverage table records both methods as host-side for that reason.
 
 ## Consequences
 
