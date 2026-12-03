@@ -106,6 +106,9 @@ fn source_key_manifest(version_dir: &Path, url: &str) -> std::io::Result<()> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
+        // A cache that has never been used has no version directory yet; the marker is what
+        // creates it, so the first mirrored run can record its source before the pack fetches.
+        std::fs::create_dir_all(version_dir)?;
         std::fs::write(&marker, url)?;
     }
     Ok(())

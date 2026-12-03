@@ -56,10 +56,20 @@ fn a_lint_and_a_fmt_run_use_the_configured_cache_dir() {
     std::fs::write(&file, "x = 1\n").expect("write");
     let configured = tempfile::tempdir().expect("tempdir");
     let root = configured.path().join("poly-cache");
-    let config = Config {
+    let mut config = Config {
         cache_dir: Some(root.clone()),
+        // Neither cross-cutting engine should fetch a grammar here: grammars live under the cache
+        // home too (ADR 0097) and are unrelated to the result cache this test asserts about.
+        rules_builtin_pack: false,
         ..Config::default()
     };
+    config.engines.insert(
+        "quality".into(),
+        poly_config::v2::EngineTable {
+            enabled: Some(false),
+            ..Default::default()
+        },
+    );
 
     let lint = poly_core::lint_run(std::slice::from_ref(&file), &config, &options(), false, false).expect("lint");
     assert_eq!(lint.checked, 1, "the lint run must check the file: {:?}", lint.skipped);
@@ -96,7 +106,16 @@ fn relative_dir_is_the_same_from_the_root_and_a_subdirectory() {
     let expected = project.path().join(".poly-cache");
 
     for start in [project.path(), sub.as_path()] {
-        let config = Config::from(poly_config::PolyConfig::load(start).expect("load config"));
+        let mut config = Config::from(poly_config::PolyConfig::load(start).expect("load config"));
+        // Keep grammar lookups out of this test: they would write under the cache home it asserts on.
+        config.rules_builtin_pack = false;
+        config.engines.insert(
+            "quality".into(),
+            poly_config::v2::EngineTable {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        );
         assert_eq!(
             config.cache_dir.as_deref(),
             Some(expected.as_path()),

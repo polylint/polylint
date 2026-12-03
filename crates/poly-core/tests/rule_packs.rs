@@ -80,7 +80,7 @@ fn reported(run: &LintRun) -> Vec<(PathBuf, String)> {
 fn suppressed(run: &LintRun, path: &Path, code: &str, reason: SuppressionReason) -> bool {
     run.suppressed
         .iter()
-        .any(|entry| entry.path == path && entry.code().as_deref() == Some(code) && entry.reason == reason)
+        .any(|entry| entry.path == path && entry.code() == Some(code) && entry.reason == reason)
 }
 
 /// A print rule as a host would supply it: rule-level `ignores:` and a pack-level

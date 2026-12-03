@@ -40,10 +40,19 @@ fn project(cache: &Path) -> (tempfile::TempDir, PathBuf, Config) {
     std::fs::create_dir(dir.path().join(".git")).expect("checkout");
     let file = dir.path().join("main.py");
     std::fs::write(&file, "import os\nx   =    1\n").expect("write");
-    let config = Config {
+    let mut config = Config {
         cache_dir: Some(cache.to_path_buf()),
+        // Grammar lookups would write under the cache home this test asserts stays empty (ADR 0097).
+        rules_builtin_pack: false,
         ..Config::default()
     };
+    config.engines.insert(
+        "quality".into(),
+        poly_config::v2::EngineTable {
+            enabled: Some(false),
+            ..Default::default()
+        },
+    );
     (dir, file, config)
 }
 
@@ -64,6 +73,29 @@ fn run(file: &Path, config: &Config, store: Option<Arc<dyn CacheStore>>) -> (Str
         "the fixture must need formatting for the results to say anything"
     );
     (format!("{:?}", lint.results), format!("{:?}", fmt.results))
+}
+
+/// Replace each finding fingerprint's hex with a placeholder.
+///
+/// A fingerprint hashes the path relative to the run root (ADR 0087); the two projects live in
+/// different temp directories by design, so their fingerprints are expected to differ.
+fn scrub_fingerprints(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("poly1:") {
+        let (before, after) = rest.split_at(at + "poly1:".len());
+        out.push_str(before);
+        out.push_str("<hex>");
+        let hex_len = after
+            .char_indices()
+            .take_while(|(_, c)| c.is_ascii_hexdigit())
+            .map(|(index, _)| index)
+            .last()
+            .map_or(0, |index| index + 1);
+        rest = &after[hex_len..];
+    }
+    out.push_str(rest);
+    out
 }
 
 #[test]
@@ -88,7 +120,7 @@ fn a_memory_store_gives_the_results_of_the_local_store_and_writes_no_cache_direc
     let strip = |text: &str, root: &Path| {
         let plain = root.display().to_string();
         let escaped = format!("{root:?}").trim_matches('"').to_string();
-        text.replace(&plain, "<root>").replace(&escaped, "<root>")
+        scrub_fingerprints(&text.replace(&plain, "<root>").replace(&escaped, "<root>"))
     };
     let local_root_of_project = local_file.parent().expect("parent");
     let memory_root_of_project = memory_file.parent().expect("parent");

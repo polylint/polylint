@@ -126,6 +126,10 @@ impl Engine for FormatScope {
         self.inner.host_hook()
     }
 
+    fn needs_filesystem(&self) -> bool {
+        self.inner.needs_filesystem()
+    }
+
     fn lint_input_salt(&self, path: &std::path::Path, cfg: &EngineConfig) -> Option<String> {
         self.inner.lint_input_salt(path, cfg)
     }
@@ -432,6 +436,10 @@ mod tests {
             self.note("host_hook");
             crate::host_hooks::HostHook::None
         }
+        fn needs_filesystem(&self) -> bool {
+            self.note("needs_filesystem");
+            true
+        }
         fn skip_reason(&self, _src: &SourceFile) -> Option<Cow<'static, str>> {
             self.note("skip_reason");
             None
@@ -626,6 +634,9 @@ mod tests {
             }
             "skip_reason" => {
                 let _ = engine.skip_reason(&src);
+            }
+            "needs_filesystem" => {
+                let _ = engine.needs_filesystem();
             }
             "lint_input_salt" => {
                 let _ = engine.lint_input_salt(path, &cfg);

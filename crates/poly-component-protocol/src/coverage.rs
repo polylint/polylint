@@ -30,6 +30,10 @@ pub const ENGINE_METHODS: &[(&str, Coverage)] = &[
     ("provides_language_format", Coverage::Request("ProvidesLanguage")),
     // Answered inside the component's Format / FormatBatch as `WireFormatOutput::Declined`.
     ("skip_reason", Coverage::Request("Format")),
+    (
+        "needs_filesystem",
+        Coverage::HostSide("a hosted component reads project files from the real filesystem (ADR 0102)"),
+    ),
     ("lint_input_salt", Coverage::Request("LintInputSalt")),
     (
         "format_config",

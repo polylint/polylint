@@ -73,6 +73,17 @@
       "description": "Downloadable engine components the run needed. Omitted when it needed none.",
       "$ref": "#/$defs/ComponentsReport"
     },
+    "timings": {
+      "description": "Where the run's time went, present only when it was asked to collect it\n(`RunOptions::timings`, `--timings`). Omitted otherwise, so a document\nfrom a run without it is byte-identical to one from before the key existed.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TimingsReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "whole_project": {
       "description": "The whole-project phase (`cargo clippy`, `cargo-deny`, `workspace = true` hook jobs): each\ntool's id, failure flag, reason and ANSI-free output, so the document explains an exit code\na whole-project tool raised. The same type the MCP server's `workspace` result carries.\n\nOmitted when the phase did not run, so a run without it serializes exactly as before. A\nphase withheld from an untrusted repository is present, with no tools and `untrusted` set,\nso a withheld phase reads differently from one that never ran.",
       "anyOf": [
@@ -900,6 +911,99 @@
         }
       },
       "required": ["name", "kind", "reason", "blocking"]
+    },
+    "TimingsReport": {
+      "description": "Everything `--timings` reports, for the process or for one run.",
+      "type": "object",
+      "properties": {
+        "phases": {
+          "description": "Phases in first-seen order; a phase entered more than once is summed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseTiming"
+          }
+        },
+        "engines": {
+          "description": "Engines, slowest total wall first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineTimings"
+          }
+        }
+      },
+      "required": ["phases", "engines"]
+    },
+    "PhaseTiming": {
+      "description": "One phase's wall time, as the report and the `--format json` document carry it.",
+      "type": "object",
+      "properties": {
+        "phase": {
+          "description": "The phase's name, as the text block prints it.",
+          "type": "string"
+        },
+        "wall": {
+          "description": "Wall time spent in it; a phase entered more than once is summed.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "required": ["phase", "wall"]
+    },
+    "Duration": {
+      "type": "object",
+      "properties": {
+        "secs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "nanos": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": ["secs", "nanos"]
+    },
+    "EngineTimings": {
+      "description": "Statistics of every call one engine made in a run.",
+      "type": "object",
+      "properties": {
+        "engine": {
+          "description": "The engine's tool id.",
+          "type": "string"
+        },
+        "calls": {
+          "description": "Number of engine calls that ran (cache hits do not call the engine).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "wall": {
+          "description": "Summed wall time of the calls.",
+          "$ref": "#/$defs/Duration"
+        },
+        "cpu": {
+          "description": "Summed CPU time of poly's own worker threads in those calls.",
+          "$ref": "#/$defs/Duration"
+        },
+        "child_cpu": {
+          "description": "Summed CPU time of the child processes those calls ran.",
+          "$ref": "#/$defs/Duration"
+        },
+        "p95": {
+          "description": "95th percentile of one call's wall time.",
+          "$ref": "#/$defs/Duration"
+        },
+        "max": {
+          "description": "The slowest call's wall time.",
+          "$ref": "#/$defs/Duration"
+        },
+        "max_file": {
+          "description": "The file the slowest call ran on.",
+          "type": "string"
+        }
+      },
+      "required": ["engine", "calls", "wall", "cpu", "child_cpu", "p95", "max", "max_file"]
     },
     "WorkspaceReport": {
       "description": "Whole-project (workspace) lint outcome (mirrors `poly lint`'s whole-project\nphase). Produced by the `check` / `fix` tools' `workspace` and `all` scopes.",
