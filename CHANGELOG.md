@@ -37,6 +37,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A failed component load can be retried or reset.** `ComponentHost::reset` returns a component's failed slot to unloaded so
+  its next use loads it again, and `reset_all` does that for every component; `HostOptions::retries` and `retry_delay` add a
+  bounded, off-by-default retry policy that also covers a panic during load. (ADR 0039)
 - **Quality findings carry their measured value in `metadata`.** `file-too-long`, `function-too-long`,
   `type-too-long`, `too-many-parameters`, `nesting-too-deep` and `cyclomatic-complexity` now set `value`, `threshold`,
   `unit` (`lines`, `params`, `depth` or `complexity`) and `symbol` (the enclosing function, method or type; absent for
