@@ -103,6 +103,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0086](0086-versioned-json-output-schemas.md) | Versioned JSON Schemas for the Lint and Format Documents | Accepted |
 | [0087](0087-stable-rule-ids-and-finding-fingerprints.md) | Stable Rule Ids and Finding Fingerprints | Accepted |
 | [0088](0088-fix-applicability-and-alternative-fixes.md) | Fix Applicability and Alternative Fixes | Accepted |
+| [0089](0089-run-verdict-and-reason-kinds-in-the-document.md) | Run Verdict and Reason Kinds in the Document | Accepted |
 | [0099](0099-tool-executor.md) | A `ToolExecutor` Seam for the Tools a Run Starts | Accepted |
 | [0100](0100-run-cancellation-and-deadline.md) | Run Cancellation and Deadline | Accepted |
 

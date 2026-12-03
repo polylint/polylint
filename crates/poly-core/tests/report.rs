@@ -1501,6 +1501,7 @@ fn format_json_run_emits_the_document_shape() {
             "errors": [],
             "skipped": [],
             "summary": { "checked": 1, "skipped": 0, "errored": 0 },
+            "verdict": { "status": "findings", "findings": true, "reasons": [] },
             "configs": [],
         }),
         "the whole document contract, pinned: a consumer reads coverage from `summary`, \

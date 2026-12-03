@@ -478,7 +478,8 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             .as_ref()
             .and_then(|outcome| outcome.as_ref().ok())
             .and_then(|outcome| outcome.document_report(common.fix));
-        poly_core::report::LintDocument::from_run(&run).with_whole_project(report)
+        poly_core::report::LintDocument::from_run_with_budget(&run, run_request(&common).max_skips)
+            .with_whole_project(report)
     };
 
     let _ = match common.format {
@@ -642,7 +643,9 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             let _ = match common.format {
                 OutputFormat::Pretty => report::report_format_pretty_run(&run, !write, verbosity),
                 OutputFormat::Json => {
-                    if let Err(code) = emit_structured(report::report_format_json_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_json(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);
@@ -652,7 +655,9 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
                     run.results.iter().filter(|r| r.changed).count()
                 }
                 OutputFormat::Toon => {
-                    if let Err(code) = emit_structured(report::report_format_toon_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_toon(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);

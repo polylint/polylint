@@ -160,8 +160,9 @@ and exit codes are unchanged. It has no effect on `--format json` / `toon`.
   "poly_version": "0.36.1",
   "results": [{ "path": "src/main.py", "diagnostics": [], "config": 0 }],
   "errors": [],
-  "skipped": [{ "path": "main.zig", "reason": "no lint rules for Zig" }],
+  "skipped": [{ "path": "main.zig", "reason": "no lint rules for Zig", "kind": "no_lint_rules" }],
   "summary": { "checked": 1, "skipped": 1, "errored": 0 },
+  "verdict": { "status": "clean", "findings": false, "reasons": [] },
   "configs": [{ "hash": "1/9f2c4a1b7e3d05f8" }]
 }
 ```
@@ -182,6 +183,37 @@ The three counts are **not** a partition of `results`, and cannot be derived fro
 
 `errors` and `skipped` repeat what the corresponding records already carry, deliberately: the defect
 they exist to close is a consumer reading a clean-looking list and concluding the files are fine.
+
+**`verdict`** is the run's outcome, so a consumer does not rederive it or parse prose:
+
+```json
+"verdict": {
+  "status": "not_verified",
+  "findings": true,
+  "reasons": [{ "kind": "run_errors", "detail": "the run failed on 2 files", "count": 2 }]
+}
+```
+
+`status` is `clean`, `findings` or `not_verified`, the outcome the [exit code](#exit-codes) reports (0, 1, 2)
+for a run whose exit code depends only on the run. `findings` says whether the run found anything the exit code
+counts — an error-severity lint finding or formatting drift — even when `status` is `not_verified`; warning-severity
+findings alone leave it `false`, exactly as they leave the exit code at 0. Each `reasons` entry has a closed `kind`
+(`run_errors`, `component_missing`, `skips_over_budget`, `workspace_tool_failed`), the `detail` the CLI prints and,
+where it counts something, a `count`. `skips_over_budget` is judged under `--deny-skips` / `--max-skips`. The
+document carries no exit code: a whole-project tool failing after the document is written, a serialization
+failure and `--fail-on` also move it, so the CLI maps the verdict and a consumer still reads the exit code.
+
+Every `skipped`, `degraded` and `errors` entry carries a `kind` beside its text, so a consumer branches on the kind
+and leaves the wording to people. The wording is unchanged.
+
+| Entry | Kinds |
+| --- | --- |
+| `skipped` | `no_engine`, `filtered`, `engines_disabled`, `no_lint_rules`, `quality_only`, `generated`, `hash_stamped`, `invalid_utf8`, `binary`, `file_too_large`, `lockfile`, `withdrawn`, `component_missing`, `other` |
+| `degraded` | `missing_native_tool` |
+| `errors` | `run_error` |
+
+`other` is a reason an engine or a whole-project check wrote itself; read its `reason`. Adding a kind is an additive
+change.
 
 When the binary does not link an engine family and a run needs its component, the document also
 carries `components: { used, installed_now, missing }` and `summary.missing_components`. Each

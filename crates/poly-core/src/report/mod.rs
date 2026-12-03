@@ -55,6 +55,7 @@ mod schema;
 mod shared;
 mod structured;
 pub mod theme;
+mod verdict;
 
 pub use document::{FormatDocument, LintDocument, RunSummary};
 pub use format::{
@@ -81,3 +82,4 @@ pub use structured::{
     report_format_json, report_format_json_run, report_format_toon, report_format_toon_run, report_lint_json,
     report_lint_json_run, report_lint_toon, report_lint_toon_run,
 };
+pub use verdict::{RunVerdict, VerdictReason, VerdictReasonKind, VerdictStatus, over_budget};
