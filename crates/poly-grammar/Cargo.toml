@@ -18,8 +18,13 @@ path = "src/lib.rs"
 anyhow.workspace = true
 poly-cache.workspace = true
 poly-config.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
 thiserror.workspace = true
 tree-sitter-language-pack.workspace = true
+zstd.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
 rustix.workspace = true

@@ -292,11 +292,53 @@ fn lint_engine_reports_one_diagnostic_on_nonzero_exit() {
     assert_eq!(diagnostic.engine, "fakelint");
     assert_eq!(diagnostic.severity, Severity::Warning);
     assert!(diagnostic.span.is_none(), "no span at breadth-tier fidelity");
-    assert!(diagnostic.code.is_none(), "no rule code");
+    assert_eq!(diagnostic.code.as_deref(), Some("failed"));
+    assert_eq!(diagnostic.metadata.get("granularity").map(String::as_str), Some("file"));
     assert!(
         diagnostic.title.contains("problem on line 1"),
         "carries the tool's output: {}",
         diagnostic.title
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_finding_is_suppressed_by_a_per_file_ignore() {
+    let tool = leak_tool(
+        "fakelint",
+        "sh",
+        "linter",
+        vec![
+            "-c".to_string(),
+            "echo bad >&2\nexit 3".to_string(),
+            PATH_PLACEHOLDER.to_string(),
+        ],
+    );
+    let engine = lint_engine_default(tool, None, None).expect("non-mutating linter wires");
+    let mut diagnostics = engine.lint(&make_src("gen/file.txt", "x\n"), &cfg()).unwrap();
+    assert_eq!(diagnostics.len(), 1);
+
+    let ignores =
+        crate::filter::PerFileIgnores::compile(&BTreeMap::from([("gen/**".to_string(), vec!["failed".to_string()])]));
+    let mut suppressed = Vec::new();
+    ignores.apply(
+        "gen/file.txt",
+        std::path::Path::new("gen/file.txt"),
+        &mut diagnostics,
+        &mut suppressed,
+    );
+    assert!(diagnostics.is_empty(), "the failed finding is addressable by its code");
+    assert_eq!(suppressed.len(), 1);
+}
+
+#[test]
+fn lint_engine_version_carries_the_finding_shape() {
+    let tool = leak_tool("shapelint", "sh", "linter", vec![PATH_PLACEHOLDER.to_string()]);
+    let engine = lint_engine_default(tool, None, None).expect("non-mutating linter wires");
+    assert!(
+        engine.version().contains(&format!(":shape={FINDING_SHAPE}:")),
+        "{}",
+        engine.version()
     );
 }
 

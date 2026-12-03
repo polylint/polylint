@@ -117,7 +117,8 @@ pub fn trust_root(dir: &Path) -> PathBuf {
 /// Withhold the exec-capable keys of `table`, the merged config governing `dir`,
 /// unless the process mode or the store allows them.
 pub(crate) fn gate(table: &mut toml::Table, dir: &Path) -> TrustState {
-    if mode() != TrustMode::Enforce {
+    let sandboxed = crate::sandbox::enabled();
+    if mode() != TrustMode::Enforce && !sandboxed {
         return TrustState::default();
     }
     let entries = keys::exec_entries(table);
@@ -126,7 +127,10 @@ pub(crate) fn gate(table: &mut toml::Table, dir: &Path) -> TrustState {
     }
     let root = trust_root(dir);
     let digest = keys::digest(&root, dir, &entries);
-    if cached_store().is_some_and(|store| store.get(&root).is_some_and(|trust| trust.digests.contains(&digest))) {
+    // Sandbox mode treats every repository as untrusted: a record in the store never lifts it.
+    if !sandboxed
+        && cached_store().is_some_and(|store| store.get(&root).is_some_and(|trust| trust.digests.contains(&digest)))
+    {
         return TrustState::default();
     }
     keys::strip(table, &entries);
@@ -161,10 +165,15 @@ pub(crate) fn admit_local_base(base: &Path, declaring_dir: &Path) -> bool {
         }
         None => false,
     });
-    if collecting || mode() != TrustMode::Enforce {
+    // An assessment (`poly trust`) collects out-of-repository bases so it can name them, but it must
+    // not read them in sandbox mode: the base is recorded as refused below like any other.
+    if collecting && !crate::sandbox::enabled() {
         return true;
     }
-    if cached_store().is_some_and(|store| store.allows_extends(&base)) {
+    if !collecting && mode() != TrustMode::Enforce && !crate::sandbox::enabled() {
+        return true;
+    }
+    if !crate::sandbox::enabled() && cached_store().is_some_and(|store| store.allows_extends(&base)) {
         return true;
     }
     notes::record(&root, [format!("extends ({})", base.display())]);

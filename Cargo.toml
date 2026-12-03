@@ -232,6 +232,8 @@ ureq = "3"
 walkdir = "2.5.1"
 which = "8.0.6"
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Reads the grammar bundles `poly components import` verifies; the same major tree-sitter-language-pack decodes them with.
+zstd = "0.14"
 
 [profile.release]
 lto = "fat"

@@ -6523,6 +6523,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "salsa",
  "serde",
+ "strum",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
@@ -6625,10 +6626,15 @@ dependencies = [
  "poly-cache",
  "poly-config",
  "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-language-pack",
+ "zstd",
 ]
 
 [[package]]

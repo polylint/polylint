@@ -59,6 +59,7 @@ Options:
           - pretty: Colored, human-oriented output
           - json:   JSON
           - toon:   TOON (Token-Oriented Object Notation)
+          - sarif:  SARIF 2.1.0, for `poly lint` only
           
           [default: pretty]
 
@@ -100,6 +101,14 @@ Options:
           name. Anchor the pattern with a leading slash to mean only the top-level directory:
           `--exclude '/e2e/**'`. Run `poly doctor` to see which rules are matching at more than one
           depth.
+
+      --sandbox
+          Sandbox mode: nothing from the repository decides what runs or what is fetched. Implies
+          `--offline`; starts no subprocess (native tools, catalog tools, recipes, whole-project
+          tools and hooks do not run and their files are skipped with the reason `sandbox`); refuses
+          remote `extends` and local ones outside the checkout; treats every repository as
+          untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`, which a repository
+          config cannot loosen. Also set by `POLY_SANDBOX=1`
 
       --fix
           Apply fixes in place: autofixes for `lint`, formatting for `fmt`. The default is a dry run

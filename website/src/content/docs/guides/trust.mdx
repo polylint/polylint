@@ -59,6 +59,26 @@ it is written atomically with owner-only permissions.
 - **MCP:** `poly mcp` honours a repository's gated keys only when it is trusted in the store;
   neither `--trust` nor `POLY_TRUST` applies to it. The server reads the store when it starts.
 
+## Sandbox mode
+
+Trust still lets a bare `bin` name run from `PATH`, `install = "auto"` download a catalog release,
+and an enabled tool read its own repository config. For a CI job linting a stranger's contribution,
+a long-running host such as `poly mcp`, or an embedding in a privileged process, pass `--sandbox`
+(or set `POLY_SANDBOX=1`): nothing from the repository then decides what runs or what is fetched.
+
+- No network, as with `--offline`.
+- No subprocess: native tools, catalog tools, recipes, whole-project tools and hooks do not run.
+  The files only those tools cover are skipped with the reason `sandbox`, so they count under
+  `--deny-skips` and `--max-skips`. Rust, Go and the other languages the in-process rule packs
+  cover are still linted.
+- Every repository is untrusted, whatever the trust store holds; `--trust` and `POLY_TRUST` do not
+  lift it. Remote `extends` bases and local ones outside the checkout are refused.
+- `POLY_MAX_FILE_SIZE` (bytes) and `POLY_JOBS` cap `[discovery] max_file_size` and the worker
+  count. A `poly.toml` cannot loosen them, and `max_file_size = 0` under sandbox mode falls back
+  to the 32 MiB default.
+
+Without the flag nothing changes.
+
 ## Restrictions that always apply
 
 Even in a trusted repository:
