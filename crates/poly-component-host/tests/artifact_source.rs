@@ -296,7 +296,7 @@ fn a_damaged_cached_copy_is_repaired_from_the_source() {
     let f = Fixture::new();
     let host = f.dir_host();
     assert_eq!(host.ensure_frontend(ID, true), Availability::InstalledNow);
-    let library = host.manager().cache_path(ID).unwrap().join("libdemo.so");
+    let library = host.manager().unwrap().cache_path(ID).unwrap().join("libdemo.so");
     std::fs::write(&library, &LIBRARY[..4]).unwrap();
     let file = std::fs::OpenOptions::new().write(true).open(&library).unwrap();
     file.set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(30))
@@ -318,4 +318,39 @@ fn without_a_source_the_download_path_is_unchanged() {
         panic!("the unreachable URL must fail to download");
     };
     assert_eq!(unavailable.kind, UnavailableKind::DownloadFailed);
+}
+
+/// A source cannot install into a cache the host could not open, so a store-only run never asks it
+/// for bytes: a component no store holds stays unavailable instead of being fetched.
+#[cfg(unix)]
+#[test]
+fn a_source_is_not_asked_for_bytes_when_the_cache_cannot_be_created() {
+    let f = Fixture::new();
+    // Under the target directory, so no world-writable parent (such as `/tmp`) is on the store's path.
+    let base = tempfile::Builder::new()
+        .prefix("source-store-")
+        .tempdir_in(env!("CARGO_TARGET_TMPDIR"))
+        .unwrap();
+    let store = base.path().join("store");
+    std::fs::create_dir(&store).unwrap();
+    let blocker = base.path().join("not-a-directory");
+    std::fs::write(&blocker, b"").unwrap();
+    let counting = Arc::new(Counting {
+        inner: Some(DirSource::new(f.archives.path())),
+        ..Counting::default()
+    });
+    let mut options = HostOptions::new(f.lock.clone(), blocker.join("cache")).with_stores([store]);
+    options.target = Some(TARGET.into());
+    options.allow_unsigned = true;
+    options.artifact_source = Some(counting.clone());
+    let host = ComponentHost::new(options).unwrap();
+    let Availability::Unavailable(unavailable) = host.ensure_frontend(ID, true) else {
+        panic!("a source installed into a cache the host could not open");
+    };
+    assert_eq!(unavailable.kind, UnavailableKind::DownloadFailed);
+    assert_eq!(
+        counting.calls.load(Ordering::SeqCst),
+        0,
+        "the source is never asked for bytes without a usable cache"
+    );
 }

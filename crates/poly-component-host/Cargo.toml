@@ -14,7 +14,7 @@ description = "Host side of poly engine components: lazy loading, the component 
 name = "poly_component_host"
 path = "src/lib.rs"
 
-[target.'cfg(unix)'.dev-dependencies]
+[target.'cfg(unix)'.dependencies]
 rustix = { workspace = true }
 
 [dependencies]

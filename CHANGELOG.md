@@ -23,6 +23,17 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Read-only component stores for pre-seeded installs.** `POLY_COMPONENT_STORE=<dir>[:<dir>...]` (and
+  `HostOptions::with_stores`) names roots searched before the writable cache, so an image that ran
+  `poly components install all` as root serves a run as an unprivileged user with the store mounted read-only. A
+  stored component is verified against the lock on use and never trusted by location; nothing in a store is created,
+  tightened or written. A store is accepted when it, its parents and the files of a component are owned by you or root
+  and are not writable by group or others. A component whose copy fails that check or verification is unavailable
+  instead of replaced from the cache. A library is hashed once per process under a store, and `check_cache` hashes
+  once under a `POLY_COMPONENT_CACHE` override. A host with a store starts even when its writable cache cannot be made
+  or is refused; nothing is then read from that cache, and a component no store holds stays unavailable.
+  `poly components status` and `list` print the stores and name the root that serves each component. Default behaviour
+  is unchanged (ADR 0095).
 - **A process-wide worker budget for concurrent runs (ADR 0103).** `RunContext::builder(trust).workers(n)` bounds
   the sum of the worker pools that runs carrying the context build, reserving slots before a rooted run builds its
   pool and releasing them when it ends, so concurrent rooted runs never exceed the budget together. The new

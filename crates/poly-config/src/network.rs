@@ -5,8 +5,8 @@
 //! installs, `poly-cli`'s remote sources, the component host). They all read
 //! [`offline`] from here, so there is exactly one answer per process.
 //!
-//! The component host consumes [`component_url`] and
-//! [`component_cache_dir`], and `poly-grammar` consumes [`grammar_mirror`] and
+//! The component host consumes [`component_url`], [`component_cache_dir`] and
+//! [`component_store_dirs`], and `poly-grammar` consumes [`grammar_mirror`] and
 //! [`grammar_cache_dir`]; they live beside the switch so every network knob
 //! is documented in one place.
 
@@ -21,6 +21,8 @@ pub const OFFLINE_ENV: &str = "POLY_OFFLINE";
 pub const COMPONENT_MIRROR_ENV: &str = "POLY_COMPONENT_MIRROR";
 /// Environment variable overriding the component cache root.
 pub const COMPONENT_CACHE_ENV: &str = "POLY_COMPONENT_CACHE";
+/// Environment variable naming read-only component stores, separated like `PATH`.
+pub const COMPONENT_STORE_ENV: &str = "POLY_COMPONENT_STORE";
 /// Environment variable naming a mirror base URL for tree-sitter grammar downloads.
 pub const GRAMMAR_MIRROR_ENV: &str = "POLY_GRAMMAR_MIRROR";
 /// Environment variable overriding the tree-sitter grammar cache root.
@@ -129,6 +131,35 @@ fn cache_from(value: Option<&str>) -> Option<PathBuf> {
     value.filter(|v| !v.trim().is_empty()).map(PathBuf::from)
 }
 
+/// The read-only component stores from `POLY_COMPONENT_STORE`: directories separated the way
+/// `PATH` is (`:` on unix, `;` on Windows), in search order. Empty when unset or blank; empty
+/// entries are skipped.
+#[must_use]
+pub fn component_store_dirs() -> Vec<PathBuf> {
+    component_store_override().unwrap_or_default()
+}
+
+/// The stores named by `POLY_COMPONENT_STORE`, or `None` when the variable is unset.
+///
+/// A set-but-empty variable is an explicit override with no stores, which is not the same as
+/// leaving the caller's configured stores in place.
+#[must_use]
+pub fn component_store_override() -> Option<Vec<PathBuf>> {
+    store_override_from(std::env::var_os(COMPONENT_STORE_ENV).as_deref())
+}
+
+/// [`component_store_override`] over an already-read value, so the set-but-empty case is testable
+/// without mutating the process environment.
+fn store_override_from(value: Option<&std::ffi::OsStr>) -> Option<Vec<PathBuf>> {
+    value.map(|v| stores_from(Some(v)))
+}
+
+fn stores_from(value: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    value
+        .map(|v| std::env::split_paths(v).filter(|p| !p.as_os_str().is_empty()).collect())
+        .unwrap_or_default()
+}
+
 /// The mirror base URL from `POLY_GRAMMAR_MIRROR`, without a trailing slash,
 /// when set and non-empty.
 #[must_use]
@@ -152,6 +183,19 @@ pub fn grammar_cache_dir() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_set_but_empty_store_variable_is_an_empty_override() {
+        use std::ffi::OsStr;
+        assert_eq!(store_override_from(None), None);
+        assert_eq!(store_override_from(Some(OsStr::new(""))), Some(Vec::new()));
+        // Joined, not hard-coded, so the separator is the platform's; the empty entry must be skipped.
+        let populated = std::env::join_paths(["a", "", "b"]).unwrap();
+        assert_eq!(
+            store_override_from(Some(&populated)),
+            Some(vec![PathBuf::from("a"), PathBuf::from("b")])
+        );
+    }
 
     #[test]
     fn truthiness_matches_the_documented_words() {
@@ -196,6 +240,22 @@ mod tests {
         assert_eq!(cache_from(Some("/x/y")), Some(PathBuf::from("/x/y")));
         assert_eq!(cache_from(Some(" ")), None);
         assert_eq!(cache_from(None), None);
+    }
+
+    #[test]
+    fn store_override_splits_like_path_and_skips_empty_entries() {
+        let joined = std::env::join_paths([PathBuf::from("/a"), PathBuf::from("/b c")]).unwrap();
+        assert_eq!(
+            stores_from(Some(joined.as_os_str())),
+            vec![PathBuf::from("/a"), PathBuf::from("/b c")]
+        );
+        assert!(stores_from(Some(std::ffi::OsStr::new(""))).is_empty());
+        assert!(stores_from(None).is_empty());
+        #[cfg(unix)]
+        assert_eq!(
+            stores_from(Some(std::ffi::OsStr::new("/a::/b:"))),
+            vec![PathBuf::from("/a"), PathBuf::from("/b")]
+        );
     }
 
     #[test]

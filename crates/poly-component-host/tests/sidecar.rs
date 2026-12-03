@@ -328,7 +328,7 @@ mod real {
         let available = host.ensure(COMPONENT, true);
         assert!(available.is_usable(), "{available:?}");
         let transport = AlefConnector::with_sidecars([COMPONENT.to_owned()])
-            .connect(host.manager(), COMPONENT)
+            .connect(host.manager().unwrap(), COMPONENT)
             .unwrap();
         let describe = decode_describe(&transport.describe().unwrap()).unwrap();
         Some(Real {
@@ -378,7 +378,7 @@ mod real {
         let available = host.ensure(COMPONENT, true);
         assert!(available.is_usable(), "{available:?}");
         let transport = AlefConnector::with_sidecars([COMPONENT.to_owned()])
-            .connect(host.manager(), COMPONENT)
+            .connect(host.manager().unwrap(), COMPONENT)
             .unwrap();
         let describe = decode_describe(&transport.describe().unwrap()).unwrap();
         assert_eq!(describe.engines[0].name, "shfmt");
@@ -453,11 +453,16 @@ mod real {
         assert!(format!("{error:#}").contains("does not support"), "{error:#}");
         // A payload the sidecar cannot even split is a non-zero stdio status.
         let transport = AlefConnector::with_sidecars([COMPONENT.to_owned()])
-            .connect(real.host.manager(), COMPONENT)
+            .connect(real.host.manager().unwrap(), COMPONENT)
             .unwrap();
         let bad = transport.call(b"\xc1", b"").unwrap_err();
         assert!(format!("{bad:#}").contains("decode request"), "{bad:#}");
-        let short = real.host.manager().ensure_contract(COMPONENT, "poly", b"").unwrap();
+        let short = real
+            .host
+            .manager()
+            .unwrap()
+            .ensure_contract(COMPONENT, "poly", b"")
+            .unwrap();
         let truncated = short.invoke_bytes(METHOD_CALL, &[1, 0]).unwrap_err();
         assert!(truncated.to_string().contains("4-byte"), "{truncated}");
         assert_eq!(
@@ -470,7 +475,7 @@ mod real {
     fn an_unknown_engine_is_a_wire_error_not_a_crash() {
         let Some(real) = start() else { return };
         let transport = AlefConnector::with_sidecars([COMPONENT.to_owned()])
-            .connect(real.host.manager(), COMPONENT)
+            .connect(real.host.manager().unwrap(), COMPONENT)
             .unwrap();
         let header = encode_request(&Request::RegisterConfig {
             id: 1,

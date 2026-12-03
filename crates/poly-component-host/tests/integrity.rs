@@ -106,7 +106,7 @@ impl Fixture {
     }
 
     fn object(&self, host: &ComponentHost) -> PathBuf {
-        host.manager().cache_path(ID).unwrap()
+        host.manager().unwrap().cache_path(ID).unwrap()
     }
 }
 

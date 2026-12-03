@@ -98,6 +98,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0081](0081-polylint-js-types-published-type-facts.md) | skif's Type-Aware Analysis Is the Published Crate `polylint-js-types` | Accepted |
 | [0082](0082-poly-lock-follows-moved-hook-source-tags.md) | `poly lock` Follows Moved Hook Source Tags | Accepted |
 | [0083](0083-run-context.md) | One Per-Run `RunContext` for Run State and Injected Services | Accepted |
+| [0095](0095-read-only-component-stores.md) | Read-Only Component Stores for Pre-Seeded Installs | Accepted |
 | [0103](0103-process-wide-worker-budget.md) | A Process-Wide Worker Budget for Concurrent Runs | Accepted |
 | [0104](0104-per-run-engine-sources.md) | Per-Run Engine Sources | Accepted |
 | [0105](0105-astgrep-rule-packs-from-any-source.md) | ast-grep Rule Packs From Sources Other Than Directories | Accepted |
