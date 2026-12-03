@@ -2,9 +2,9 @@
 # Refresh it with `ai-rulez lock`; `ai-rulez generate --locked` fails when it is stale.
 
 version = 1
-ai_rulez_version = '5.14.0'
+ai_rulez_version = '5.16.0'
 scope = 'all'
-tree = 'sha256:81bf48f3ed4414bc3086596cc899795b063ebeeaf4e176586abb5609fc76c97f'
+tree = 'sha256:533d98d8339416c65b4b4e5f98278b3a43cc7f28d7faebdadf83b3847e32c2d8'
 
 [[item]]
 kind = 'command'
@@ -28,7 +28,7 @@ digest = 'sha256:83f0ef6a6cc45762f40188e8b1b4e065b7ed91070a496af7a9bfaeac06d6c10
 kind = 'skill'
 id = 'poly-mcp'
 path = 'skills/poly-mcp'
-digest = 'sha256:59686c06ad64f2c186679c7bf0ea44ca34dfd61e474c5e20a0a780e359b2145c'
+digest = 'sha256:001bf81934a368ba6bddc8cb34275ff90bebb42d6d255fac5d975a356ccac236'
 
 [[item]]
 kind = 'skill'
