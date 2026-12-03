@@ -31,8 +31,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - **`poly lint --fix --unsafe-fixes`** also applies the first unsafe fix of a finding that has no safe one, for every
   engine, overriding the per-engine `unsafe_fixes` option for the run; without the flag the option keeps its meaning.
   A suggestion is never applied. MCP: the `fix` tool takes `unsafe_fixes`.
-### Added
-
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots
