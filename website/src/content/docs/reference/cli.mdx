@@ -270,7 +270,7 @@ it is reported as a skip.
 | Code | Meaning |
 | ---: | --- |
 | `0` | Clean: no lint findings, no formatting drift, or all writes succeeded. |
-| `1` | Error-severity lint findings remain, a whole-project tool failed, or (for `poly fmt`) files would change. Warning-severity findings alone never trigger this unless `--fail-on warning`, `--fail-on info` or `--max-warnings` says so — by default the quality tier (and typos, when enabled) doesn't redden CI. |
+| `1` | Error-severity lint findings remain, a whole-project tool failed, or (for `poly fmt`) files would change. A warning- or info-severity finding is not enough by default: `--fail-on warning`, `--fail-on info` (which also gates warnings) or `--max-warnings` must widen the gate first — by default the quality tier (and typos, when enabled) doesn't redden CI. |
 | `2` | The run verified less than it claims: a file an engine failed on, a formatter that did not converge within its pass cap, a skip budget exceeded (`--deny-skips` / `--max-skips`), a config or pipeline error, or a machine-readable report that failed to serialize. |
 
 <Aside type="caution" title="Changed in 0.24.0: non-convergence is now an error">
