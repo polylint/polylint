@@ -680,7 +680,8 @@ impl Diagnostic {
     /// Set the suggested autofix, applied atomically (see [`Diagnostic::fix`]).
     #[must_use]
     pub fn with_fix(mut self, fix: Vec<Edit>) -> Self {
-        self.fix = fix;
+        // The alias and the list are one answer: a caller setting `fix` means one safe fix.
+        self.set_fix(fix);
         self
     }
 
