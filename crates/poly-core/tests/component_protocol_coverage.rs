@@ -125,7 +125,7 @@ proptest! {
     }
 }
 
-/// The encoding is positional (protocol v3), so a diagnostic is an array with a slot for every field:
+/// The encoding is positional (protocol v4), so a diagnostic is an array with a slot for every field:
 /// an unset optional is a `nil` in its slot, never a missing element that would shift the rest.
 #[test]
 fn unset_optionals_stay_present_on_the_wire() {
@@ -133,9 +133,10 @@ fn unset_optionals_stay_present_on_the_wire() {
     let wire = wire_diagnostic(&d, "e");
     assert_eq!(wire.engine, None);
     let bytes = encoded_diagnostic(&wire);
-    // `fixarray(11)`: engine, code, severity, title, description, span, url, fix, metadata, rule_id, fingerprint.
+    // `fixarray(12)`: engine, code, severity, title, description, span, url, fix, metadata, rule_id,
+    // fingerprint, fixes.
     let slots = [
-        0x9b, 0xc0, 0xc0, 0xa4, b'H', b'i', b'n', b't', 0xa1, b't', 0xc0, 0xc0, 0xc0, 0x90, 0x80, 0xc0, 0xc0,
+        0x9c, 0xc0, 0xc0, 0xa4, b'H', b'i', b'n', b't', 0xa1, b't', 0xc0, 0xc0, 0xc0, 0x90, 0x80, 0xc0, 0xc0, 0x90,
     ];
     assert_eq!(bytes, slots);
 }
