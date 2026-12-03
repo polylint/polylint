@@ -195,3 +195,97 @@ fn toon_output_is_rendered_as_a_table() {
         "TOON rows carry the same values: {stdout}"
     );
 }
+
+fn json_document(output: &Output) -> serde_json::Value {
+    serde_json::from_str(&stdout_of(output)).expect("valid JSON document")
+}
+
+fn engine_entry<'a>(document: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    document["engines"]
+        .as_array()
+        .expect("engines array")
+        .iter()
+        .find(|engine| engine["engine"] == name)
+        .unwrap_or_else(|| panic!("engine `{name}` missing from {document}"))
+}
+
+#[test]
+fn all_lists_enumerable_engines_with_their_rules() {
+    let tmp = repo("[rules]\ndirs = []\n");
+    let document = json_document(&rules_list(tmp.path(), &["--all", "--format", "json"]));
+
+    let ruff = engine_entry(&document, "ruff");
+    assert_eq!(ruff["enumerable"], serde_json::json!(true));
+    let unused_import = ruff["rules"]
+        .as_array()
+        .expect("ruff rules")
+        .iter()
+        .find(|rule| rule["id"] == "ruff/F401")
+        .expect("ruff/F401 listed");
+    assert_eq!(unused_import["engine"], "ruff");
+    assert_eq!(unused_import["language"], "python");
+    assert_eq!(unused_import["default_severity"], "error");
+    assert!(unused_import["description"].is_string());
+    assert!(unused_import["url"].is_string());
+
+    let astgrep = engine_entry(&document, "astgrep");
+    assert_eq!(astgrep["enumerable"], serde_json::json!(true));
+    assert!(
+        astgrep["rules"]
+            .as_array()
+            .expect("astgrep rules")
+            .iter()
+            .any(|rule| rule["id"] == "astgrep/swallowed-error"),
+        "the built-in pack is part of the astgrep entry: {astgrep}"
+    );
+}
+
+#[test]
+fn all_names_engines_that_cannot_enumerate_instead_of_omitting_them() {
+    let tmp = repo("[rules]\ndirs = []\n");
+    let document = json_document(&rules_list(tmp.path(), &["--all", "--format", "json"]));
+
+    let quality = engine_entry(&document, "quality");
+    assert_eq!(quality["enumerable"], serde_json::json!(false));
+    assert_eq!(quality["rules"], serde_json::json!([]));
+    assert!(quality["reason"].is_string());
+}
+
+/// The id of a listed rule is the `engine` and `code` of its findings joined with `/`.
+#[test]
+fn a_listed_ruff_id_equals_the_rule_id_of_its_finding() {
+    let tmp = repo("[rules]\ndirs = []\n");
+    std::fs::write(tmp.path().join("m.py"), "import os\n").expect("write m.py");
+    let lint = Command::new(POLY)
+        .args(["lint", "--format", "json", "m.py"])
+        .current_dir(tmp.path())
+        .output()
+        .expect("poly lint");
+    let findings = String::from_utf8_lossy(&lint.stdout).into_owned();
+    assert!(findings.contains("\"F401\""), "the fixture must trip F401: {findings}");
+
+    let document = json_document(&rules_list(tmp.path(), &["--all", "--format", "json"]));
+    let ids: Vec<&str> = engine_entry(&document, "ruff")["rules"]
+        .as_array()
+        .expect("ruff rules")
+        .iter()
+        .filter_map(|rule| rule["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"ruff/F401"));
+}
+
+#[test]
+fn without_all_the_document_has_no_engines_section() {
+    let tmp = repo("[rules]\ndirs = []\n");
+    let document = json_document(&rules_list(tmp.path(), &["--format", "json"]));
+    assert!(document.get("engines").is_none(), "unchanged output: {document}");
+    assert!(document["rules"].is_array());
+}
+
+#[test]
+fn all_pretty_output_lists_rules_and_the_engines_it_cannot_enumerate() {
+    let tmp = repo("[rules]\ndirs = []\n");
+    let stdout = stdout_of(&rules_list(tmp.path(), &["--all"]));
+    assert!(stdout.lines().any(|line| line.starts_with("ruff/F401")), "{stdout}");
+    assert!(stdout.contains("not enumerable: quality"), "{stdout}");
+}

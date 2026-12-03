@@ -6,7 +6,9 @@
 //!
 //! - [`ComponentHost`] wraps alef's `ComponentManager` (verified download, cache, mirrors) and
 //!   hands out one lazily loaded [`ComponentSlot`] per component. A load that fails is
-//!   remembered for the rest of the run, and a loaded component is never unloaded.
+//!   remembered for the rest of the run, and a loaded component is never unloaded;
+//!   [`ComponentHost::reset`] forgets a failure so the next use loads again, and
+//!   [`HostOptions::retries`] bounds how many attempts one load makes.
 //! - [`ComponentEngine`] is the `Engine` proxy. Static metadata and every cache-path hook are
 //!   answered locally from the component's [`WireEngineDesc`](poly_component_protocol::WireEngineDesc)
 //!   and [`poly_engine_api::host_hooks`], so a warm run never loads a dylib. Per-file work is
@@ -46,5 +48,5 @@ pub use ensure::{Availability, Unavailable, UnavailableKind};
 pub use host::{ComponentHost, HostOptions};
 pub use integrity::CacheCheck;
 pub use loaded::loaded_components;
-pub use slot::{ComponentSlot, Connection, InitParams, SlotStatus, wire_error_to_anyhow};
+pub use slot::{ComponentSlot, Connection, InitParams, RetryPolicy, SlotStatus, wire_error_to_anyhow};
 pub use transport::{AlefConnector, ComponentTransport, TransportConnector};

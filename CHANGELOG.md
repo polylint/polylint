@@ -7,20 +7,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
-### Changed
-
-- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
-  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
-  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
-  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
-  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
-  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
-
-### Fixed
-
-- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
-  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
-  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
 ### Breaking changes
 
 - **`Diagnostic`, `Edit` and the report structs are `#[non_exhaustive]`.** `poly_engine_api::engine::{Diagnostic, Edit}`
@@ -43,13 +29,37 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   signature are still checked against the lock before anything is installed, and a source is never called offline, under
   `install = "never"` or for an intact cached component; a damaged cached copy is repaired from the source. The default,
   including `POLY_COMPONENT_MIRROR`, is unchanged.
+- **Sandbox mode: `--sandbox` / `POLY_SANDBOX=1`.** The stricter companion of repository trust (ADR 0094) for CI jobs
+  linting a stranger's contribution, long-running hosts such as `poly mcp` and embeddings. It implies `--offline`, starts
+  no subprocess (native and catalog tools, recipes, whole-project tools and hooks do not run), treats every repository
+  as untrusted whatever the trust store holds, refuses remote `extends` bases and local ones outside the checkout, and
+  runs in-process engines only. Files only an external tool covers are skipped with the reason `sandbox`, so they count
+  under `--deny-skips` and `--max-skips`. The new `POLY_MAX_FILE_SIZE` and `POLY_JOBS` environment variables cap
+  `[discovery] max_file_size` and the worker count; a repository config cannot loosen them. The default is unchanged.
+- **`poly fetch` lists and downloads what a run needs.** `poly fetch --plan --format json .` prints a versioned manifest
+  (`schema_version`, `artifacts`, `unresolved`) of the engine components the paths need and the tools `poly.lock`
+  pins, each with URL, SHA-256 and cache destination, without touching the network. `--platform <triple>` selects the
+  target and fails, listing the targets, when the component lock has none for it. Without `--plan` the missing
+  artifacts are downloaded and verified into the normal caches; with `--offline` it checks and exits 2 naming what is
+  missing. A tool the lock does not pin is listed under `unresolved` (run `poly lock`).
+- **`poly rules list --all` lists the rules of every lint engine.** Without `--all` the command lists ast-grep rules
+  only; with it, each engine that can enumerate its rules in process (ruff, and ast-grep through its rule files) is
+  listed with every rule's id (`ruff/F401`), default severity, description, documentation URL and language. A rule
+  ruff has not given a code yet (a preview rule such as `unnecessary-regular-expression-compile`) is listed under its
+  kebab-case name, since the engine can still report it. An engine
+  that cannot enumerate, including every component-hosted one, appears with `"enumerable": false` and a reason instead
+  of being omitted. Ids follow `<engine>/<code>`, and `<engine>:<language>/<code>` for an engine registered for several
+  languages; stable ids on findings themselves (#268) are not part of this change. Engines gain an optional
+  `RuleCatalog` facet (ADR 0072) to opt in.
+- **A failed component load can be retried or reset.** `ComponentHost::reset` returns a component's failed slot to unloaded so
+  its next use loads it again, and `reset_all` does that for every component; `HostOptions::retries` and `retry_delay` add a
+  bounded, off-by-default retry policy that also covers a panic during load. (ADR 0039)
 - **Quality findings carry their measured value in `metadata`.** `file-too-long`, `function-too-long`,
   `type-too-long`, `too-many-parameters`, `nesting-too-deep` and `cyclomatic-complexity` now set `value`, `threshold`,
   `unit` (`lines`, `params`, `depth` or `complexity`) and `symbol` (the enclosing function, method or type; absent for
   file-level and anonymous findings), so a consumer no longer parses the title. Titles and default pretty output are
   unchanged; JSON and `--verbose` output gain the entries. The quality engine version is bumped, so cached results
   from before the change are not served.
-
 - **`poly metrics` prints the per-symbol metrics of every file.** One versioned JSON (or TOON) document lists every
   function and type with `lines`, `params`, `cyclomatic` and `max_nesting`, whatever the quality thresholds are, using
   the same measurements the quality findings carry. A language without a structural model is listed with `lines` only.
@@ -86,8 +96,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   its line text changes. Both are optional additive fields on `Diagnostic` (`with_rule_id`, `with_fingerprint`), in the
   JSON and TOON documents and, as trailing optional fields, on the component wire; components that send neither keep
   working. See ADR 0087.
-### Added
-
 - **The `--format json` documents are versioned and have published schemas.** `poly lint` and `poly fmt` JSON
   documents, and the MCP lint and format structured output, now always carry `schema_version` (`1`) and `poly_version`
   (the producing build). This is the one deliberate change to the default JSON output: a consumer that compares whole
@@ -127,8 +135,25 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
   executor. `RunContext` gains `extension::<T>()` (ADR 0099).
 
+### Changed
+
+- **A catalog tool without a recipe reports its failures under the rule code `failed`.** The file-level finding gains
+  `code = "failed"` and `metadata.granularity = "file"` (still no span), so it can be addressed by
+  `poly: allow-file[failed]` and `[per-file-ignores]`. A line-scoped `poly: allow[failed]` cannot suppress a spanless
+  finding; it needs the file-scoped form. Findings from recipe-tier tools are unchanged, and results cached before this
+  change are not served.
+- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
+  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
+  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
+  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
+  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
+  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
+
 ### Fixed
 
+- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
+  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
+  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
 - **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
   files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
   and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target

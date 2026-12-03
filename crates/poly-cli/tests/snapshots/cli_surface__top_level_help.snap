@@ -18,6 +18,8 @@ Commands:
   adr         Maintain an ADR log with the bundled adrlint (lock / unlock / new)
   components  Inspect and manage downloadable engine components (list / status / install / sync /
               prune)
+  fetch       List or download the components and locked tools a run needs (for offline hosts and
+              image builds)
   lock        Pin remote `extends` bases and Git hook sources in `poly.lock`
   trust       Allow this repository's config keys that run programs (or --revoke, --list, --show)
   config      Inspect the effective config and print the `poly.toml` JSON Schema
@@ -68,6 +70,14 @@ Options:
           `json`/`toon`), and raise log verbosity to `debug` on stderr.
           
           The top of the verbosity ladder, so it implies `--verbose`.
+
+      --sandbox
+          Sandbox mode: nothing from the repository decides what runs or what is fetched. Implies
+          `--offline`; starts no subprocess (native tools, catalog tools, recipes, whole-project
+          tools and hooks do not run and their files are skipped with the reason `sandbox`); refuses
+          remote `extends` and local ones outside the checkout; treats every repository as
+          untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`, which a repository
+          config cannot loosen. Also set by `POLY_SANDBOX=1`
 
   -h, --help
           Print help (see a summary with '-h')

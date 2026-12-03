@@ -103,6 +103,10 @@ impl PrunePolicy {
 /// Git is asked only for paths under such a directory; if that pathspec call
 /// fails the full listing is used instead.
 fn tracked_conditional_directories(root: &Path) -> Option<std::collections::HashSet<PathBuf>> {
+    // Sandbox mode starts no subprocess, so there is no evidence to keep a conditionally pruned directory.
+    if poly_config::sandbox::enabled() {
+        return None;
+    }
     let mut narrowed = std::process::Command::new("git");
     narrowed.arg("-C").arg(root).args(["ls-files", "-z", "--"]);
     for name in CONDITIONALLY_PRUNED_DIRECTORIES {
