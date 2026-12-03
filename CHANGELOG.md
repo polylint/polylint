@@ -17,7 +17,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   and are not writable by group or others. A component whose copy fails that check or verification is unavailable
   instead of replaced from the cache. A library is hashed once per process under a store, and `check_cache` hashes
   once under a `POLY_COMPONENT_CACHE` override. `poly components status` and `list` print the stores and name the
-  root that serves each component. Default behaviour is unchanged (ADR 0083).
+  root that serves each component. Default behaviour is unchanged (ADR 0095).
 
 ### Fixed
 

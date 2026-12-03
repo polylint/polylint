@@ -1,4 +1,4 @@
-# 0083 — Read-Only Component Stores for Pre-Seeded Installs
+# 0095 — Read-Only Component Stores for Pre-Seeded Installs
 
 - Status: Accepted
 - Date: 2026-12-02
