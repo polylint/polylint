@@ -36,6 +36,7 @@ const COVERAGE: &[(&str, Coverage)] = &[
     ("no-cache", Param("no_cache")),
     ("jobs", Param("jobs")),
     ("fix-generated", Param("fix_generated")),
+    ("show-suppressed", Param("show_suppressed")),
     ("unsafe-fixes", Param("unsafe_fixes")),
     ("config", Param("config")),
     ("debug", Param("debug")),

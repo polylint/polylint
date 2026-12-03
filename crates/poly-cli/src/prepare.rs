@@ -40,6 +40,7 @@ pub(crate) fn run_request(common: &CommonArgs) -> RunRequest {
         no_cache: common.no_cache,
         jobs: common.jobs,
         fix_generated: common.fix_generated,
+        show_suppressed: common.show_suppressed,
         unsafe_fixes: false,
         debug: global().debug,
     }

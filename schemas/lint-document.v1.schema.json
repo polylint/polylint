@@ -612,16 +612,47 @@
           "description": "File the dropped diagnostic was reported against.",
           "type": "string"
         },
-        "code": {
-          "description": "The diagnostic's rule code, when it had one.",
-          "type": ["string", "null"]
-        },
         "reason": {
           "description": "The mechanism that dropped it.",
           "$ref": "#/$defs/SuppressionReason"
+        },
+        "justification": {
+          "description": "The reason text an inline directive gave. Only for\n[`SuppressionReason::InlineSuppression`]: a glob is not a reason, so path\nrules report [`Self::matched`] instead.",
+          "type": ["string", "null"]
+        },
+        "directive_span": {
+          "description": "Where the `poly: allow[...]` comment is.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Span"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "matched": {
+          "description": "The glob that matched, for a path-based mechanism.",
+          "type": ["string", "null"]
         }
       },
-      "required": ["path", "reason"]
+      "required": ["path", "reason"],
+      "anyOf": [
+        {
+          "description": "The whole diagnostic the run found, as it would have appeared in `results`.",
+          "$ref": "#/$defs/Diagnostic"
+        },
+        {
+          "description": "Only the rule code is serialized — the compact form kept for default path\nexclusions. The rest of the finding stays in memory for renderers that need\nit (SARIF names the rule and places the span), but never reaches the document.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "description": "The diagnostic's rule code, when it had one.",
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ]
     },
     "SuppressionReason": {
       "description": "Which mechanism dropped a diagnostic.\n\nKept as distinct variants rather than a free-text reason because the three\nare fixed in a different place: a default path exclusion is edited in the\nrule's own YAML (or overridden in `[per-file-ignores]`), a per-file ignore\nin `poly.toml`, and an inline suppression in the source file itself.",

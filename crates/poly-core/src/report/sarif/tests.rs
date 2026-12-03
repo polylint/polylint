@@ -325,15 +325,10 @@ fn no_base_uri_is_declared() {
 }
 
 fn suppressed(path: &str, code: Option<&str>, reason: SuppressionReason) -> SuppressedDiagnostic {
-    SuppressedDiagnostic {
-        path: PathBuf::from(path),
-        code: code.map(str::to_owned),
-        reason,
-        engine: "ruff".to_owned(),
-        severity: Severity::Warning,
-        title: "Line too long".to_owned(),
-        span: span(2, 1, 2, 9),
-    }
+    let mut finding = Diagnostic::new("ruff", Severity::Warning, "Line too long");
+    finding.code = code.map(str::to_owned);
+    finding.span = span(2, 1, 2, 9);
+    SuppressedDiagnostic::new(Path::new(path), &finding, reason)
 }
 
 #[test]

@@ -123,6 +123,9 @@ pub struct RunRequest {
     /// Also rewrite hash-stamped generated files.
     #[serde(default)]
     pub fix_generated: bool,
+    /// `lint` only: name each default path exclusion's finding and glob.
+    #[serde(default)]
+    pub show_suppressed: bool,
     /// Also apply fixes marked unsafe (`lint.run` with `apply`; `poly lint --fix --unsafe-fixes`).
     #[serde(default)]
     pub unsafe_fixes: bool,

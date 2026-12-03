@@ -152,19 +152,19 @@ impl Candidate {
 
     fn from_suppressed(uri: String, path: &Path, suppressed: &SuppressedDiagnostic) -> Self {
         let mut properties = Map::new();
-        properties.insert("engine".into(), json!(suppressed.engine));
-        properties.insert("severity".into(), json!(severity_name(suppressed.severity)));
+        properties.insert("engine".into(), json!(suppressed.engine()));
+        properties.insert("severity".into(), json!(severity_name(suppressed.severity())));
         Self {
             rule_id: rule_id(
-                &suppressed.engine,
-                suppressed.code.as_deref(),
-                rule_language(&suppressed.engine, path).as_ref(),
+                suppressed.engine(),
+                suppressed.code(),
+                rule_language(suppressed.engine(), path).as_ref(),
             ),
-            severity: suppressed.severity,
+            severity: suppressed.severity(),
             help_uri: None,
             uri,
-            span: suppressed.span,
-            message: suppressed.title.clone(),
+            span: suppressed.span(),
+            message: suppressed.title().to_owned(),
             sort_key: properties_text(&properties),
             properties,
             suppression: Some(match suppressed.reason {

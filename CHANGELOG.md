@@ -23,6 +23,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A `suppressed` entry names the finding and the evidence of the suppression.** Inline and `[per-file-ignores]`
+  entries now carry the diagnostic the run found (`engine`, `severity`, `title`, `span`, ...), flattened into the entry,
+  so each matches one finding in what `results` would have held. An inline entry adds `justification`, the directive's
+  reason text, and `directive_span`, its line; a per-file-ignore entry adds `matched`, the glob. A rule's default path
+  exclusions keep the compact `path`/`code`/`reason` form unless the run passes `--show-suppressed` (MCP
+  `show_suppressed`). A run that suppressed nothing serializes as before. Library users: `SuppressedDiagnostic::code`
+  is now the `code()` accessor, and the type is no longer `PartialEq`/`Eq`.
 - **A `SourceTree` abstraction lets a run lint sources held in memory.** `poly_core::SourceTree` abstracts the
   three things the runner needs from the world — enumerate, read, stat — with `FsTree` as the unchanged default
   and `MemTree` backed by a `BTreeMap<PathBuf, Arc<[u8]>>`. Pass one as `RunOptions::source_tree` and discovery,

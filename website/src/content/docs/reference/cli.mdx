@@ -49,6 +49,12 @@ one, or, under `--unsafe-fixes`, the first unsafe one when there is no safe one.
 never applied. Without the flag, an engine whose own option turns unsafe fixes on (ruff's
 `unsafe_fixes`) still applies them, as before.
 
+### Suppressions
+
+| Flag | Effect |
+| --- | --- |
+| `--show-suppressed` | `poly lint` only. List the finding and the matched glob of every default path exclusion under `suppressed`; by default those entries stay `path`, `code` and `reason`. |
+
 ### Generated files
 
 | Flag | Effect |

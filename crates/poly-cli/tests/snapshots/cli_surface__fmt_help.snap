@@ -144,6 +144,14 @@ Options:
           Unrelated to `[discovery] generated`, which decides whether poly looks at generated files
           at all (`--set discovery.generated=false` skips them for one run).
 
+      --show-suppressed
+          List the finding and the matched glob of every default path exclusion under `suppressed`.
+          
+          A rule's own `ignores:` globs can drop thousands of findings, so by default those entries
+          stay `path`, `code` and `reason`. Inline `poly: allow[...]` and `[per-file-ignores]`
+          suppressions always carry the finding itself, the directive's reason text and line, or the
+          glob that matched. Only `poly lint` reports suppressions.
+
       --only <ENGINE>
           Restrict the run to the named engines, by the tool id you configure them under (`ruff`,
           `typos`, `oxc`, …). Repeatable and comma-separated.

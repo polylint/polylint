@@ -163,7 +163,7 @@ fn a_default_path_exclusion_names_itself_in_suppressed() {
     let entries: Vec<_> = run
         .suppressed
         .iter()
-        .filter(|s| s.code.as_deref() == Some(PLACEHOLDER))
+        .filter(|s| s.code() == Some(PLACEHOLDER))
         .collect();
     assert_eq!(entries.len(), 1, "one suppressed finding, got {:?}", run.suppressed);
     assert_eq!(entries[0].path, root.join("src/frb_generated.rs"));
@@ -235,7 +235,7 @@ fn reported_plus_suppressed_reconstructs_the_unfiltered_findings() {
         filtered
             .suppressed
             .iter()
-            .filter_map(|s| s.code.clone().map(|code| (s.path.clone(), code))),
+            .filter_map(|s| s.code().map(|code| (s.path.clone(), code.to_owned()))),
     );
     reconstructed.sort();
 
@@ -283,4 +283,54 @@ fn the_suppressed_array_is_omitted_when_empty() {
         "the reason is serialized in kebab-case: {json}"
     );
     assert_eq!(suppressed[0]["code"], "F401");
+    assert_eq!(suppressed[0]["matched"], "tests/**", "the glob, never a justification");
+    assert!(suppressed[0].get("justification").is_none(), "{json}");
+    assert_eq!(suppressed[0]["span"]["start_line"], 1, "the finding's own span: {json}");
+}
+
+/// A default path exclusion keeps the compact form unless the run asks for detail;
+/// with `show_suppressed` it carries the finding and the glob the rule declared.
+#[test]
+fn a_default_path_exclusion_carries_detail_only_when_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(&root.join("src/frb_generated.rs"), RUST_STUB);
+    let config = config_enabling_placeholder(BTreeMap::new());
+    let run_with = |show_suppressed: bool| {
+        let options = poly_core::RunOptions {
+            show_suppressed,
+            ..opts()
+        };
+        poly_core::lint_run(&[root.to_path_buf()], &config, &options, false, false).unwrap()
+    };
+
+    let compact = run_with(false);
+    let entry = compact
+        .suppressed
+        .iter()
+        .find(|s| s.code() == Some(PLACEHOLDER))
+        .unwrap();
+    assert!(entry.diagnostic().is_none() && entry.matched.is_none(), "{entry:?}");
+    let json = serde_json::to_value(poly_core::report::LintDocument::from_run(&compact)).unwrap();
+    let mut keys: Vec<&str> = json["suppressed"][0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["code", "path", "reason"], "the compact form is unchanged");
+
+    let detailed = run_with(true);
+    let entry = detailed
+        .suppressed
+        .iter()
+        .find(|s| s.code() == Some(PLACEHOLDER))
+        .unwrap();
+    assert!(entry.diagnostic().is_some_and(|d| d.span.is_some()), "{entry:?}");
+    assert!(
+        entry.matched.as_deref().is_some_and(|glob| glob.contains("generated")),
+        "the declared glob is reported: {entry:?}"
+    );
+    assert_eq!(entry.justification, None);
 }

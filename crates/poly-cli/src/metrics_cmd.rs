@@ -66,6 +66,7 @@ pub fn run_metrics(args: MetricsArgs) -> ExitCode {
         no_cache: args.no_cache,
         jobs: args.jobs,
         fix_generated: false,
+        show_suppressed: false,
         unsafe_fixes: false,
         debug: flags.debug,
     };

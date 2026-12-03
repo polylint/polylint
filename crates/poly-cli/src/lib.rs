@@ -28,6 +28,7 @@ pub mod mcp_cmd;
 pub mod metrics_cmd;
 pub mod migrate;
 mod missing_paths;
+mod output;
 pub mod polylock;
 mod prepare;
 pub mod progress;
@@ -51,6 +52,7 @@ pub use lock_cmd::{LockArgs, run_lock};
 pub use mcp_cmd::run_mcp;
 pub use metrics_cmd::{MetricsArgs, run_metrics};
 pub use migrate::{MigrateArgs, run_migrate};
+pub use output::{OutputFormat, init_logging, init_logging_at, init_logging_with};
 pub use poly_host_services::workspace_coverage;
 pub use rules_cmd::{RulesArgs, run_rules};
 pub use trust_cmd::{TrustArgs, run_trust};
@@ -58,111 +60,6 @@ pub use trust_cmd::{TrustArgs, run_trust};
 pub(crate) use prepare::{
     any_path_is_workspace_root, load_poly_config, prepare, prepare_request, prepare_with_poly, run_request,
 };
-
-/// Install the process-wide `tracing` subscriber for the CLI binaries at the
-/// default verbosity (info-level poly notices). Equivalent to
-/// [`init_logging_with(false)`](init_logging_with).
-pub fn init_logging() {
-    init_logging_with(false);
-}
-
-/// Install the process-wide `tracing` subscriber for the CLI binaries.
-///
-/// Idempotent (first call wins; safe to call from every entry point). Logs to
-/// **stderr** so they never pollute `--format json` on stdout. The default
-/// filter surfaces poly's own info-level notices — e.g. the "toolchain not
-/// found; using the generic tier" fallback — while keeping dependencies quiet.
-/// When `debug` is set, the poly crates are widened to `debug` level. `RUST_LOG`
-/// always overrides either default.
-///
-/// Because the subscriber is first-call-wins, callers that honor `--debug` must
-/// invoke this **after** argument parsing — see the binary entry points.
-pub fn init_logging_with(debug: bool) {
-    init_logging_at(debug, false);
-}
-
-/// [`init_logging_with`], also honoring `--quiet`: the poly crates drop to
-/// warn-only, so info notices such as a recipe tool's download and progress
-/// notes are not printed. Warnings and errors still are.
-pub fn init_logging_at(debug: bool, quiet: bool) {
-    use tracing_subscriber::{EnvFilter, fmt};
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        let directives = if debug {
-            "warn,poly_core=debug,poly_hooks=debug,poly_cache=debug,poly_cli=debug"
-        } else if quiet {
-            "warn"
-        } else {
-            "warn,poly_core=info,poly_hooks=info,poly_cache=info,poly_cli=info"
-        };
-        EnvFilter::new(directives)
-    });
-    let ansi = log_ansi(
-        global().color,
-        std::io::IsTerminal::is_terminal(&std::io::stderr()),
-        std::env::var_os("NO_COLOR").is_some(),
-    );
-    let _ = match global::global().log_format {
-        global::LogFormat::Text => fmt()
-            .with_env_filter(filter)
-            .with_target(false)
-            .with_ansi(ansi)
-            .with_writer(progress::LogWriter)
-            .try_init(),
-        // One object per line: a log collector parses it, so nothing is styled and the event
-        // target is kept to say where a line came from.
-        global::LogFormat::Json => fmt()
-            .json()
-            .with_env_filter(filter)
-            .with_writer(progress::LogWriter)
-            .try_init(),
-    };
-}
-
-/// Whether log lines on stderr carry ANSI styling.
-///
-/// The subscriber styles unconditionally by default, so escape codes reached a
-/// pipe, a CI log and a `--color never` run. Logs follow the same rule as the
-/// report: `--color` decides, and under `auto` only a terminal without
-/// `NO_COLOR` is styled.
-fn log_ansi(choice: ColorChoice, stderr_is_terminal: bool, no_color: bool) -> bool {
-    match choice {
-        ColorChoice::Always => true,
-        ColorChoice::Never => false,
-        ColorChoice::Auto => stderr_is_terminal && !no_color,
-    }
-}
-
-/// Output rendering format.
-#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum OutputFormat {
-    /// Colored, human-oriented output.
-    Pretty,
-    /// JSON.
-    Json,
-    /// TOON (Token-Oriented Object Notation).
-    Toon,
-    /// SARIF 2.1.0, for `poly lint` only.
-    Sarif,
-}
-
-impl OutputFormat {
-    /// The error for a command that does not write SARIF, or `Ok` for any other format.
-    ///
-    /// `OutputFormat` is shared by every command with a `--format` flag, but a SARIF log describes
-    /// lint findings only; the other commands call this before they render.
-    ///
-    /// # Errors
-    ///
-    /// When the format is [`OutputFormat::Sarif`].
-    pub fn reject_sarif(self, command: &str) -> anyhow::Result<()> {
-        match self {
-            Self::Sarif => anyhow::bail!(
-                "`--format sarif` is only supported by `poly lint`, not `poly {command}`; use pretty, json or toon"
-            ),
-            Self::Pretty | Self::Json | Self::Toon => Ok(()),
-        }
-    }
-}
 
 /// Flags shared by `lint` and `fmt`.
 #[derive(Args)]
@@ -243,6 +140,16 @@ pub struct CommonArgs {
     /// one run).
     #[arg(long)]
     pub fix_generated: bool,
+
+    /// List the finding and the matched glob of every default path exclusion under `suppressed`.
+    ///
+    /// A rule's own `ignores:` globs can drop thousands of findings, so by default
+    /// those entries stay `path`, `code` and `reason`. Inline `poly: allow[...]`
+    /// and `[per-file-ignores]` suppressions always carry the finding itself,
+    /// the directive's reason text and line, or the glob that matched. Only
+    /// `poly lint` reports suppressions.
+    #[arg(long)]
+    pub show_suppressed: bool,
 
     /// Restrict the run to the named engines, by the tool id you configure them
     /// under (`ruff`, `typos`, `oxc`, …). Repeatable and comma-separated.
@@ -911,18 +818,6 @@ mod tests {
     use crate::component_notes::component_lines;
     use poly_core::components::{ComponentsReport, MissingComponent};
     use poly_core::{Diagnostic, LintResult, Severity};
-
-    #[test]
-    fn log_lines_are_styled_only_where_the_report_would_be() {
-        assert!(log_ansi(ColorChoice::Auto, true, false));
-        assert!(
-            !log_ansi(ColorChoice::Auto, false, false),
-            "a pipe gets no escape codes"
-        );
-        assert!(!log_ansi(ColorChoice::Auto, true, true), "NO_COLOR wins under auto");
-        assert!(!log_ansi(ColorChoice::Never, true, false));
-        assert!(log_ansi(ColorChoice::Always, false, true));
-    }
 
     #[test]
     fn a_skipped_component_is_a_warning_and_a_blocking_one_an_error() {

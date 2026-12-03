@@ -62,6 +62,11 @@ pub struct RunOptions {
     /// poly examines the file at all. That one wins: there is nothing to rewrite
     /// in a file the run never checked.
     pub fix_generated: bool,
+    /// Report the finding and the matched glob of every default path exclusion in
+    /// [`LintRun::suppressed`] (`--show-suppressed`). Off, those entries keep the compact
+    /// `path` / `code` / `reason` form: a rule's default exclusions can drop thousands of findings.
+    /// Inline and `[per-file-ignores]` suppressions always carry the detail.
+    pub show_suppressed: bool,
     /// Let `--fix` apply fixes marked [`Applicability::Unsafe`](crate::engine::Applicability::Unsafe)
     /// too (`--unsafe-fixes`).
     ///
