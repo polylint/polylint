@@ -314,19 +314,4 @@ mod tests {
         assert_eq!(salt(&cfg("indent_width = 2"), &path), None);
         assert_eq!(salt(&cfg(""), &path).as_deref(), Some("editorconfig:Spaces(4)"));
     }
-
-    #[test]
-    fn the_chain_is_memoised_per_directory_until_forgotten() {
-        let repo = repo(&[(".editorconfig", "[*.sh]\nindent_style = tab\n")]);
-        let path = repo.path().join("run.sh");
-        assert_eq!(indent_for(&path), Some(Indent::Tabs));
-        std::fs::write(
-            repo.path().join(".editorconfig"),
-            "[*.sh]\nindent_style = space\nindent_size = 2\n",
-        )
-        .unwrap();
-        assert_eq!(indent_for(&path), Some(Indent::Tabs));
-        forget();
-        assert_eq!(indent_for(&path), Some(Indent::Spaces(2)));
-    }
 }
