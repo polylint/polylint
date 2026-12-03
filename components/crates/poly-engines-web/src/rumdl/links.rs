@@ -10,7 +10,8 @@
 //! [`project_inputs`]), because a link may point anywhere in it.
 //!
 //! `MD057` (relative target exists) stays in the per-file pass: it reads the filesystem for
-//! non-Markdown targets, which no project input can model.
+//! non-Markdown targets, which no project input can model. Its cache key follows the targets
+//! instead (see [`super::link_targets`]).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
