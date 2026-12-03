@@ -156,15 +156,27 @@ fn ensure_all<'a>(
 
 /// The host a run loads through: the one its context passes, as given, else one built from the
 /// embedded lock. A passed host is never sealed: the caller may hand it to another run.
-fn open_host(opts: &RunOptions, index: &ComponentIndex) -> Hosted {
+///
+/// The host a run builds applies the run's component isolation (ADR 0111): the context's setting
+/// when it carries one, else the root config's `[components]`. A passed host keeps how it was
+/// built, as ADR 0106 says; the run does not reconfigure it.
+fn open_host(opts: &RunOptions, index: &ComponentIndex, components: &poly_config::v2::ComponentsConfig) -> Hosted {
     if let Some(host) = super::seam::run_host(opts) {
         return Hosted::Host(Arc::clone(host), false);
     }
+    let isolation = opts
+        .context
+        .as_deref()
+        .and_then(poly_config::RunContext::component_isolation)
+        .cloned()
+        .unwrap_or_else(|| poly_config::v2::ComponentIsolation::of(components));
     let built = component_lock().and_then(|lock| {
         let mut options = HostOptions::new(lock, super::default_cache_root());
         options.offline = network::offline();
         options.gate_loads = true;
         options.sidecars = super::sidecar_names(index);
+        options.isolation = isolation;
+        options.control = opts.context.as_deref().map(|context| context.control().clone());
         ComponentHost::new(options)
     });
     match built {
@@ -324,7 +336,7 @@ fn hosted_components(
     let root = &configs.config(0).components;
     let on_missing = opts.on_missing.unwrap_or(root.on_missing);
     let allow_install = opts.install.unwrap_or(root.install) == ComponentInstallPolicy::Auto;
-    let hosted = open_host(opts, index);
+    let hosted = open_host(opts, index, root);
 
     let mut report = ComponentsReport::default();
     let mut engines: BTreeMap<&str, Vec<ComponentEngine>> = BTreeMap::new();
@@ -378,7 +390,7 @@ fn hosted_components(
             Availability::Unavailable(unavailable) => {
                 let reason = unavailable.reason(name);
                 let no_lock_skip = matches!(hosted, Hosted::NoLock(_)) && on_missing == OnMissing::Skip;
-                let skips = unavailable.kind.is_not_installed() || no_lock_skip;
+                let skips = unavailable.kind.allows_skip() || no_lock_skip;
                 report.missing.push(MissingComponent {
                     name: name.to_owned(),
                     kind: unavailable.kind.label().to_owned(),

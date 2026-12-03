@@ -99,6 +99,29 @@ fn the_request_maps_onto_the_run_options() {
 }
 
 #[test]
+fn a_non_default_isolation_maps_onto_the_run_context() {
+    let default = run_options(&RunRequest::default(), &Config::default(), None);
+    assert!(
+        default.context.is_none(),
+        "the default isolation keeps the CLI's context-free run"
+    );
+
+    let config = Config {
+        components: poly_config::v2::ComponentsConfig {
+            isolation: poly_config::v2::Isolation::Process,
+            sidecar_restarts: 2,
+            ..poly_config::v2::ComponentsConfig::default()
+        },
+        ..Config::default()
+    };
+    let options = run_options(&RunRequest::default(), &config, None);
+    let context = options.context.expect("process isolation builds a context");
+    let isolation = context.component_isolation().expect("the context carries the policy");
+    assert_eq!(isolation.mode, poly_config::v2::Isolation::Process);
+    assert_eq!(isolation.sidecar_restarts, 2);
+}
+
+#[test]
 fn only_and_skip_together_are_refused() {
     let request = RunRequest {
         only: vec!["ruff".to_owned()],

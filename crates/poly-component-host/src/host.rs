@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alef_component_abi::AlefHostApiV1;
 use alef_component_runtime::{
@@ -13,10 +13,13 @@ use alef_component_runtime::{
 use anyhow::Context;
 use poly_component_protocol::{Describe, WireEngineDesc};
 use poly_config::network::{component_cache_dir, component_store_override, component_url};
+use poly_config::run_control::RunControl;
+use poly_config::v2::{ComponentIsolation, Isolation};
 
 use crate::artifact_source::ArtifactSource;
 use crate::engine::ComponentEngine;
 use crate::ensure::Shared;
+use crate::replay::SessionReplay;
 use crate::slot::{ComponentSlot, InitParams, RetryPolicy};
 use crate::store::{NO_INSTALL_URL, Route, StoreRoot, Stores};
 use crate::transport::{AlefConnector, TransportConnector};
@@ -48,8 +51,17 @@ pub struct HostOptions {
     /// Components that are executables speaking alef's framed stdio protocol rather than dylibs
     /// (the index's `kind = "sidecar"`).
     pub sidecars: Vec<String>,
-    /// Deadline for one call to a sidecar; `None` keeps alef's default of 30 seconds.
+    /// Deadline for one call to a sidecar; `None` keeps alef's default of 30 seconds. A
+    /// [`control`](Self::control) with a deadline caps it at the time left in the run.
     pub sidecar_timeout: Option<Duration>,
+    /// How this host loads its components: in-process (the default) or as child processes, plus
+    /// the per-component overrides and the sidecar respawn budget. A component with no executable
+    /// form cannot be loaded under [`Isolation::Process`] and is reported through `on_missing`
+    /// instead.
+    pub isolation: ComponentIsolation,
+    /// The run this host serves, so a blocked sidecar call returns when the run is cancelled or
+    /// its deadline passes instead of waiting for `sidecar_timeout`.
+    pub control: Option<RunControl>,
     /// Accept a lock with no public keys although it lists components (tests and tools that
     /// install unsigned archives). The unsigned development lock is accepted without this.
     pub allow_unsigned: bool,
@@ -82,6 +94,8 @@ impl HostOptions {
             services: None,
             sidecars: Vec::new(),
             sidecar_timeout: None,
+            isolation: ComponentIsolation::default(),
+            control: None,
             allow_unsigned: false,
             stores: Vec::new(),
             artifact_source: None,
@@ -133,6 +147,9 @@ struct ManagerSettings {
     services: Option<Arc<dyn HostServices>>,
     sidecars: Vec<String>,
     sidecar_timeout: Option<Duration>,
+    isolation: ComponentIsolation,
+    replay: Arc<SessionReplay>,
+    control: Option<RunControl>,
 }
 
 impl ManagerSettings {
@@ -143,13 +160,34 @@ impl ManagerSettings {
         for id in &self.sidecars {
             manager = manager.with_stdio_component(id.clone());
         }
-        // alef respawns a dead sidecar once by default, but replays no session (`Init`, registered
-        // configs) unless given one; keep a dead sidecar stopped, as `SidecarTransport` documents.
-        manager = manager.with_sidecar_restart_budget(0);
-        if let Some(timeout) = self.sidecar_timeout {
+        // A respawn replays `Init` and the registered configs through alef's session seam; without
+        // one a restarted child is not usable, which is why the budget defaulted to zero before
+        // ADR 0111.
+        manager = manager
+            .with_sidecar_restart_budget(self.isolation.sidecar_restarts)
+            .with_sidecar_session(self.replay.setup());
+        let timeout = self.effective_timeout();
+        if let Some(timeout) = timeout {
             manager = manager.with_sidecar_timeout(timeout);
         }
         manager
+    }
+
+    /// The per-call sidecar deadline: the configured one (alef's 30 s default when none is set),
+    /// capped by the run's remaining time so a child still hung at the deadline is killed then
+    /// rather than up to `sidecar_timeout` later.
+    fn effective_timeout(&self) -> Option<Duration> {
+        const DEFAULT: Duration = Duration::from_secs(30);
+        let configured = self.sidecar_timeout.unwrap_or(DEFAULT);
+        let remaining = self.control.as_ref().and_then(RunControl::deadline).map(|deadline| {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(1))
+        });
+        match remaining {
+            Some(remaining) => Some(configured.min(remaining)),
+            None => self.sidecar_timeout,
+        }
     }
 }
 
@@ -199,6 +237,9 @@ pub struct ComponentHost {
     /// that has no stamp, so each is hashed once per process.
     pub(crate) checked: Mutex<HashSet<String>>,
     sidecars: HashSet<String>,
+    isolation: ComponentIsolation,
+    control: Option<RunControl>,
+    replay: Arc<SessionReplay>,
     init: InitParams,
     retry: RetryPolicy,
     slots: Mutex<HashMap<String, Arc<ComponentSlot>>>,
@@ -246,10 +287,14 @@ impl ComponentHost {
         if let Some(progress) = options.progress {
             downloads = downloads.with_progress(move |done, total| progress(done, total));
         }
+        let replay = Arc::new(SessionReplay::default());
         let settings = ManagerSettings {
             services: options.services,
             sidecars: options.sidecars,
             sidecar_timeout: options.sidecar_timeout,
+            isolation: options.isolation.clone(),
+            replay: Arc::clone(&replay),
+            control: options.control.clone(),
         };
         let stores = open_stores(&lock, &target, &store_dirs, &settings)?;
         let manager = ComponentManager::from_lock(lock, cache_root, target, AlefHostApiV1::EMPTY)
@@ -261,8 +306,13 @@ impl ComponentHost {
         let manager = settings.apply(manager);
         Ok(Self {
             manager: Arc::new(manager),
-            connector: Arc::new(AlefConnector::with_sidecars(settings.sidecars.iter().cloned())),
+            connector: Arc::new(
+                AlefConnector::with_sidecars(settings.sidecars.iter().cloned()).with_control(options.control.clone()),
+            ),
             sidecars: settings.sidecars.into_iter().collect(),
+            isolation: options.isolation,
+            control: options.control,
+            replay,
             offline: options.offline,
             verifier,
             stores: Arc::new(stores),
@@ -384,16 +434,35 @@ impl ComponentHost {
             .map(|entry| entry.sha256.clone())
     }
 
+    /// Whether `component_id` must run in a child process under this host's isolation settings.
+    pub(crate) fn loads_out_of_process(&self, component_id: &str) -> bool {
+        self.isolation.for_component(component_id) == Isolation::Process
+    }
+
+    /// Whether `component_id` has an executable form (its index entry is a sidecar), which is what
+    /// a process-isolated component needs.
+    pub(crate) fn has_executable_form(&self, component_id: &str) -> bool {
+        self.sidecars.contains(component_id)
+    }
+
     /// The component's slot, created on first request. `expected` (the index entry set) is used
     /// only by the call that creates the slot.
     ///
     /// # Errors
     ///
-    /// When the lock has no entry for `component_id` on this target.
+    /// When the lock has no entry for `component_id` on this target, or when the component is
+    /// process-isolated and has no executable form to run.
     pub fn slot(&self, component_id: &str, expected: Option<Describe>) -> anyhow::Result<Arc<ComponentSlot>> {
         self.manager
             .lock_entry(component_id)
             .with_context(|| format!("component `{component_id}` is not in the lock"))?;
+        if self.loads_out_of_process(component_id) && !self.has_executable_form(component_id) {
+            anyhow::bail!(
+                "component `{component_id}` has no executable form to run under `[components] isolation = \"process\"`; \
+                 set `[components] isolation = \"in-process\"` (or an override for `{component_id}`), or use a build \
+                 of the component with an executable form"
+            );
+        }
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(slot) = slots.get(component_id) {
             return Ok(Arc::clone(slot));
@@ -427,7 +496,8 @@ impl ComponentHost {
             };
             crate::loaded::record(&id);
             Ok(transport)
-        });
+        })
+        .with_run(self.control.clone(), Some(Arc::clone(&self.replay)));
         slots.insert(component_id.to_owned(), Arc::clone(&slot));
         Ok(slot)
     }

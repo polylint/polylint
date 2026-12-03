@@ -92,6 +92,90 @@ pub enum OnMissing {
     Skip,
 }
 
+/// How a component's code runs: inside the poly process (the default), or in a child process.
+///
+/// A dylib component has only an in-process form. Under [`Isolation::Process`] it is reported
+/// through `on_missing` rather than loaded in-process, because no in-tree Rust engine ships an
+/// executable form yet; a component whose index entry says `kind = "sidecar"` is an executable
+/// and runs as a child in either mode (ADR 0045, ADR 0111).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Isolation {
+    /// Load the component's library into the poly process (today's default).
+    #[default]
+    InProcess,
+    /// Run the component's executable form as a child process, talking alef's framed stdio.
+    Process,
+}
+
+impl<'de> Deserialize<'de> for Isolation {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(deserializer)?;
+        match word.as_str() {
+            "in-process" => Ok(Self::InProcess),
+            "process" => Ok(Self::Process),
+            other => Err(D::Error::custom(format!(
+                "invalid component isolation mode `{other}`: expected \"in-process\" or \"process\""
+            ))),
+        }
+    }
+}
+
+impl JsonSchema for Isolation {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "ComponentIsolationMode".into()
+    }
+
+    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "description": "`\"in-process\"` (load the library into poly) or `\"process\"` (run the component's \
+                            executable form as a child process).",
+            "enum": ["in-process", "process"]
+        })
+    }
+}
+
+/// The component-isolation settings one run applies, lifted from `[components]`.
+///
+/// This is the per-run copy a [`RunContext`](crate::RunContext) carries; a run without a context
+/// reads the same values from its config. A [`RunContext`](crate::RunContext) value wins over the
+/// config for a host the run builds itself, and never changes a host the caller passed in (the
+/// host owns how it loads, ADR 0106).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ComponentIsolation {
+    /// The mode for a component with no override.
+    pub mode: Isolation,
+    /// Per-component overrides of [`mode`](Self::mode).
+    pub overrides: BTreeMap<String, Isolation>,
+    /// How many times a crashed or hung sidecar child is respawned in one host. Zero, the
+    /// default, keeps the first failure for the life of the host.
+    pub sidecar_restarts: u32,
+}
+
+impl ComponentIsolation {
+    /// The settings `components` states, with its own defaults.
+    #[must_use]
+    pub fn of(components: &ComponentsConfig) -> Self {
+        Self {
+            mode: components.isolation,
+            overrides: components.isolation_overrides.clone(),
+            sidecar_restarts: components.sidecar_restarts,
+        }
+    }
+
+    /// The mode for `component`: its override when it has one, else the default.
+    #[must_use]
+    pub fn for_component(&self, component: &str) -> Isolation {
+        self.overrides.get(component).copied().unwrap_or(self.mode)
+    }
+
+    /// Whether these settings change anything from today's behaviour.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        self.mode == Isolation::InProcess && self.overrides.is_empty() && self.sidecar_restarts == 0
+    }
+}
+
 /// `[components]` — selection, install and missing-component policy.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -104,6 +188,13 @@ pub struct ComponentsConfig {
     pub install: ComponentInstallPolicy,
     /// What to do when a needed component is unavailable. Defaults to `"fail"`.
     pub on_missing: OnMissing,
+    /// How a component runs: `"in-process"` (default) or `"process"`.
+    pub isolation: Isolation,
+    /// Per-component overrides of `isolation`, keyed by component name.
+    pub isolation_overrides: BTreeMap<String, Isolation>,
+    /// How many times a crashed or hung sidecar child may be respawned in one host.
+    /// Defaults to `0`, which keeps the first failure for the host's life.
+    pub sidecar_restarts: u32,
 }
 
 /// Set once by commands that must keep working on a config this check rejects (`poly config
@@ -128,8 +219,8 @@ fn warn_once(message: &str) {
 
 /// Check a loaded config's `[components]` against the component index.
 ///
-/// Errors (the load fails): a name in `enable` that is neither a component nor a preset, and a
-/// name in both `enable` and `disable`. Warnings (printed once per run to stderr, still an error
+/// Errors (the load fails): a name in `enable` that is neither a component nor a preset, a name
+/// in both `enable` and `disable`, and a name in `isolation_overrides` that is not a component. Warnings (printed once per run to stderr, still an error
 /// in `poly config validate`): an unknown name in `disable`, and an engine configured under a
 /// disabled component (`[engines.<id>]`, `[lint.<lang>.<id>]`, `[fmt.<lang>.<id>]` or a
 /// cross-cutting `[lint.<id>]`) unless that table, or its language table, sets `enabled = false`.
@@ -181,6 +272,19 @@ pub(crate) fn check_components(
     if let Some(name) = components.disable.iter().find(|name| enabled.contains(name)) {
         let message = format!("`{name}` is in both `[components] enable` and `[components] disable`");
         return (Some(message), Vec::new());
+    }
+    if let Some(name) = components
+        .isolation_overrides
+        .keys()
+        .find(|name| index.component(name).is_none())
+    {
+        return (
+            Some(format!(
+                "`[components.isolation_overrides]` names `{name}`, which is not a component (known: {})",
+                known_names(index)
+            )),
+            Vec::new(),
+        );
     }
     let mut warnings: Vec<String> = components
         .disable

@@ -1,7 +1,7 @@
 //! One component's lazily established connection: load once, remember failure, register configs.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -10,11 +10,18 @@ use poly_component_protocol::{
     ConfigId, Describe, PROTOCOL_VERSION, Payload, Request, Response, WireBatchSupport, WireError, WireErrorKind,
     WireLog, WireLogLevel, decode_describe, decode_response, encode_request,
 };
+use poly_config::run_control::RunControl;
 use poly_engine_api::component_wire::engine_config_to_wire;
 use poly_engine_api::config::EngineConfig;
 use poly_engine_api::host_hooks::run_epoch;
 
+use crate::replay::SessionReplay;
 use crate::transport::ComponentTransport;
+
+/// Config ids are allocated process-wide, not per connection, so every sidecar a host runs can be
+/// replayed the same registry without two connections reusing an id for different configs (see
+/// [`crate::replay`]). The protocol treats the id as opaque; only uniqueness matters.
+static NEXT_CONFIG_ID: AtomicU32 = AtomicU32::new(1);
 
 /// Settings sent to the component with [`Request::Init`].
 #[derive(Debug, Clone)]
@@ -87,6 +94,8 @@ pub struct ComponentSlot {
     expected: Option<Describe>,
     init: InitParams,
     retry: RetryPolicy,
+    control: Option<RunControl>,
+    session: Option<Arc<SessionReplay>>,
     loader: Loader,
     state: Mutex<State>,
 }
@@ -117,6 +126,8 @@ impl ComponentSlot {
             expected,
             init,
             retry,
+            control: None,
+            session: None,
             loader: Box::new(loader),
             state: Mutex::new(State::Unloaded),
         })
@@ -142,9 +153,28 @@ impl ComponentSlot {
             expected: None,
             init: InitParams::default(),
             retry: RetryPolicy::NONE,
+            control: None,
+            session: None,
             loader: Box::new(|| anyhow::bail!("component is unavailable")),
             state: Mutex::new(State::Failed(reason)),
         })
+    }
+
+    /// Give this slot the run's control and the host's sidecar-session registry.
+    ///
+    /// Called once, right after construction, so the slot sees a stop between calls even when no
+    /// [`RunContext`](poly_config::RunContext) is pinned on the calling thread, and records the
+    /// session a respawned sidecar must be replayed.
+    #[must_use]
+    pub(crate) fn with_run(
+        mut self: Arc<Self>,
+        control: Option<RunControl>,
+        session: Option<Arc<SessionReplay>>,
+    ) -> Arc<Self> {
+        let slot = Arc::get_mut(&mut self).expect("a slot gets its run hooks before it is shared");
+        slot.control = control;
+        slot.session = session;
+        self
     }
 
     /// The component's id.
@@ -240,7 +270,7 @@ impl ComponentSlot {
     fn load(&self) -> anyhow::Result<Connection> {
         let id = &self.component_id;
         let transport = (self.loader)().with_context(|| format!("failed to load component `{id}`"))?;
-        let connection = Connection::new(transport);
+        let connection = Connection::with_run(transport, self.control.clone(), self.session.clone());
         let answer = connection
             .send_plain(&Request::Init {
                 protocol: PROTOCOL_VERSION,
@@ -279,6 +309,8 @@ impl ComponentSlot {
 /// An initialised connection: the transport plus the configs registered on it.
 pub struct Connection {
     transport: Arc<dyn ComponentTransport>,
+    control: Option<RunControl>,
+    session: Option<Arc<SessionReplay>>,
     configs: RwLock<Configs>,
     /// `BatchSupport` answers per engine and config fingerprint (see [`Connection::batch_support`]).
     batch_support: RwLock<HashMap<(&'static str, [u8; 32]), WireBatchSupport>>,
@@ -289,7 +321,6 @@ pub struct Connection {
 }
 
 struct Configs {
-    next: ConfigId,
     ids: HashMap<[u8; 32], ConfigId>,
 }
 
@@ -299,18 +330,31 @@ enum CallFailure {
 }
 
 impl Connection {
-    fn new(transport: Arc<dyn ComponentTransport>) -> Self {
+    fn with_run(
+        transport: Arc<dyn ComponentTransport>,
+        control: Option<RunControl>,
+        session: Option<Arc<SessionReplay>>,
+    ) -> Self {
         Self {
             transport,
-            configs: RwLock::new(Configs {
-                next: 1,
-                ids: HashMap::new(),
-            }),
+            control,
+            session,
+            configs: RwLock::new(Configs { ids: HashMap::new() }),
             batch_support: RwLock::new(HashMap::new()),
             // A component loaded in this run has memoised nothing from an earlier one.
             announced_run: AtomicU64::new(run_epoch()),
             announcing: Mutex::new(()),
         }
+    }
+
+    /// Whether the run this connection serves should stop: the pinned context's control, or the
+    /// host's own control for a caller that runs without a pinned context.
+    fn check_stopped(&self) -> anyhow::Result<()> {
+        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
+        if let Some(control) = &self.control {
+            control.check().map_err(anyhow::Error::new)?;
+        }
+        Ok(())
     }
 
     /// Announce the host's current run to the component, once, before the run's first request.
@@ -326,8 +370,8 @@ impl Connection {
     /// could reach, and that is no reason to fail the run.
     fn enter_run(&self) -> anyhow::Result<()> {
         // A stopped run starts no further component call; one already in flight is bounded by the
-        // sidecar timeout (ADR 0100).
-        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
+        // sidecar timeout (ADR 0100), or abandoned by the sidecar transport's control check.
+        self.check_stopped()?;
         let current = run_epoch();
         if self.announced_run.load(Ordering::Acquire) == current {
             return Ok(());
@@ -353,9 +397,8 @@ impl Connection {
     fn send(&self, request: &Request, body: &[u8]) -> Result<Payload, CallFailure> {
         // A stop observed between calls must not dispatch another request (registration, the
         // engine call, the retry or the run announcement); one already in flight is bounded by the
-        // sidecar timeout. The check runs before dispatch, so the in-flight rule is unchanged.
-        poly_config::run_context::check_stopped()
-            .map_err(|stopped| CallFailure::Transport(anyhow::Error::new(stopped)))?;
+        // sidecar timeout or abandoned by the transport. The check runs before dispatch.
+        self.check_stopped().map_err(CallFailure::Transport)?;
         let header = encode_request(request).map_err(|e| CallFailure::Transport(e.into()))?;
         let bytes = self.transport.call(&header, body).map_err(|e| {
             CallFailure::Transport(e.context(format!("component call {} failed", request.variant_name())))
@@ -367,7 +410,21 @@ impl Connection {
             )))
         })?;
         emit_logs(&response.logs);
+        if response.result.is_ok() {
+            self.remember(request, &header);
+        }
         response.result.map_err(CallFailure::Wire)
+    }
+
+    /// Keep the two requests a respawned child must receive: `Init` and every accepted
+    /// `RegisterConfig`. Other requests build on them, so they are not replayed.
+    fn remember(&self, request: &Request, header: &[u8]) {
+        let Some(session) = &self.session else { return };
+        match request {
+            Request::Init { .. } => session.record_init(header),
+            Request::RegisterConfig { .. } => session.record_config(header),
+            _ => {}
+        }
     }
 
     fn send_plain(&self, request: &Request) -> anyhow::Result<Payload> {
@@ -392,7 +449,7 @@ impl Connection {
         if let Some(id) = configs.ids.get(&fingerprint) {
             return Ok(*id);
         }
-        let id = configs.next;
+        let id = NEXT_CONFIG_ID.fetch_add(1, Ordering::Relaxed);
         let request = Request::RegisterConfig {
             id,
             config: engine_config_to_wire(cfg),
@@ -403,7 +460,6 @@ impl Connection {
             Err(CallFailure::Wire(error)) => return Err(wire_error_to_anyhow("component", error)),
             Err(CallFailure::Transport(error)) => return Err(error),
         }
-        configs.next += 1;
         configs.ids.insert(fingerprint, id);
         Ok(id)
     }

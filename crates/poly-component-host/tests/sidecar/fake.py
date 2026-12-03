@@ -46,6 +46,9 @@ def reply(payload, status=0):
 
 
 calls = 0
+saw_init = False
+saw_register = False
+crash_marker = os.path.join(here, "crashed-once")
 while True:
     request = read_frame()
     if request["op"] == "describe":
@@ -55,9 +58,26 @@ while True:
     if method == "describe":
         reply(DESCRIBE)
         continue
+    body = bytes(request["payload"])
     calls += 1
     # call 1 is Init, 2 RegisterConfig, 3 the first Format
+    if calls == 1:
+        saw_init = True
+    if calls == 2:
+        saw_register = True
     if SCENARIO == "crash_at_3" and calls == 3:
+        os._exit(7)
+    if SCENARIO == "crash_once" and calls == 3 and not os.path.exists(crash_marker):
+        open(crash_marker, "w").close()
+        os._exit(7)
+    if SCENARIO == "crash_once_require_session" and calls == 3:
+        if not os.path.exists(crash_marker):
+            open(crash_marker, "w").close()
+            os._exit(7)
+        if not (saw_init and saw_register):
+            reply(b"session not replayed", status=3)
+            continue
+    if SCENARIO == "abort_on_body" and b"ABORT" in body:
         os._exit(7)
     if SCENARIO == "hang_at_3" and calls == 3:
         time.sleep(3600)

@@ -31,7 +31,10 @@
         "enable": "auto",
         "disable": [],
         "install": "auto",
-        "on_missing": "fail"
+        "on_missing": "fail",
+        "isolation": "in-process",
+        "isolation_overrides": {},
+        "sidecar_restarts": 0
       }
     },
     "workspace": {
@@ -174,6 +177,26 @@
           "description": "What to do when a needed component is unavailable. Defaults to `\"fail\"`.",
           "$ref": "#/$defs/OnMissing",
           "default": "fail"
+        },
+        "isolation": {
+          "description": "How a component runs: `\"in-process\"` (default) or `\"process\"`.",
+          "$ref": "#/$defs/ComponentIsolationMode",
+          "default": "in-process"
+        },
+        "isolation_overrides": {
+          "description": "Per-component overrides of `isolation`, keyed by component name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ComponentIsolationMode"
+          },
+          "default": {}
+        },
+        "sidecar_restarts": {
+          "description": "How many times a crashed or hung sidecar child may be respawned in one host.\nDefaults to `0`, which keeps the first failure for the host's life.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
         }
       },
       "additionalProperties": false
@@ -221,6 +244,10 @@
           "const": "skip"
         }
       ]
+    },
+    "ComponentIsolationMode": {
+      "description": "`\"in-process\"` (load the library into poly) or `\"process\"` (run the component's executable form as a child process).",
+      "enum": ["in-process", "process"]
     },
     "WorkspaceV2": {
       "description": "`[workspace]` — replaces v1's `[lint] workspace` toggle. The v1 `[workspace]\nroot` marker is the top-level `root` key in v2.",

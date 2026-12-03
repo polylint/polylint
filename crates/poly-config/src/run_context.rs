@@ -31,6 +31,7 @@ use crate::merge::merge_tables;
 use crate::rule_packs::{RulePack, RulePackSource};
 use crate::run_control::{RunControl, Stopped};
 use crate::trust::TrustMode;
+use crate::v2::ComponentIsolation;
 use crate::worker_budget::WorkerBudget;
 
 thread_local! {
@@ -68,6 +69,7 @@ pub struct RunContext {
     rule_packs: Arc<OnceLock<Result<Vec<RulePack>, String>>>,
     worker_budget: Option<Arc<WorkerBudget>>,
     control: RunControl,
+    component_isolation: Option<ComponentIsolation>,
     extensions: Extensions,
 }
 
@@ -111,6 +113,7 @@ impl RunContext {
             rule_pack_source: None,
             workers: None,
             control: RunControl::default(),
+            component_isolation: None,
             extensions: Extensions::default(),
         }
     }
@@ -129,8 +132,26 @@ impl RunContext {
             rule_packs: Arc::new(OnceLock::new()),
             worker_budget: crate::worker_budget::env_budget(),
             control: RunControl::default(),
+            component_isolation: None,
             extensions: Extensions::default(),
         }
+    }
+
+    /// This context with different component-isolation settings.
+    ///
+    /// A run that builds its own component host applies these (ADR 0111); a host the caller
+    /// passed in keeps the settings it was built with.
+    #[must_use]
+    pub fn with_component_isolation(mut self, isolation: ComponentIsolation) -> Self {
+        self.component_isolation = Some(isolation);
+        self
+    }
+
+    /// How this run loads components, when the caller set it; `None` leaves a run that builds its
+    /// own host to its config's `[components]` settings.
+    #[must_use]
+    pub fn component_isolation(&self) -> Option<&ComponentIsolation> {
+        self.component_isolation.as_ref()
     }
 
     /// How a repository's exec-capable config keys are treated in this run.
@@ -250,6 +271,7 @@ pub struct RunContextBuilder {
     rule_pack_source: Option<Arc<dyn RulePackSource>>,
     workers: Option<usize>,
     control: RunControl,
+    component_isolation: Option<ComponentIsolation>,
     extensions: Extensions,
 }
 
@@ -295,6 +317,15 @@ impl RunContextBuilder {
     #[must_use]
     pub fn control(mut self, control: RunControl) -> Self {
         self.control = control;
+        self
+    }
+
+    /// How this run loads downloadable components: in-process (the default) or as child
+    /// processes; see [`ComponentIsolation`]. The CLI maps `[components]` here, and a run that
+    /// builds its own component host applies it there.
+    #[must_use]
+    pub fn component_isolation(mut self, isolation: ComponentIsolation) -> Self {
+        self.component_isolation = Some(isolation);
         self
     }
 
@@ -345,6 +376,7 @@ impl RunContextBuilder {
             worker_budget: crate::worker_budget::effective_capacity(self.workers)
                 .map(crate::worker_budget::process_budget),
             control: self.control,
+            component_isolation: self.component_isolation,
             extensions: self.extensions,
         }
     }

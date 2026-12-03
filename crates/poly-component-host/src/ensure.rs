@@ -31,11 +31,14 @@ pub enum UnavailableKind {
     VerifyFailed,
     /// No artifact for this target, or its contract or ABI does not match this poly.
     Incompatible,
+    /// `[components] isolation = "process"` asks for a child process, but this component has no
+    /// executable form (its index entry is a dylib). It is never loaded in-process.
+    NoExecutableForm,
 }
 
 impl UnavailableKind {
     /// The stable word reports use: `offline`, `install_never`, `download_failed`,
-    /// `verify_failed` or `incompatible`.
+    /// `verify_failed`, `incompatible` or `no_executable_form`.
     #[must_use]
     pub const fn label(self) -> &'static str {
         match self {
@@ -44,6 +47,7 @@ impl UnavailableKind {
             Self::DownloadFailed => "download_failed",
             Self::VerifyFailed => "verify_failed",
             Self::Incompatible => "incompatible",
+            Self::NoExecutableForm => "no_executable_form",
         }
     }
 
@@ -54,6 +58,14 @@ impl UnavailableKind {
     #[must_use]
     pub const fn is_not_installed(self) -> bool {
         matches!(self, Self::Offline | Self::InstallNever)
+    }
+
+    /// Whether `on_missing = "skip"` may turn this into a skip. Besides the two policy kinds, a
+    /// component that has no executable form cannot run in the mode the user asked for, and
+    /// skipping it is the same explicit choice as skipping an uninstalled one (ADR 0111).
+    #[must_use]
+    pub const fn allows_skip(self) -> bool {
+        matches!(self, Self::Offline | Self::InstallNever | Self::NoExecutableForm)
     }
 }
 
@@ -290,6 +302,18 @@ impl ComponentHost {
             return unavailable(
                 UnavailableKind::Incompatible,
                 format!("no artifact for this target: {error}"),
+            );
+        }
+        // A component with only a library form cannot satisfy a process-isolation request. Refuse
+        // it before any download or store lookup, so it is reported through `on_missing` and never
+        // silently loaded in-process.
+        if self.loads_out_of_process(component_id) && !self.has_executable_form(component_id) {
+            return unavailable(
+                UnavailableKind::NoExecutableForm,
+                format!(
+                    "this build of `{component_id}` has no executable form; set `[components] isolation = \"in-process\"` \
+                     (or an override for `{component_id}`), or use a build with an executable form"
+                ),
             );
         }
         match self.stores.route(component_id) {
