@@ -24,6 +24,9 @@ class ReleaseBumpTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         source = Path(__file__).resolve().parents[2]
+        # `plugin` is copied whole, generated outputs included, as a release checkout has them:
+        # generating from sources alone is not a fixed point (the recorded source hash covers an
+        # output), so the first generation inside an empty tree verifies as stale.
         for directory in [".ai-rulez", "plugin", "npm-package", "pip-package", "mise-tasks"]:
             shutil.copytree(
                 source / directory,
