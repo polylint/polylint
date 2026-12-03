@@ -9,7 +9,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
-- **Sandbox mode: `--sandbox` / `POLY_SANDBOX=1`.** The stricter companion of repository trust (ADR 0083) for CI jobs
+- **Sandbox mode: `--sandbox` / `POLY_SANDBOX=1`.** The stricter companion of repository trust (ADR 0094) for CI jobs
   linting a stranger's contribution, long-running hosts such as `poly mcp` and embeddings. It implies `--offline`, starts
   no subprocess (native and catalog tools, recipes, whole-project tools and hooks do not run), treats every repository
   as untrusted whatever the trust store holds, refuses remote `extends` bases and local ones outside the checkout, and

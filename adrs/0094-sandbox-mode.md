@@ -1,4 +1,4 @@
-# 0083 — Sandbox Mode: No Subprocess, No Network
+# 0094 — Sandbox Mode: No Subprocess, No Network
 
 - Status: Accepted
 - Date: 2026-12-02
