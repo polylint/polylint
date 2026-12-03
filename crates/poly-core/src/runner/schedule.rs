@@ -31,6 +31,9 @@ pub(super) fn largest_first<T: Send>(files: &[DiscoveredFile], inputs: Vec<T>) -
 /// Run `op` over `work` with every item an independent unit, an idle worker
 /// taking the next item in order. Results come back in completion order; the
 /// callers sort them by path before anything reads them.
+///
+/// An item the run's stop (cancel or deadline) reaches before it starts is not run and has no
+/// result, so a stopped loop returns fewer results than it was given items.
 pub(super) fn run_each<T, R, F>(work: Vec<T>, op: F) -> Vec<R>
 where
     T: Send,
@@ -46,12 +49,13 @@ where
     let pinned = poly_config::RunContext::current();
     work.into_iter()
         .par_bridge()
-        .map(|item| {
+        .filter_map(|item| {
+            // Entered before the stop check as well: the check reads the context pinned here.
             let _entered = match &pinned {
                 Some(context) => context.enter(),
                 None => poly_config::RunContext::leave(),
             };
-            op(item)
+            poly_config::run_context::check_stopped().ok().map(|()| op(item))
         })
         .collect()
 }

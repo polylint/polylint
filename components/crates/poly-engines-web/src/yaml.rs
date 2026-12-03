@@ -112,7 +112,7 @@ impl Engine for YamlEngine {
     }
 
     fn version(&self) -> &str {
-        "0.1.0+serde_yaml-0.9.34+oxc_formatter_yaml-7053128+tmplskip+oxfmtrc-scope-1+tmpl-parse-2"
+        "0.1.0+serde_yaml-0.9.34+oxc_formatter_yaml-0601085+tmplskip+oxfmtrc-scope-1+tmpl-parse-2"
     }
 
     /// The path-scoped oxfmt config (`overrides`, nested configs) shapes the output and the cache key.
@@ -134,22 +134,16 @@ impl Engine for YamlEngine {
                 let (line, col) = err
                     .location()
                     .map_or((1, 1), |location| (location.line() as u32, location.column() as u32));
-                Ok(vec![Diagnostic {
-                    engine: "yaml".to_string(),
-                    code: Some("syntax".to_string()),
-                    severity: Severity::Error,
-                    title: err.to_string(),
-                    description: None,
-                    url: None,
-                    span: Some(Span {
-                        start_line: line,
-                        start_col: col,
-                        end_line: line,
-                        end_col: col,
-                    }),
-                    fix: vec![],
-                    metadata: Default::default(),
-                }])
+                Ok(vec![
+                    Diagnostic::new("yaml", Severity::Error, err.to_string())
+                        .with_code("syntax".to_owned())
+                        .with_span(Span {
+                            start_line: line,
+                            start_col: col,
+                            end_line: line,
+                            end_col: col,
+                        }),
+                ])
             }
         }
     }

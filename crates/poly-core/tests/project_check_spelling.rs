@@ -6,13 +6,18 @@
 //! test and enters the project directory for its whole lifetime.
 #![cfg(feature = "all-engines")]
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use poly_core::engine::{ProjectAnalysis, ProjectDirs, ProjectInputs, ProjectRequest, ProjectSideFile, Severity, Span};
-use poly_core::runner::with_extra_project_engines;
+use poly_config::RunContext;
+use poly_config::trust::TrustMode;
+use poly_core::engine::{
+    EngineSource, EngineSourceBuilder, ProjectAnalysis, ProjectDirs, ProjectInputs, ProjectRequest, ProjectSideFile,
+    Severity, Span,
+};
 use poly_core::{Capabilities, Config, Diagnostic, Engine, Language, LintRun, RunOptions, lint_run};
 
 const ENGINE: &str = "log-check";
@@ -175,28 +180,47 @@ fn served(paths: &[&Path], cached: bool) -> Vec<PathBuf> {
 }
 
 fn finding(code: &str) -> Diagnostic {
-    Diagnostic {
-        engine: ENGINE.to_owned(),
-        code: Some(code.to_owned()),
-        severity: Severity::Error,
-        title: code.to_owned(),
-        description: None,
-        span: Some(Span {
+    Diagnostic::new(ENGINE.to_owned(), Severity::Error, code.to_owned())
+        .with_code(code.to_owned())
+        .with_span(Span {
             start_line: 1,
             start_col: 1,
             end_line: 1,
             end_col: 1,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+        })
 }
 
 fn write(root: &Path, name: &str, contents: &str) {
     let path = root.join(name);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, contents).unwrap();
+}
+
+thread_local! {
+    /// The context the project check's engine sources travel in.
+    static CONTEXT: RefCell<Option<Arc<RunContext>>> = const { RefCell::new(None) };
+    /// The cache directory this binary's one run uses, so a recorded verdict survives a repeated
+    /// run of the same project and nothing else.
+    static CACHE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// The engines of this binary as one per-run [`EngineSource`] (ADR 0104).
+struct Engines(Vec<Arc<dyn Engine>>);
+
+impl std::fmt::Debug for Engines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engines").field("engines", &self.0.len()).finish()
+    }
+}
+
+impl EngineSource for Engines {
+    fn identity(&self) -> &str {
+        "project-check-spelling/1"
+    }
+
+    fn engines_for(&self, _: &Language) -> Vec<Arc<dyn Engine>> {
+        self.0.clone()
+    }
 }
 
 /// One run of `paths`; with `cached`, over the result cache, which a run of any spelling may have
@@ -206,9 +230,14 @@ fn run(paths: &[&Path], cached: bool) -> LintRun {
     let options = RunOptions {
         jobs: Some(1),
         no_cache: !cached,
+        context: CONTEXT.with(|slot| slot.borrow().clone()),
         ..RunOptions::default()
     };
-    lint_run(&paths, &Config::default(), &options, false, false).unwrap()
+    let config = Config {
+        cache_dir: CACHE.with(|slot| slot.borrow().clone()),
+        ..Config::default()
+    };
+    lint_run(&paths, &config, &options, false, false).unwrap()
 }
 
 /// `(result path, code)` of every finding of the log check, sorted.
@@ -247,7 +276,7 @@ fn expected(prefix: &Path, records: Records<'_>) -> Vec<(PathBuf, String)> {
 #[test]
 fn the_verdict_is_the_same_however_the_run_spells_its_paths() {
     let project = tempfile::tempdir().unwrap();
-    let cache_home = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(project.path()).unwrap();
     write(&root, "poly.toml", "[workspace]\nroot = true\n");
     write(&root, "README.md", "# readme\n");
@@ -256,10 +285,6 @@ fn the_verdict_is_the_same_however_the_run_spells_its_paths() {
     write(&root, "log.lock", "log/0000-a.md\n");
     write(&root, "log/m.py", "x = 1\n");
     std::env::set_current_dir(&root).unwrap();
-    // SAFETY: the only test of this binary, so no other thread reads the environment.
-    unsafe {
-        std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-    }
 
     let whole: Records<'_> = &[("0000-a.md", &[DUPLICATE, LOCKED]), ("0000-b.md", &[DUPLICATE])];
     let one: Records<'_> = &[("0000-a.md", &[DUPLICATE, LOCKED])];
@@ -298,6 +323,14 @@ fn the_verdict_is_the_same_however_the_run_spells_its_paths() {
     ];
     let engine: Arc<dyn Engine> = Arc::new(LogCheck);
     let served_engine: Arc<dyn Engine> = Arc::new(ServedCheck);
+    let context = Arc::new(
+        RunContext::builder(TrustMode::Unenforced)
+            .engine_source(Arc::new(Engines(vec![engine, served_engine])))
+            .build(),
+    );
+    let _entered = context.enter();
+    CONTEXT.with(|slot| *slot.borrow_mut() = Some(context));
+    CACHE.with(|slot| *slot.borrow_mut() = Some(cache.path().to_path_buf()));
     // Every spelling is run before any is judged, so a failure names all the ones that disagree.
     let disagreeing = |runs: &[Spelling<'_>]| -> Vec<String> {
         runs.iter()
@@ -315,16 +348,13 @@ fn the_verdict_is_the_same_however_the_run_spells_its_paths() {
             })
             .collect()
     };
-    let (wrong, replays) = with_extra_project_engines(vec![engine, served_engine], || {
-        let mut wrong = disagreeing(runs);
-        std::env::set_current_dir(&absolute).unwrap();
-        wrong.extend(disagreeing(inside).into_iter().map(|line| format!("in log/: {line}")));
-        // A served file named relatively from below the project root: a replayed finding must come
-        // back under the path a cold run reports it on, or it does not merge into the file's result.
-        let module: &[&Path] = &[Path::new("./m.py")];
-        let replays = [served(module, false), served(module, true), served(module, true)];
-        (wrong, replays)
-    });
+    let mut wrong = disagreeing(runs);
+    std::env::set_current_dir(&absolute).unwrap();
+    wrong.extend(disagreeing(inside).into_iter().map(|line| format!("in log/: {line}")));
+    // A served file named relatively from below the project root: a replayed finding must come
+    // back under the path a cold run reports it on, or it does not merge into the file's result.
+    let module: &[&Path] = &[Path::new("./m.py")];
+    let replays = [served(module, false), served(module, true), served(module, true)];
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let [uncached, cached, replayed] = replays;
     assert_eq!(uncached.len(), 1, "{uncached:?}");

@@ -7,6 +7,8 @@
 //! (discover -> cache -> engine -> report) and planning stays one concern per
 //! file.
 
+use std::collections::BTreeMap;
+
 use poly_cache::{ResultCache, SerializedArgs};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -16,18 +18,22 @@ use poly_engine_api::options::OptionsExt;
 use crate::components::{ComponentsReport, ResolvedComponents, resolve as resolve_components};
 use crate::config::{Config, EngineConfig, Kind};
 use crate::discover::DiscoveredFile;
-use crate::engine::{ENABLED_OPTION_KEY, Engine};
+use crate::engine::{ENABLED_OPTION_KEY, Engine, EngineSourceError, EngineSources};
 use crate::engines::catalog_tool::{CatalogToolEngine, LintRefusal};
 use crate::engines::format_scope::{Claim, FormatScope};
 use crate::engines::rule_config::RuleSelection;
 use crate::filter::SeverityRemap;
 use crate::host_hooks::oxfmt_native::FormatIgnore;
 use crate::language::Language;
-use crate::registry::{OPT_IN_ENGINES, TREE_SITTER_ENGINE, engines_for, merge_external_engines};
+use crate::registry::{
+    OPT_IN_ENGINES, SourceEngines, TREE_SITTER_ENGINE, engines_for, has_subprocess_engine, merge_external_engines,
+    sandboxed_engines_for, source_engines,
+};
 use crate::resolve::ConfigSet;
 use crate::runner::RunOptions;
 use crate::runner::selection::{self, EngineSelection};
 use crate::runner::skips::Withdrawal;
+use crate::timings::RunTimings;
 
 /// A per-file engine plan map, keyed by `(config_id, language)` so a monorepo's
 /// nested configs each get their own plans (ADR 0018). In a single-config repo
@@ -60,6 +66,13 @@ pub(super) struct RunPlan {
     plans: PlanMap,
     withdrawn: WithdrawnMap,
     missing_tools: MissingToolMap,
+    /// The `(config, language)` pairs whose every engine that would have covered them needs a real
+    /// filesystem path, so a run over an in-memory tree has nothing left to run (ADR 0102).
+    ///
+    /// Kept apart from [`withdrawn`](Self::withdrawn): that map records a caller instruction, which
+    /// [`is_withdrawal_reason`](super::skips::is_withdrawal_reason) exempts from `--deny-skips`;
+    /// this one is a limit of the run and must be charged.
+    fs_withdrawn: FxHashSet<(usize, Language)>,
     components: ComponentsReport,
     /// The components' engines, for the project-check phase, which plans separately from the per-file tier.
     resolved: ResolvedComponents,
@@ -86,6 +99,12 @@ impl RunPlan {
     /// The instruction that withdrew this pair's engines, if one did.
     pub(super) fn withdrawal(&self, config_id: usize, language: &Language) -> Option<&Withdrawal> {
         self.withdrawn.get(&(config_id, language.clone()))
+    }
+
+    /// Whether every engine that would have covered this pair needs a real filesystem path, so a
+    /// run over an in-memory tree has nothing left that can check it (ADR 0102).
+    pub(super) fn fs_withdrawn(&self, config_id: usize, language: &Language) -> bool {
+        self.fs_withdrawn.contains(&(config_id, language.clone()))
     }
 
     /// The wanted native tools this pair's plan found absent, or an empty slice when none.
@@ -119,6 +138,7 @@ impl RunPlan {
             plans,
             withdrawn: WithdrawnMap::default(),
             missing_tools: MissingToolMap::default(),
+            fs_withdrawn: FxHashSet::default(),
             components: ComponentsReport::default(),
             resolved: ResolvedComponents::default(),
         }
@@ -352,7 +372,7 @@ struct Disabled {
     dropped_coverage: bool,
 }
 
-/// [`plan_engines_with`] for a run with no downloadable components.
+/// [`plan_engines_with`] for a run with no downloadable components and no engine sources.
 #[cfg(test)]
 pub(super) fn plan_engines(
     language: &Language,
@@ -361,7 +381,8 @@ pub(super) fn plan_engines(
     selection: EngineSelection<'_>,
     withdrawal: &mut Option<Withdrawal>,
 ) -> Vec<EnginePlan> {
-    plan_engines_with(language, config, kind, selection, &[], withdrawal)
+    plan_engines_with(language, config, kind, selection, &[], None, withdrawal)
+        .expect("a plan with no engine sources cannot collide")
 }
 
 /// Add the engines of downloadable components to the registry's list for a language.
@@ -409,16 +430,65 @@ fn drop_superseded_fallbacks(
     });
 }
 
+/// Adds the engines this run's [`EngineSources`] contribute for `language` to `engines`, returning
+/// the merged list and the source identity of each contributed engine.
+///
+/// The sources are layered over the built-in and component engines for this run only; a name that
+/// is already planned is an error rather than an override (see
+/// [`source_engines`]).
+fn with_source_engines(
+    language: &Language,
+    engines: Vec<Box<dyn Engine>>,
+    sources: Option<&EngineSources>,
+) -> Result<SourceEngines, EngineSourceError> {
+    let Some(sources) = sources.filter(|sources| !sources.is_empty()) else {
+        return Ok(SourceEngines {
+            engines,
+            identities: BTreeMap::new(),
+        });
+    };
+    let contributed = source_engines(language, &engines, sources)?;
+    Ok(SourceEngines {
+        engines: merge_external_engines(engines, contributed.engines),
+        identities: contributed.identities,
+    })
+}
+
+/// `sources` are the engines this run's host supplied through its [`RunContext`]; they are merged
+/// over the built-in and component engines, and each contributed engine's source identity is
+/// folded into its cache key so two sources that return the same engine name with different
+/// behaviour never share entries.
+///
+/// [`RunContext`]: poly_config::RunContext
+///
+/// # Errors
+///
+/// [`EngineSourceError::Collision`] when a source supplied a name the language already plans.
 pub(super) fn plan_engines_with(
     language: &Language,
     config: &Config,
     kind: Kind,
     selection: EngineSelection<'_>,
     components: &[ComponentEngine],
+    sources: Option<&EngineSources>,
     withdrawal: &mut Option<Withdrawal>,
-) -> Vec<EnginePlan> {
+) -> Result<Vec<EnginePlan>, EngineSourceError> {
     let mut disabled = None;
-    let engines = retaining_capable(with_component_engines(engines_for(language), components), kind);
+    // A sandboxed run keeps every engine that runs in process, and drops the ones that would start
+    // a program (ADR 0094). A host's own source engines are in-process code the host linked, so
+    // they are layered on in either mode.
+    let sandboxed = poly_config::sandbox::enabled();
+    let registry_engines = if sandboxed {
+        sandboxed_engines_for(language)
+    } else {
+        engines_for(language)
+    };
+    let engines = with_component_engines(registry_engines, components);
+    let SourceEngines {
+        engines,
+        identities: source_identities,
+    } = with_source_engines(language, engines, sources)?;
+    let engines = retaining_capable(engines, kind);
     let mut engines = retaining_enabled(engines, language, config, kind, &mut disabled);
     drop_superseded_fallbacks(&mut engines, components, language, config, kind);
     // Asked *after* the enabled filter, not before: a disabled tier-one
@@ -441,7 +511,7 @@ pub(super) fn plan_engines_with(
         // asked for by name in `[tools]`, and is the authority the project's
         // pre-commit gate runs; it takes the language over from the built-in
         // formatter, whose opinions would otherwise fight it.
-        let candidates = retaining_capable(catalog_engines_for(language, config, kind), kind);
+        let candidates = retaining_capable(planned_catalog_engines(language, config, kind, sandboxed), kind);
         if candidates.iter().any(|engine| engine.takes_over_tier_one()) {
             engines.retain(|engine| {
                 !engine.provides_language_format(language, &config.engine_config(language, engine.name(), kind))
@@ -469,7 +539,7 @@ pub(super) fn plan_engines_with(
             scoped
         }
     } else {
-        retaining_capable(catalog_engines_for(language, config, kind), kind)
+        retaining_capable(planned_catalog_engines(language, config, kind, sandboxed), kind)
     };
     if generic_formatter_superseded(kind, &catalog) {
         // A tool confined by `files` takes only those files from the generic formatter.
@@ -490,6 +560,7 @@ pub(super) fn plan_engines_with(
     }
     let merged = merge_catalog_engines(language, config, kind, engines, catalog);
     let (merged, selection_emptied) = selection::apply(selection, merged, language, config, kind);
+    let sandbox_dropped = sandboxed && withheld_by_sandbox(language, config, kind);
     // Selection is reported ahead of config: it names this invocation, which is
     // the thing the reader is looking at.
     *withdrawal = if selection_emptied {
@@ -499,7 +570,10 @@ pub(super) fn plan_engines_with(
             .filter(|disabled| disabled.dropped_coverage || merged.is_empty())
             .map(|disabled| Withdrawal::Disabled(disabled.table))
     };
-    merged
+    if withdrawal.is_none() && sandbox_dropped {
+        *withdrawal = Some(Withdrawal::Sandbox);
+    }
+    let engines = merged
         .into_iter()
         .map(|engine| {
             let cfg = config.engine_config(language, engine.name(), kind);
@@ -510,6 +584,12 @@ pub(super) fn plan_engines_with(
             let context = engine.run_context(&cfg);
             if !context.is_empty() {
                 args.insert("__run_context".to_string(), toml::Value::String(context));
+            }
+            // A per-run source's identity is part of what decides this engine's output, and the
+            // engine's own name and version cannot express it: two hosts may register an engine of
+            // the same name and version with different behaviour (ADR 0104).
+            if let Some(identity) = source_identities.get(engine.name()) {
+                args.insert("__engine_source".to_string(), toml::Value::String(identity.to_string()));
             }
             let serialized_args = ResultCache::serialize_args(&args);
             let severity_remap = build_severity_remap(&cfg);
@@ -529,7 +609,8 @@ pub(super) fn plan_engines_with(
                 },
             }
         })
-        .collect()
+        .collect();
+    Ok(engines)
 }
 
 /// Whether anything in this plan knows how to lint the language it was built
@@ -741,6 +822,21 @@ fn catalog_engines_for(language: &Language, config: &Config, kind: Kind) -> Vec<
     engines
 }
 
+/// The catalog engines a run plans: none in sandbox mode, where a catalog tool is a program to run
+/// whatever the config enables.
+fn planned_catalog_engines(language: &Language, config: &Config, kind: Kind, sandboxed: bool) -> Vec<Box<dyn Engine>> {
+    if sandboxed {
+        return Vec::new();
+    }
+    catalog_engines_for(language, config, kind)
+}
+
+/// Whether sandbox mode left out an engine this run would otherwise have planned for `language`: a
+/// native toolchain, or a catalog tool the config enables.
+fn withheld_by_sandbox(language: &Language, config: &Config, kind: Kind) -> bool {
+    has_subprocess_engine(language) || !catalog_engines_for(language, config, kind).is_empty()
+}
+
 /// Whether `tool` takes `language` as enabled: always when `files` names its files, else when the language
 /// is among the recipe's `default_languages` (all of the tool's languages when that list is empty).
 fn takes_by_default(tool: &poly_catalog::Tool, config: &poly_config::ToolConfig, language: &Language) -> bool {
@@ -759,12 +855,21 @@ fn takes_by_default(tool: &poly_catalog::Tool, config: &poly_config::ToolConfig,
 /// downloads or `dlopen`s a grammar under contention. Only grammars for files
 /// routed to the `treesitter` engine are prefetched (tier-1 languages handled by
 /// a native backend never touch the pack). A failure is non-fatal: the per-file
-/// path still lazily loads each grammar on first use.
+/// path still lazily loads each grammar on first use. Under `--offline` nothing
+/// is prefetched: the pack would fetch a manifest from the network, and the
+/// per-file path already reports an uncached grammar as not cached.
 ///
 /// A language the pack has no grammar for (`text`, `csv`) is left out: the
 /// generic tier only normalizes whitespace there, and asking the pack for it
 /// failed the whole prefetch with a warning on every run that saw such a file.
 pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
+    if poly_config::network::offline() {
+        return;
+    }
+    if let Err(error) = poly_grammar::prepare() {
+        tracing::warn!(%error, "tier-2 grammar prefetch skipped");
+        return;
+    }
     let grammars: FxHashSet<&str> = plans
         .iter()
         .filter(|(_, engine_plans)| engine_plans.iter().any(|plan| plan.engine.name() == "treesitter"))
@@ -778,7 +883,7 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
         return;
     }
     let grammars: Vec<&str> = grammars.into_iter().collect();
-    if let Err(error) = tree_sitter_language_pack::prefetch(&grammars) {
+    if let Err(error) = poly_grammar::prefetch(&grammars) {
         tracing::warn!(%error, "tier-2 grammar prefetch failed; falling back to lazy load");
     }
 }
@@ -787,6 +892,14 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
 /// `files`, so each distinct pair is planned exactly once before the file loop.
 /// A nested config and the root config plan independently even for the same
 /// language, since their resolved options differ (ADR 0018).
+///
+/// The run's [`EngineSources`] (ADR 0104) are read from `opts.context` and layered over the
+/// registry for every pair.
+///
+/// # Errors
+///
+/// [`EngineSourceError::Collision`] when a source supplied an engine name the language already
+/// plans, so a run never silently replaces a built-in engine.
 pub(super) fn plan_by_config_language(
     files: &[DiscoveredFile],
     configs: &ConfigSet,
@@ -794,15 +907,22 @@ pub(super) fn plan_by_config_language(
     selection: EngineSelection<'_>,
     opts: &RunOptions,
     ancestors: &[usize],
-) -> RunPlan {
+    timings: Option<&RunTimings>,
+) -> anyhow::Result<RunPlan> {
     // The only pass that installs components; the plans below, and the workers after them,
     // only ever load what it made available.
-    let phase = crate::timings::phase("component install");
+    let phase = crate::timings::phase_in(timings, "component install");
     let resolved = resolve_components(files, configs, opts, ancestors);
     drop(phase);
+    let sources = opts
+        .context
+        .as_deref()
+        .and_then(|context| context.service::<EngineSources>());
     let mut plans: PlanMap = FxHashMap::default();
     let mut withdrawn: WithdrawnMap = FxHashMap::default();
     let mut missing_tools: MissingToolMap = FxHashMap::default();
+    let mut fs_withdrawn: FxHashSet<(usize, Language)> = FxHashSet::default();
+    let tree_has_filesystem = crate::source_tree::has_filesystem();
     for f in files {
         let key = (f.config_id, f.language.clone());
         if plans.contains_key(&key) {
@@ -810,14 +930,24 @@ pub(super) fn plan_by_config_language(
         }
         let mut withdrawal = None;
         let components = resolved.engines(f.config_id, &f.language);
-        let plan = plan_engines_with(
+        let mut plan = plan_engines_with(
             &f.language,
             configs.config(f.config_id),
             kind,
             selection,
             components,
+            sources,
             &mut withdrawal,
-        );
+        )?;
+        if !tree_has_filesystem {
+            let covered = kind == Kind::Lint && provides_language_lint(&plan);
+            let ran_something = kind == Kind::Format && !plan.is_empty();
+            plan.retain(|engine| !engine.engine.needs_filesystem());
+            let still_covered = kind == Kind::Lint && provides_language_lint(&plan);
+            if (covered && !still_covered) || (ran_something && plan.is_empty()) {
+                fs_withdrawn.insert(key.clone());
+            }
+        }
         if withdrawal.is_none()
             && let Some(reason) = components.iter().find_map(|engine| engine.declining_reason())
         {
@@ -835,13 +965,14 @@ pub(super) fn plan_by_config_language(
         }
         plans.insert(key, plan);
     }
-    RunPlan {
+    Ok(RunPlan {
         plans,
         withdrawn,
         missing_tools,
+        fs_withdrawn,
         components: resolved.report().clone(),
         resolved,
-    }
+    })
 }
 
 // These tests lint real Python/JS/... sources, so they need every engine family.

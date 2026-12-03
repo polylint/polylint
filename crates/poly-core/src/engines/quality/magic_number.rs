@@ -72,22 +72,17 @@ fn check(node: Node, source: &[u8], allow: &[i64]) -> Option<Diagnostic> {
     }
     let start = node.start_position();
     let end = node.end_position();
-    Some(Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some("magic-number".to_owned()),
-        severity: Severity::Warning,
-        title: format!("magic number `{text}`"),
-        description: Some("extract this into a named constant, or add it to the allowlist".to_owned()),
-        span: Some(Span {
-            start_line: start.row as u32 + 1,
-            start_col: start.column as u32 + 1,
-            end_line: end.row as u32 + 1,
-            end_col: end.column as u32 + 1,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    })
+    Some(
+        Diagnostic::new("quality", Severity::Warning, format!("magic number `{text}`"))
+            .with_code("magic-number".to_owned())
+            .with_description("extract this into a named constant, or add it to the allowlist".to_owned())
+            .with_span(Span {
+                start_line: start.row as u32 + 1,
+                start_col: start.column as u32 + 1,
+                end_line: end.row as u32 + 1,
+                end_col: end.column as u32 + 1,
+            }),
+    )
 }
 
 #[cfg(test)]

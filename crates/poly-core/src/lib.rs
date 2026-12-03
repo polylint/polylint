@@ -48,6 +48,7 @@ pub(crate) mod engine_guard;
 #[doc(hidden)]
 pub mod engines;
 pub(crate) mod filter;
+pub(crate) mod finding_ids;
 mod fingerprint;
 pub use poly_engine_api::host_hooks;
 pub mod language;
@@ -56,7 +57,9 @@ pub(crate) mod registry;
 pub mod report;
 #[doc(hidden)]
 pub mod resolve;
+pub mod rule_listing;
 pub mod runner;
+pub mod source_tree;
 pub mod tempreg;
 pub mod timings;
 pub(crate) mod tool_run;
@@ -64,7 +67,10 @@ pub use tool_run::LocalProcess;
 
 pub use config::{Config, Kind};
 pub use discover::{DiscoveryReport, ExcludedDirectory, ExcludedRule};
-pub use engine::{BatchSupport, Capabilities, Diagnostic, Edit, Engine, FormatOutput, Severity, SourceFile, Span};
+pub use engine::{
+    Applicability, BatchSupport, Capabilities, Diagnostic, Edit, Engine, EngineSource, EngineSourceBuilder,
+    EngineSourceError, EngineSources, Fix, FormatOutput, Severity, SharedEngine, SourceFile, Span,
+};
 pub use fingerprint::ConfigFingerprint;
 pub use language::Language;
 #[doc(hidden)]
@@ -75,8 +81,12 @@ pub use registry::{
 pub use report::Verbosity;
 pub use resolve::{ConfigSet, ExcludeRule};
 pub use runner::{
-    DISABLED_SKIP_PREFIX, DegradedTool, EngineDebug, FILTERED_SKIP, FormatError, FormatResult, FormatRun,
-    GENERATED_SKIP, LOCKFILE_SKIP, LintError, LintResult, LintRun, MISSING_TOOL_REASON, NO_ENGINE_SKIP,
-    NO_LINT_RULES_SKIP_PREFIX, RunDebug, RunOptions, SkippedFile, SuppressedDiagnostic, SuppressionReason, format,
-    format_run, is_withdrawal_reason, lint, lint_run, needs_components,
+    COMPONENT_MISSING_SKIP_PREFIX, DISABLED_SKIP_PREFIX, DegradedKind, DegradedTool, EngineDebug, ErrorKind,
+    FILTERED_SKIP, FileOutcome, FormatError, FormatResult, FormatRun, GENERATED_SKIP, LOCKFILE_SKIP, LintError,
+    LintResult, LintRun, MISSING_TOOL_REASON, NEEDS_FILESYSTEM_SKIP, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, Phase,
+    PhaseEvent, RunDebug, RunEvents, RunOptions, SkipKind, SkippedFile, SuppressedDiagnostic, SuppressionReason,
+    format, format_run, is_withdrawal_reason, lint, lint_run, needs_components,
 };
+#[cfg(feature = "engine-quality")]
+pub use runner::{FileMetrics, MetricsRun, metrics_run};
+pub use source_tree::{FsTree, MemTree, SourceTree};

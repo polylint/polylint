@@ -1,4 +1,4 @@
-# 0103 — A Run's Component Host and Index Are Supported `RunContext` Services
+# 0106 — A Run's Component Host and Index Are Supported `RunContext` Services
 
 - Status: Accepted
 - Date: 2026-12-03

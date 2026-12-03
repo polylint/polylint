@@ -194,10 +194,12 @@ fn input_schema<T: JsonSchema + std::any::Any>() -> Arc<JsonObject> {
 }
 
 /// `schema` without the property `name`.
-fn without(schema: &JsonObject, name: &str) -> Arc<JsonObject> {
+fn without(schema: &JsonObject, names: &[&str]) -> Arc<JsonObject> {
     let mut schema = schema.clone();
     if let Some(serde_json::Value::Object(properties)) = schema.get_mut("properties") {
-        properties.remove(name);
+        for name in names {
+            properties.remove(*name);
+        }
     }
     Arc::new(schema)
 }
@@ -218,7 +220,7 @@ fn build_definitions() -> Vec<Tool> {
              plain `poly lint` runs; the default `files` is `poly lint --workspace never`. Runs the repository's \
              configured tools.",
             // Nothing is rewritten, so the fix-only option is not offered.
-            without(&run, "fix_generated"),
+            without(&run, &["fix_generated", "unsafe_fixes"]),
         )
         .annotate(
             ToolAnnotations::new()

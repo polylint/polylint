@@ -116,6 +116,9 @@ impl ComponentTransport for Demo {
                 url: None,
                 fix: Vec::new(),
                 metadata: Default::default(),
+                fixes: Vec::new(),
+                rule_id: None,
+                fingerprint: None,
             }]),
             Request::Format { .. } => Payload::Formatted(WireFormatOutput::Unchanged),
             _ => Payload::Ok,
@@ -276,7 +279,7 @@ fn first_use_installs_the_component_and_lints_through_it() {
 }
 
 /// The host a context carries is used as given and kept: a second run over the same context
-/// loads nothing again, because the component is still loaded in that host (ADR 0103).
+/// loads nothing again, because the component is still loaded in that host (ADR 0106).
 #[test]
 fn a_host_shared_by_consecutive_runs_loads_its_component_once() {
     let f = fixture(Mode::Works, false);
@@ -347,6 +350,9 @@ impl ComponentTransport for Titled {
                 url: None,
                 fix: Vec::new(),
                 metadata: Default::default(),
+                rule_id: None,
+                fingerprint: None,
+                fixes: Vec::new(),
             }])),
             logs: Vec::new(),
         })?)

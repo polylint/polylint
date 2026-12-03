@@ -31,6 +31,10 @@ pub(crate) struct RootSnapshot {
     /// Directories the built-in prune set dropped, so the replay can still
     /// report them.
     pub(crate) pruned: Vec<PathBuf>,
+    /// Directories the walk could not read, with the walk root they were reached from. The replay
+    /// has no walker to report them, so it replays these into the run's `walk_errors`: a file
+    /// missing below one must never leave a run looking complete.
+    pub(crate) errors: Vec<(PathBuf, String)>,
 }
 
 /// What the scan walk saw, per walk root.
@@ -47,10 +51,13 @@ impl WalkSnapshot {
 
 /// Per-thread buffer, flushed into the shared sink when the worker finishes so
 /// the hot path takes no lock.
+/// What the scan's worker threads report back: config directories, snapshot entries, walk errors.
+type ScanSink = Mutex<(Vec<PathBuf>, Vec<SnapshotEntry>, Vec<(PathBuf, String)>)>;
+
 struct Collector<'a> {
     config_dirs: Vec<PathBuf>,
     entries: Vec<SnapshotEntry>,
-    sink: &'a Mutex<(Vec<PathBuf>, Vec<SnapshotEntry>)>,
+    sink: &'a ScanSink,
 }
 
 impl Drop for Collector<'_> {
@@ -101,7 +108,7 @@ pub(super) fn scan_config_dirs(
                     keep
                 }
             });
-        let sink = Mutex::new((Vec::new(), Vec::new()));
+        let sink: ScanSink = Mutex::new((Vec::new(), Vec::new(), Vec::new()));
         // The tree is walked on every worker thread: this scan reads directories
         // and nothing else, so it is bound by the filesystem, not by the CPU.
         builder.build_parallel().run(|| {
@@ -110,9 +117,18 @@ pub(super) fn scan_config_dirs(
                 entries: Vec::new(),
                 sink: &sink,
             };
+            let errors_sink = &sink;
             Box::new(move |entry| {
-                let Ok(entry) = entry else {
-                    return WalkState::Continue;
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(error) => {
+                        errors_sink
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .2
+                            .push((root.clone(), error.to_string()));
+                        return WalkState::Continue;
+                    }
                 };
                 if entry.depth() == 0 {
                     return WalkState::Continue;
@@ -139,14 +155,21 @@ pub(super) fn scan_config_dirs(
                 WalkState::Continue
             })
         });
-        let (dirs, mut entries) = sink.into_inner().unwrap_or_else(PoisonError::into_inner);
+        let (dirs, mut entries, errors) = sink.into_inner().unwrap_or_else(PoisonError::into_inner);
         config_dirs.extend(dirs);
         // Workers finish in no particular order; a fixed order keeps the replay
         // (and so the discovered file list) deterministic.
         entries.sort_by(|a, b| a.path.cmp(&b.path));
         let mut pruned = std::mem::take(&mut *pruned.lock().unwrap_or_else(PoisonError::into_inner));
         pruned.sort();
-        snapshot.insert(root.clone(), RootSnapshot { entries, pruned });
+        snapshot.insert(
+            root.clone(),
+            RootSnapshot {
+                entries,
+                pruned,
+                errors,
+            },
+        );
     }
     // A config's id is its position here, so the order is fixed by path rather
     // than left to the scheduler.

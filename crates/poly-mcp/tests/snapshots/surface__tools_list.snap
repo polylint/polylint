@@ -98,6 +98,10 @@ expression: projection
             "toon"
           ]
         },
+        "show_suppressed": {
+          "description": "`lint` only: name each default path exclusion's finding and glob.",
+          "type": "boolean"
+        },
         "debug": {
           "description": "Attach per-engine debug records (cache hits, timings).",
           "type": "boolean"
@@ -201,6 +205,14 @@ expression: projection
         },
         "fix_generated": {
           "description": "Also rewrite hash-stamped generated files.",
+          "type": "boolean"
+        },
+        "show_suppressed": {
+          "description": "`lint` only: name each default path exclusion's finding and glob.",
+          "type": "boolean"
+        },
+        "unsafe_fixes": {
+          "description": "Also apply fixes marked unsafe (`lint.run` with `apply`; `poly lint --fix --unsafe-fixes`).",
           "type": "boolean"
         },
         "debug": {

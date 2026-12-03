@@ -11,6 +11,13 @@
 //! run ([`pin`]); a caller that loads a config for the run enters it on its own thread
 //! ([`RunContext::enter`]). Where nothing is pinned every reader answers the process statics, so a
 //! run without a context behaves exactly as before.
+//!
+//! The context also carries per-run state a layer above this one attaches by type, one value per
+//! type: an **extension**, composed with [`RunContextBuilder::extension_with`] and read back with
+//! [`RunContext::extension`], or a **service** attached whole with [`RunContextBuilder::service`]
+//! and read back with [`RunContext::service`]. Both are how a crate above this one injects run
+//! state without a process-wide static: `poly-engine-api`'s `EngineSources` is one, and it is the
+//! supported path for adding engines to a run (ADR 0104).
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -20,6 +27,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::merge::merge_tables;
+use crate::run_control::{RunControl, Stopped};
 use crate::trust::TrustMode;
 
 thread_local! {
@@ -50,14 +58,16 @@ pub struct RunContext {
     trust: TrustMode,
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
+    control: RunControl,
     extensions: Extensions,
 }
 
 /// Typed values that crates above `poly-config` attach to a [`RunContext`], one per type.
 ///
 /// `poly-config` is the lowest crate that every layer reads, so a seam whose type lives higher up
-/// (the tool executor of `poly-engine-api`) cannot be a named field here. It is stored by its
-/// `TypeId` instead and read back with [`RunContext::extension`].
+/// (the tool executor of `poly-engine-api`, a host's engine sources) cannot be a named field here.
+/// It is stored by its `TypeId` instead and read back with [`RunContext::extension`] or
+/// [`RunContext::service`].
 #[derive(Clone, Default)]
 struct Extensions(HashMap<TypeId, Arc<dyn Any + Send + Sync>>);
 
@@ -71,6 +81,10 @@ impl Extensions {
     fn get<T: Any>(&self) -> Option<&T> {
         self.0.get(&TypeId::of::<T>())?.downcast_ref()
     }
+
+    fn insert<T: Any + Send + Sync>(&mut self, value: Arc<T>) {
+        self.0.insert(TypeId::of::<T>(), value);
+    }
 }
 
 impl RunContext {
@@ -83,6 +97,7 @@ impl RunContext {
             trust,
             offline: false,
             layers: Vec::new(),
+            control: RunControl::default(),
             extensions: Extensions::default(),
         }
     }
@@ -96,6 +111,7 @@ impl RunContext {
             trust: crate::trust::process_mode(),
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
+            control: RunControl::default(),
             extensions: Extensions::default(),
         }
     }
@@ -118,6 +134,13 @@ impl RunContext {
         self.overrides.as_deref()
     }
 
+    /// The handle that stops this run; see [`RunControl`]. A context that was given none holds one
+    /// that never stops.
+    #[must_use]
+    pub fn control(&self) -> &RunControl {
+        &self.control
+    }
+
     /// The value of type `T` a higher layer attached with [`RunContextBuilder::extension_with`].
     #[must_use]
     pub fn extension<T: Any + Send + Sync>(&self) -> Option<&T> {
@@ -133,6 +156,18 @@ impl RunContext {
 
     pub(crate) fn overrides_shared(&self) -> Option<Arc<toml::Table>> {
         self.overrides.clone()
+    }
+
+    /// The per-run service of type `T` the host attached, if any.
+    ///
+    /// Services are how a crate above this one injects run state without a process-wide static:
+    /// the crate defines the service type, attaches it with [`RunContextBuilder::service`], and
+    /// reads it back here. A service lives in the same one-per-type slot as an extension, so
+    /// `poly-engine-api`'s `EngineSources` can be read either way; [`RunContext::extension`] is the
+    /// composing form a layer uses when it owns the type.
+    #[must_use]
+    pub fn service<T: Any>(&self) -> Option<&T> {
+        self.extensions.get()
     }
 
     /// Pin this context on the calling thread until the returned guard is dropped, so a config
@@ -162,6 +197,7 @@ pub struct RunContextBuilder {
     trust: TrustMode,
     offline: bool,
     layers: Vec<toml::Table>,
+    control: RunControl,
     extensions: Extensions,
 }
 
@@ -181,6 +217,13 @@ impl RunContextBuilder {
         self
     }
 
+    /// Let the host stop the run through `control` (and give it a deadline); see [`RunControl`].
+    #[must_use]
+    pub fn control(mut self, control: RunControl) -> Self {
+        self.control = control;
+        self
+    }
+
     /// Attach a value of type `T`, one per type, for a layer above this crate to read back with
     /// [`RunContext::extension`]. `change` receives the value attached so far, or `T::default()`,
     /// so several builder methods of that layer compose into one value.
@@ -188,8 +231,28 @@ impl RunContextBuilder {
     pub fn extension_with<T: Any + Clone + Default + Send + Sync>(mut self, change: impl FnOnce(&mut T)) -> Self {
         let mut value = self.extensions.get::<T>().cloned().unwrap_or_default();
         change(&mut value);
-        self.extensions.0.insert(TypeId::of::<T>(), Arc::new(value));
+        self.extensions.insert(Arc::new(value));
         self
+    }
+
+    /// Attach a per-run service of type `T`, replacing any service of that type attached before.
+    ///
+    /// The run reads it back with [`RunContext::service`]. A crate above this one defines the
+    /// service and, where a host should not have to name the type, an extension trait that builds
+    /// it (see `poly_engine_api::EngineSourceBuilder`).
+    #[must_use]
+    pub fn service<T: Any + Send + Sync>(mut self, service: Arc<T>) -> Self {
+        self.extensions.insert(service);
+        self
+    }
+
+    /// The service of type `T` attached to this builder so far, if any.
+    ///
+    /// Lets an extension trait add to a service that accumulates (a list of engine sources) rather
+    /// than replace it.
+    #[must_use]
+    pub fn attached<T: Any>(&self) -> Option<&T> {
+        self.extensions.get()
     }
 
     /// The finished context.
@@ -203,6 +266,7 @@ impl RunContextBuilder {
             trust: self.trust,
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
+            control: self.control,
             extensions: self.extensions,
         }
     }
@@ -246,6 +310,22 @@ impl Drop for Entered {
 /// that runs nothing but one run.
 pub fn pin(context: Arc<RunContext>) {
     PINNED.with(|slot| *slot.borrow_mut() = Some(context));
+}
+
+/// Whether the run executing on the calling thread should stop. A thread with no context pinned
+/// belongs to a run that cannot be stopped and always answers `Ok`.
+///
+/// # Errors
+///
+/// The [`Stopped`] reason of the pinned context's [`RunControl`].
+pub fn check_stopped() -> Result<(), Stopped> {
+    with_pinned(|context| context.control.check()).unwrap_or(Ok(()))
+}
+
+/// The [`RunControl`] of the context pinned on the calling thread, if any.
+#[must_use]
+pub fn pinned_control() -> Option<RunControl> {
+    with_pinned(|context| context.control.clone())
 }
 
 /// Call `read` with the context pinned on the calling thread, if any.

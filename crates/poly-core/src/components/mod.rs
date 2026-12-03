@@ -14,12 +14,13 @@
 //! and never builds a host.
 //!
 //! A caller that owns a host can hand it to a run through the run's `RunContext`: the host and index
-//! a run uses are [`ComponentServices`] (ADR 0103). Without one, [`resolve`] builds a host from the
+//! a run uses are [`ComponentServices`] (ADR 0106). Without one, [`resolve`] builds a host from the
 //! embedded lock per run, as the CLI does.
 
 mod call;
 #[cfg(not(feature = "dev-lock"))]
 mod embedded;
+mod grammars;
 mod needed;
 mod preplan;
 mod report;
@@ -27,6 +28,7 @@ mod seam;
 mod select;
 
 pub use call::{call_engine_component, call_engine_component_with_body, engine_project_inputs};
+pub use grammars::needed_grammar_names;
 pub use needed::register_linked_features;
 pub(crate) use preplan::{ResolvedComponents, needed, resolve};
 pub use report::{ComponentsReport, MissingComponent};

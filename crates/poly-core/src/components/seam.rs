@@ -16,7 +16,7 @@ use crate::runner::RunOptions;
 pub const LOCK_ENV: &str = "POLY_COMPONENT_DEV_LOCK";
 
 /// The component host and the component index one run uses, carried in the run's
-/// [`RunContext`](poly_config::RunContext) (ADR 0103).
+/// [`RunContext`](poly_config::RunContext) (ADR 0106).
 ///
 /// Set either with [`RunContextComponentsExt`] on the context builder and pass the same
 /// [`Arc<RunContext>`] as [`RunOptions::context`](crate::RunOptions::context):

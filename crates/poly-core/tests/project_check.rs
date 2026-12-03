@@ -1,17 +1,21 @@
-//! The project-check phase end to end: a synthetic whole-project engine is registered through the
-//! runner's test seam and driven by `lint_run`, proving that findings land on the right files, a
-//! second identical run is served from the cache, and inline `poly: allow` directives and
-//! `[per-file-ignores]` apply to project findings exactly as they do to per-file ones.
+//! The project-check phase end to end: a synthetic whole-project engine is supplied to each run
+//! through a per-run [`poly_engine_api::EngineSource`] on its `RunContext` (ADR 0104) and driven by
+//! `lint_run`, proving that findings land on the right files, a second identical run is served from
+//! the cache, and inline `poly: allow` directives and `[per-file-ignores]` apply to project findings
+//! exactly as they do to per-file ones.
 #![cfg(feature = "all-engines")]
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use poly_core::engine::{ProjectAnalysis, ProjectRequest, Severity, Span};
-use poly_core::runner::{SuppressionReason, with_extra_project_engines};
+use poly_config::RunContext;
+use poly_config::trust::TrustMode;
+use poly_core::engine::{EngineSource, EngineSourceBuilder, ProjectAnalysis, ProjectRequest, Severity, Span};
+use poly_core::runner::SuppressionReason;
 use poly_core::{Capabilities, Config, Diagnostic, Edit, Engine, Language, LintRun, RunOptions, lint_run};
 
 const ENGINE: &str = "synthetic-project";
@@ -60,11 +64,7 @@ impl ProjectAnalysis for Synthetic {
                 if let Some(at) = line.find(MARKER) {
                     let mut found = finding(index as u32 + 1);
                     // The edit deletes the marker, so a `--fix` run resolves the finding.
-                    found.fix = vec![Edit {
-                        start_byte: offset + at,
-                        end_byte: offset + at + MARKER.len(),
-                        replacement: String::new(),
-                    }];
+                    found.fix = vec![Edit::new(offset + at, offset + at + MARKER.len(), String::new())];
                     diagnostics.push(found);
                 }
                 offset += line.len();
@@ -78,22 +78,18 @@ impl ProjectAnalysis for Synthetic {
 }
 
 fn finding(line: u32) -> Diagnostic {
-    Diagnostic {
-        engine: ENGINE.to_owned(),
-        code: Some(CODE.to_owned()),
-        severity: Severity::Warning,
-        title: "flagged by the project check".to_owned(),
-        description: None,
-        span: Some(Span {
+    finding_for(ENGINE, "flagged by the project check", line)
+}
+
+fn finding_for(engine: &str, title: &str, line: u32) -> Diagnostic {
+    Diagnostic::new(engine, Severity::Warning, title)
+        .with_code(CODE.to_owned())
+        .with_span(Span {
             start_line: line,
             start_col: 1,
             end_line: line,
             end_col: 2,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+        })
 }
 
 fn write(root: &Path, name: &str, contents: &str) -> PathBuf {
@@ -108,23 +104,111 @@ fn opts(no_cache: bool) -> RunOptions {
         no_cache,
         jobs: Some(1),
         explicit_config: true,
+        context: current_context(),
         ..RunOptions::default()
     }
 }
 
-/// Run `body` with the synthetic engine registered and a private cache directory.
+thread_local! {
+    /// The context [`with_engines`] installed for the run this thread is driving, read by the
+    /// [`RunOptions`] this file builds.
+    static CURRENT: RefCell<Option<Arc<RunContext>>> = const { RefCell::new(None) };
+    /// The cache directory [`with_engines`] gave the run this thread is driving.
+    static CACHE: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+/// The per-run context of the run this thread is driving, if any.
+fn current_context() -> Option<Arc<RunContext>> {
+    CURRENT.with(|slot| slot.borrow().clone())
+}
+
+/// A config whose cache is the run's own, so a project file identical to another test's cannot be
+/// answered from that test's recorded verdict.
+fn default_config() -> Config {
+    Config {
+        cache_dir: CACHE.with(|slot| slot.borrow().clone()),
+        ..Config::default()
+    }
+}
+
+/// `config` with the run's own cache directory, for a config built outside [`with_engines`].
+fn run_config(config: &Config) -> Config {
+    Config {
+        cache_dir: CACHE.with(|slot| slot.borrow().clone()),
+        ..config.clone()
+    }
+}
+
+/// `options` with the run's own context, for options built outside [`with_engines`].
+fn run_options(options: RunOptions) -> RunOptions {
+    RunOptions {
+        context: current_context(),
+        ..options
+    }
+}
+
+/// A test's engines as one per-run [`EngineSource`].
+struct Engines(Vec<Arc<dyn Engine>>);
+
+impl std::fmt::Debug for Engines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engines").field("engines", &self.0.len()).finish()
+    }
+}
+
+impl EngineSource for Engines {
+    fn identity(&self) -> &str {
+        "project-check-tests/1"
+    }
+
+    fn engines_for(&self, _: &Language) -> Vec<Arc<dyn Engine>> {
+        self.0.clone()
+    }
+}
+
+/// Run `body` with `engines` supplied to every run it starts through a per-run
+/// [`EngineSources`] — the supported path (ADR 0104) — and a cache directory of its own.
+///
+/// Both travel as thread-local state this file's `RunOptions` and `Config` read, so no process-wide
+/// registration and no environment variable is involved and another test is unaffected.
+fn with_engines<R>(engines: Vec<Arc<dyn Engine>>, body: impl FnOnce() -> R) -> R {
+    let cache = tempfile::tempdir().unwrap();
+    let context = Arc::new(
+        RunContext::builder(TrustMode::Unenforced)
+            .engine_source(Arc::new(Engines(engines)))
+            .build(),
+    );
+    let _context = Reset(CURRENT.with(|slot| slot.replace(Some(Arc::clone(&context)))));
+    let _cache = CacheReset(CACHE.with(|slot| slot.replace(Some(cache.path().to_path_buf()))));
+    let _entered = context.enter();
+    body()
+}
+
+/// Restores the thread's context slot when the run in [`with_engines`] ends, panics included.
+struct Reset(Option<Arc<RunContext>>);
+
+impl Drop for Reset {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        CURRENT.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Restores the thread's cache directory when the run in [`with_engines`] ends.
+struct CacheReset(Option<PathBuf>);
+
+impl Drop for CacheReset {
+    fn drop(&mut self) {
+        let previous = self.0.take();
+        CACHE.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Run `body` with the synthetic engine supplied and a private cache directory.
 fn with_engine<R>(body: impl FnOnce(&Arc<AtomicUsize>) -> R) -> R {
     let calls = Arc::new(AtomicUsize::new(0));
     let engine: Arc<dyn Engine> = Arc::new(Synthetic { calls: calls.clone() });
-    with_extra_project_engines(vec![engine], || {
-        let cache_home = tempfile::tempdir().unwrap();
-        // SAFETY: `with_extra_project_engines` serialises every caller in this process, and this
-        // binary starts no other thread that reads the environment while `body` runs.
-        unsafe {
-            std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-        }
-        body(&calls)
-    })
+    with_engines(vec![engine], || body(&calls))
 }
 
 /// Every `(path, code)` pair the synthetic engine reported, sorted.
@@ -154,7 +238,7 @@ fn findings_land_on_the_files_they_name() {
         let dir = tempfile::tempdir().unwrap();
         let flagged = write(dir.path(), "src/a.py", "x = 1\nFLAG_ME = 2\n");
         write(dir.path(), "src/clean.py", "y = 1\n");
-        let run = lint(dir.path(), &Config::default(), true);
+        let run = lint(dir.path(), &default_config(), true);
         assert_eq!(project_findings(&run), vec![(flagged.clone(), CODE.to_owned())]);
         let result = run.results.iter().find(|r| r.path == flagged).unwrap();
         let diagnostic = result.diagnostics.iter().find(|d| d.engine == ENGINE).unwrap();
@@ -172,9 +256,9 @@ fn second_identical_run_is_a_cache_hit() {
     with_engine(|calls| {
         let dir = tempfile::tempdir().unwrap();
         let flagged = write(dir.path(), "a.py", "FLAG_ME = 1\n");
-        let first = lint(dir.path(), &Config::default(), false);
+        let first = lint(dir.path(), &default_config(), false);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        let second = lint(dir.path(), &Config::default(), false);
+        let second = lint(dir.path(), &default_config(), false);
         assert_eq!(
             calls.load(Ordering::SeqCst),
             1,
@@ -184,7 +268,7 @@ fn second_identical_run_is_a_cache_hit() {
         assert_eq!(project_findings(&second), vec![(flagged.clone(), CODE.to_owned())]);
 
         write(dir.path(), "a.py", "FLAG_ME = 1\nz = 3\n");
-        lint(dir.path(), &Config::default(), false);
+        lint(dir.path(), &default_config(), false);
         assert_eq!(calls.load(Ordering::SeqCst), 2, "a changed file invalidates the entry");
     });
 }
@@ -194,8 +278,8 @@ fn no_cache_runs_the_engine_every_time() {
     with_engine(|calls| {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "a.py", "FLAG_ME = 1\n");
-        lint(dir.path(), &Config::default(), true);
-        lint(dir.path(), &Config::default(), true);
+        lint(dir.path(), &default_config(), true);
+        lint(dir.path(), &default_config(), true);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
     });
 }
@@ -210,14 +294,14 @@ fn inline_allow_directive_suppresses_a_project_finding() {
             &format!("# poly: allow[{CODE}] flagged on purpose\n{MARKER} = 1\n"),
         );
         let flagged = write(dir.path(), "flagged.py", &format!("{MARKER} = 1\n"));
-        let run = lint(dir.path(), &Config::default(), true);
+        let run = lint(dir.path(), &default_config(), true);
         assert_eq!(project_findings(&run), vec![(flagged, CODE.to_owned())]);
         let record = run
             .suppressed
             .iter()
             .find(|s| s.path == allowed)
             .expect("the suppressed project finding is recorded");
-        assert_eq!(record.code.as_deref(), Some(CODE));
+        assert_eq!(record.code(), Some(CODE));
         assert_eq!(record.reason, SuppressionReason::InlineSuppression);
     });
 }
@@ -231,8 +315,8 @@ fn suppression_still_applies_when_the_result_is_replayed_from_cache() {
             "allowed.py",
             &format!("# poly: allow[{CODE}] flagged on purpose\n{MARKER} = 1\n"),
         );
-        lint(dir.path(), &Config::default(), false);
-        let replay = lint(dir.path(), &Config::default(), false);
+        lint(dir.path(), &default_config(), false);
+        let replay = lint(dir.path(), &default_config(), false);
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert!(project_findings(&replay).is_empty());
     });
@@ -248,7 +332,7 @@ fn per_file_ignores_apply_to_project_findings() {
         per_file_ignores.insert("legacy/**".to_string(), vec![CODE.to_string()]);
         let config = Config {
             per_file_ignores,
-            ..Config::default()
+            ..default_config()
         };
         let run = lint(dir.path(), &config, true);
         assert_eq!(project_findings(&run), vec![(kept, CODE.to_owned())]);
@@ -265,7 +349,7 @@ fn only_selection_that_excludes_the_engine_skips_the_phase() {
             only: vec!["ruff".to_string()],
             ..opts(true)
         };
-        let run = lint_run(&[dir.path().to_path_buf()], &Config::default(), &options, false, false).unwrap();
+        let run = lint_run(&[dir.path().to_path_buf()], &default_config(), &options, false, false).unwrap();
         assert!(project_findings(&run).is_empty());
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     });
@@ -284,7 +368,7 @@ fn disabled_engine_does_not_run() {
         lint_table.insert("python".to_string(), toml::Value::Table(python));
         let config = Config {
             lint: lint_table,
-            ..Config::default()
+            ..default_config()
         };
         let run = lint(dir.path(), &config, true);
         assert!(project_findings(&run).is_empty());
@@ -297,12 +381,7 @@ fn disabled_engine_does_not_run() {
 #[test]
 fn python_types_runs_only_with_a_backend() {
     let dir = tempfile::tempdir().unwrap();
-    let cache_home = tempfile::tempdir().unwrap();
-    with_extra_project_engines(Vec::new(), || {
-        // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-        unsafe {
-            std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-        }
+    with_engines(Vec::new(), || {
         write(dir.path(), "app.py", "count: int = \"three\"\n");
         let codes = |run: &LintRun| -> Vec<String> {
             run.results
@@ -313,13 +392,13 @@ fn python_types_runs_only_with_a_backend() {
                 .collect()
         };
 
-        let off = lint(dir.path(), &Config::default(), true);
+        let off = lint(dir.path(), &default_config(), true);
         assert!(codes(&off).is_empty(), "{:?}", off.results);
 
         let lint_table: toml::Table = toml::from_str("[python.python-types]\nbackend = \"ty\"\n").unwrap();
         let config = Config {
             lint: lint_table,
-            ..Config::default()
+            ..default_config()
         };
         let on = lint(dir.path(), &config, true);
         assert_eq!(codes(&on), ["invalid-assignment"]);
@@ -341,7 +420,7 @@ fn python_types_config(backend: &str, components: poly_config::v2::ComponentsCon
     Config {
         lint,
         components,
-        ..Config::default()
+        ..default_config()
     }
 }
 
@@ -350,12 +429,7 @@ fn python_types_config(backend: &str, components: poly_config::v2::ComponentsCon
 #[test]
 fn a_non_string_backend_is_an_error_not_a_silent_off() {
     let dir = tempfile::tempdir().unwrap();
-    let cache_home = tempfile::tempdir().unwrap();
-    with_extra_project_engines(Vec::new(), || {
-        // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-        unsafe {
-            std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-        }
+    with_engines(Vec::new(), || {
         write(dir.path(), "app.py", "count: int = \"three\"\n");
         for value in ["1", "true", "[\"ty\"]"] {
             let run = lint(dir.path(), &python_types_config(value, Default::default()), true);
@@ -372,12 +446,7 @@ fn a_non_string_backend_is_an_error_not_a_silent_off() {
 #[test]
 fn a_backend_of_a_disabled_component_is_an_error_naming_it() {
     let dir = tempfile::tempdir().unwrap();
-    let cache_home = tempfile::tempdir().unwrap();
-    with_extra_project_engines(Vec::new(), || {
-        // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-        unsafe {
-            std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-        }
+    with_engines(Vec::new(), || {
         write(dir.path(), "app.py", "count: int = \"three\"\n");
         let components = poly_config::v2::ComponentsConfig {
             disable: vec!["pyrefly".to_owned()],
@@ -409,12 +478,7 @@ fn a_backend_of_a_disabled_component_is_an_error_naming_it() {
 #[test]
 fn only_naming_an_unselected_type_checker_is_a_counted_skip() {
     let dir = tempfile::tempdir().unwrap();
-    let cache_home = tempfile::tempdir().unwrap();
-    with_extra_project_engines(Vec::new(), || {
-        // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-        unsafe {
-            std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-        }
+    with_engines(Vec::new(), || {
         write(dir.path(), "app.py", "count: int = \"three\"\n");
         let only = RunOptions {
             only: vec!["pyrefly".to_owned()],
@@ -486,17 +550,12 @@ mod declined {
     fn a_declined_project_is_a_counted_skip_on_every_run() {
         let calls = Arc::new(AtomicUsize::new(0));
         let engine: Arc<dyn Engine> = Arc::new(Declining { calls: calls.clone() });
-        with_extra_project_engines(vec![engine], || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        with_engines(vec![engine], || {
             let dir = tempfile::tempdir().unwrap();
             write(dir.path(), "app.py", "x = 1\n");
             let reason = format!("{DECLINING}: no tsconfig.json");
             for pass in ["first", "cached"] {
-                let run = lint(dir.path(), &Config::default(), false);
+                let run = lint(dir.path(), &default_config(), false);
                 assert!(run.errors.is_empty(), "{pass}: {:?}", run.errors);
                 let found: Vec<_> = run.skipped.iter().filter(|s| s.reason == reason).collect();
                 assert_eq!(found.len(), 1, "{pass}: {:?}", run.skipped);
@@ -627,11 +686,7 @@ mod tree {
     }
 
     fn code(code: &str, line: u32) -> Diagnostic {
-        Diagnostic {
-            code: Some(code.to_owned()),
-            engine: TREE.to_owned(),
-            ..finding(line)
-        }
+        finding_for(TREE, "flagged by the project check", line).with_code(code.to_owned())
     }
 
     /// A project with a three-record log, a stray file in it, and Markdown outside it.
@@ -663,22 +718,16 @@ mod tree {
             narrows,
             targets: targets.clone(),
         });
-        with_extra_project_engines(vec![engine], || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
-            body(&calls, &targets)
-        })
+        with_engines(vec![engine], || body(&calls, &targets))
     }
 
     fn run(paths: &[PathBuf]) -> LintRun {
         let options = RunOptions {
             jobs: Some(1),
+            context: current_context(),
             ..RunOptions::default()
         };
-        lint_run(paths, &Config::default(), &options, false, false).unwrap()
+        lint_run(paths, &default_config(), &options, false, false).unwrap()
     }
 
     /// `(file name, code)` of every finding of the tree engine.
@@ -905,14 +954,7 @@ fn fix_commits_the_edits_a_project_finding_carries_and_drops_the_finding() {
     with_engine(|_| {
         let dir = tempfile::tempdir().unwrap();
         let flagged = write(dir.path(), "a.py", "x = 1\nFLAG_ME = 2\n");
-        let run = lint_run(
-            &[dir.path().to_path_buf()],
-            &Config::default(),
-            &opts(true),
-            true,
-            false,
-        )
-        .unwrap();
+        let run = lint_run(&[dir.path().to_path_buf()], &default_config(), &opts(true), true, false).unwrap();
         assert_eq!(fs::read_to_string(&flagged).unwrap(), "x = 1\n = 2\n");
         assert_eq!(project_findings(&run), vec![], "the resolved finding leaves the report");
         let result = run
@@ -929,7 +971,7 @@ fn without_fix_the_edits_are_neither_applied_nor_advertised() {
     with_engine(|_| {
         let dir = tempfile::tempdir().unwrap();
         let flagged = write(dir.path(), "a.py", "FLAG_ME = 2\n");
-        let run = lint(dir.path(), &Config::default(), true);
+        let run = lint(dir.path(), &default_config(), true);
         assert_eq!(fs::read_to_string(&flagged).unwrap(), "FLAG_ME = 2\n");
         let result = run.results.iter().find(|r| r.path == flagged).unwrap();
         assert!(result.diagnostics.iter().all(|d| d.fix.is_empty()));
@@ -943,7 +985,7 @@ fn fix_leaves_a_hash_stamped_generated_file_alone() {
         let dir = tempfile::tempdir().unwrap();
         let text = "# alef:hash:a3f1c2d4e5b6a7980123456789abcdef0123456789abcdef0123456789abcdef\nFLAG_ME = 2\n";
         let generated = write(dir.path(), "gen.py", text);
-        let config = Config::default();
+        let config = default_config();
         let mut options = opts(true);
         options.generated = Some(true);
         let run = lint_run(&[dir.path().to_path_buf()], &config, &options, true, false).unwrap();
@@ -998,14 +1040,12 @@ mod fix_passes {
                 let found: Vec<Diagnostic> = file
                     .content
                     .match_indices(self.marker)
-                    .map(|(at, _)| Diagnostic {
-                        engine: self.name.to_owned(),
-                        fix: vec![Edit {
-                            start_byte: at,
-                            end_byte: at + self.marker.len(),
-                            replacement: String::new(),
-                        }],
-                        ..finding(1)
+                    .map(|(at, _)| {
+                        finding_for(self.name, "flagged by the project check", 1).with_fix(vec![Edit::new(
+                            at,
+                            at + self.marker.len(),
+                            String::new(),
+                        )])
                     })
                     .collect();
                 if !found.is_empty() {
@@ -1049,13 +1089,8 @@ mod fix_passes {
                 let mut found = Vec::new();
                 for (index, line) in file.content.split_inclusive('\n').enumerate() {
                     let text = line.trim_end();
-                    let fix = |replacement: &str, end: usize| {
-                        vec![Edit {
-                            start_byte: offset,
-                            end_byte: offset + end,
-                            replacement: replacement.to_owned(),
-                        }]
-                    };
+                    let fix =
+                        |replacement: &str, end: usize| vec![Edit::new(offset, offset + end, replacement.to_owned())];
                     let edits = match text {
                         _ if text.starts_with("DROP") => Some(fix("", line.len())),
                         "a" => Some(fix("b", 1)),
@@ -1064,12 +1099,7 @@ mod fix_passes {
                         _ => None,
                     };
                     if let Some(fix) = edits {
-                        found.push(Diagnostic {
-                            engine: "line-check".to_owned(),
-                            title: text.to_owned(),
-                            fix,
-                            ..finding(index as u32 + 1)
-                        });
+                        found.push(finding_for("line-check", text, index as u32 + 1).with_fix(fix));
                     }
                     offset += line.len();
                 }
@@ -1086,15 +1116,12 @@ mod fix_passes {
             name: "dotenv",
             marker: "FLAG",
         })];
-        with_extra_project_engines(engines, || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        with_engines(engines, || {
+            let config = run_config(config);
+            let options = run_options(options);
             let dir = tempfile::tempdir().unwrap();
             let path = write(dir.path(), "app.py", "x = 1  # FLAG\n");
-            let run = lint_run(&[dir.path().to_path_buf()], config, &options, true, false).unwrap();
+            let run = lint_run(&[dir.path().to_path_buf()], &config, &options, true, false).unwrap();
             assert_eq!(
                 fs::read_to_string(path).unwrap(),
                 "x = 1  # \n",
@@ -1133,22 +1160,10 @@ mod fix_passes {
     }
 
     fn fix_run(engines: Vec<Arc<dyn Engine>>, file: &str, content: &str) -> (String, LintRun) {
-        with_extra_project_engines(engines, || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        with_engines(engines, || {
             let dir = tempfile::tempdir().unwrap();
             let path = write(dir.path(), file, content);
-            let run = lint_run(
-                &[dir.path().to_path_buf()],
-                &Config::default(),
-                &opts(true),
-                true,
-                false,
-            )
-            .unwrap();
+            let run = lint_run(&[dir.path().to_path_buf()], &default_config(), &opts(true), true, false).unwrap();
             (fs::read_to_string(path).unwrap(), run)
         })
     }
@@ -1242,10 +1257,7 @@ mod fix_passes {
                 .iter()
                 .filter(|file| file.content.contains("WATCH"))
                 .map(|file| {
-                    let found = Diagnostic {
-                        engine: self.name.to_owned(),
-                        ..finding(1)
-                    };
+                    let found = finding_for(self.name, "flagged by the project check", 1);
                     (file.path.clone(), vec![found])
                 })
                 .collect())
@@ -1261,18 +1273,13 @@ mod fix_passes {
             }),
             Arc::new(watcher),
         ];
-        let run = with_extra_project_engines(engines, || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        let run = with_engines(engines, || {
             let dir = tempfile::tempdir().unwrap();
             write(dir.path(), "a.py", "FLAG_ME = 1\n");
             write(dir.path(), watched, "WATCH = 1\n");
             lint_run(
                 &[dir.path().to_path_buf()],
-                &Config::default(),
+                &default_config(),
                 &opts(no_cache),
                 true,
                 false,
@@ -1346,22 +1353,10 @@ mod fix_passes {
                 fail_first: false,
             }),
         ];
-        let run = with_extra_project_engines(engines, || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        let run = with_engines(engines, || {
             let dir = tempfile::tempdir().unwrap();
             write(dir.path(), "a.py", "FLAG_ME WATCH = 1\n");
-            lint_run(
-                &[dir.path().to_path_buf()],
-                &Config::default(),
-                &opts(true),
-                true,
-                false,
-            )
-            .unwrap()
+            lint_run(&[dir.path().to_path_buf()], &default_config(), &opts(true), true, false).unwrap()
         });
         assert_eq!(calls.load(Ordering::SeqCst), 2, "its view of a.py changed");
         assert_eq!(
@@ -1392,22 +1387,10 @@ mod fix_passes {
     fn a_run_without_fixes_to_apply_runs_the_check_once() {
         let calls = Arc::new(AtomicUsize::new(0));
         let engine: Arc<dyn Engine> = Arc::new(Synthetic { calls: calls.clone() });
-        with_extra_project_engines(vec![engine], || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: serialised by `with_extra_project_engines`.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        with_engines(vec![engine], || {
             let dir = tempfile::tempdir().unwrap();
             write(dir.path(), "a.py", "x = 1\n");
-            lint_run(
-                &[dir.path().to_path_buf()],
-                &Config::default(),
-                &opts(true),
-                true,
-                false,
-            )
-            .unwrap();
+            lint_run(&[dir.path().to_path_buf()], &default_config(), &opts(true), true, false).unwrap();
         });
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
@@ -1506,21 +1489,15 @@ mod whole_tree {
                 .map(|f| {
                     (
                         f.path.clone(),
-                        vec![Diagnostic {
-                            engine: self.name.to_owned(),
-                            title: title.clone(),
-                            fix: self
-                                .fix_marker
-                                .and_then(|marker| f.content.find(marker).map(|at| (at, marker.len())))
-                                .map(|(at, len)| Edit {
-                                    start_byte: at,
-                                    end_byte: at + len,
-                                    replacement: String::new(),
-                                })
-                                .into_iter()
-                                .collect(),
-                            ..finding(1)
-                        }],
+                        vec![
+                            finding_for(self.name, &title, 1).with_fix(
+                                self.fix_marker
+                                    .and_then(|marker| f.content.find(marker).map(|at| (at, marker.len())))
+                                    .map(|(at, len)| Edit::new(at, at + len, String::new()))
+                                    .into_iter()
+                                    .collect(),
+                            ),
+                        ],
                     )
                 })
                 .collect())
@@ -1550,18 +1527,14 @@ mod whole_tree {
     fn run_with(whole_tree: bool, exclude: &[&str]) -> (Vec<(String, String)>, tempfile::TempDir) {
         let dir = project();
         let engine: Arc<dyn Engine> = Arc::new(Graph::new(whole_tree));
-        let found = with_extra_project_engines(vec![engine], || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        let found = with_engines(vec![engine], || {
             let options = RunOptions {
                 jobs: Some(1),
                 exclude: exclude.iter().map(|glob| (*glob).to_owned()).collect(),
+                context: current_context(),
                 ..RunOptions::default()
             };
-            let run = lint_run(&[dir.path().to_path_buf()], &Config::default(), &options, false, false).unwrap();
+            let run = lint_run(&[dir.path().to_path_buf()], &default_config(), &options, false, false).unwrap();
             run.results
                 .iter()
                 .flat_map(|r| {
@@ -1641,19 +1614,15 @@ mod whole_tree {
         options: RunOptions,
         fix: bool,
     ) -> (Vec<(String, Severity, String, String)>, LintRun) {
-        with_extra_project_engines(engines, || {
-            let cache_home = tempfile::tempdir().unwrap();
-            // SAFETY: `with_extra_project_engines` serialises every caller in this process.
-            unsafe {
-                std::env::set_var("POLY_CACHE_HOME", cache_home.path());
-            }
+        with_engines(engines, || {
             let options = RunOptions {
                 jobs: Some(1),
                 no_cache: true,
+                context: current_context(),
                 ..options
             };
             let paths: Vec<PathBuf> = paths.iter().map(|path| dir.join(path)).collect();
-            let run = lint_run(&paths, &Config::default(), &options, fix, false).unwrap();
+            let run = lint_run(&paths, &default_config(), &options, fix, false).unwrap();
             let mut found: Vec<_> = run
                 .results
                 .iter()
@@ -1854,6 +1823,7 @@ mod whole_tree {
         RunOptions {
             only: only.iter().map(|s| (*s).to_owned()).collect(),
             skip: skip.iter().map(|s| (*s).to_owned()).collect(),
+            context: current_context(),
             ..RunOptions::default()
         }
     }

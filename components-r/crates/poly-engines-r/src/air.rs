@@ -16,13 +16,15 @@
 //! | `table` | array | none | Functions whose calls are formatted as tables |
 //! | `default_table` | bool | `true` | Format `tribble()`, `fcase()` and `rowwiseDT()` as tables |
 //!
-//! A file that does not parse is an error, not a clean file: air refuses it and so does this engine.
+//! A file that does not parse is declined, not reported as a clean file: air refuses it, and this engine
+//! reports it as skipped because the input is not R.
 
 use std::borrow::Cow;
 
 use air_r_formatter::context::RFormatOptions;
 use air_r_parser::RParserOptions;
 use poly_engine_api::config::EngineConfig;
+use poly_engine_api::declined::Declined;
 use poly_engine_api::engine::{Capabilities, Engine, FormatOutput, OptionKeys, OptionTable, SourceFile};
 use poly_engine_api::language::Language;
 
@@ -105,8 +107,13 @@ impl Engine for AirEngine {
         let project = air_config::find(&src.path)?;
         let settings = air_config::resolve(cfg, project.as_ref())?;
         let options = settings.format.to_format_options(&src.content);
-        let formatted =
-            format_source(&src.content, options).map_err(|error| error.context(src.path.display().to_string()))?;
+        let formatted = format_source(&src.content, options).map_err(|error| {
+            if Declined::reason(&error).is_some() {
+                error
+            } else {
+                error.context(src.path.display().to_string())
+            }
+        })?;
         if formatted == *src.content {
             Ok(FormatOutput::Unchanged)
         } else {
@@ -119,11 +126,7 @@ impl Engine for AirEngine {
 fn format_source(source: &str, options: RFormatOptions) -> anyhow::Result<String> {
     let parse = air_r_parser::parse(source, RParserOptions::default());
     if parse.has_errors() {
-        let first = parse
-            .diagnostics()
-            .first()
-            .map_or_else(String::new, |diagnostic| format!(": {}", diagnostic.message));
-        anyhow::bail!("air could not parse the file{first}");
+        return Err(anyhow::Error::new(Declined("source does not parse as R".to_owned())));
     }
     let formatted = air_r_formatter::format_node(options, &parse.syntax())
         .map_err(|error| anyhow::anyhow!("air could not format the file: {error}"))?;

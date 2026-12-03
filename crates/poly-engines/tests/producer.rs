@@ -63,22 +63,23 @@ impl Engine for Fake {
             _ => {
                 tracing::warn!(file = %src.path.display(), "linting");
                 tracing::debug!("too verbose for the default level");
-                Ok(vec![Diagnostic {
-                    engine: self.0.into(),
-                    code: Some("F001".into()),
-                    severity: Severity::Warning,
-                    title: format!("{} bytes, indent {}", src.content.len(), cfg.indent_width),
-                    description: Some("desc".into()),
-                    span: Some(Span {
+                Ok(vec![
+                    Diagnostic::new(
+                        self.0,
+                        Severity::Warning,
+                        format!("{} bytes, indent {}", src.content.len(), cfg.indent_width),
+                    )
+                    .with_code("F001".to_owned())
+                    .with_description("desc".to_owned())
+                    .with_span(Span {
                         start_line: 1,
                         start_col: 2,
                         end_line: 3,
                         end_col: 4,
-                    }),
-                    url: Some("https://example.test/F001".into()),
-                    fix: Vec::new(),
-                    metadata: [("k".to_string(), "v".to_string())].into(),
-                }])
+                    })
+                    .with_url("https://example.test/F001".to_owned())
+                    .with_metadata([("k".to_string(), "v".to_string())].into()),
+                ])
             }
         }
     }
