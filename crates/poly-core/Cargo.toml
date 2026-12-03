@@ -141,6 +141,7 @@ zip.workspace = true
 alef-component-runtime.workspace = true
 criterion.workspace = true
 insta.workspace = true
+jsonschema.workspace = true
 owo-colors.workspace = true
 # The document schema drift test needs the schemars derives, which the released core never links. ~keep
 poly-core = { path = ".", features = ["schemars"] }

@@ -84,3 +84,5 @@ pub use runner::{
     SuppressedDiagnostic, SuppressionReason, format, format_run, is_withdrawal_reason, lint, lint_run,
     needs_components,
 };
+#[cfg(feature = "engine-quality")]
+pub use runner::{FileMetrics, MetricsRun, metrics_run};

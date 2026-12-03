@@ -49,6 +49,8 @@ mod document;
 mod format;
 mod layout;
 mod lint;
+#[cfg(feature = "engine-quality")]
+mod metrics;
 mod notes;
 mod render;
 mod schema;
@@ -67,6 +69,8 @@ pub use lint::{
     eprint_lint_errors, render_lint_errors, render_lint_pretty, render_lint_pretty_run, report_lint_pretty,
     report_lint_pretty_run,
 };
+#[cfg(feature = "engine-quality")]
+pub use metrics::{METRICS_DOCUMENT_SCHEMA, METRICS_SCHEMA_VERSION, MetricsDocument, metrics_document_schema};
 pub use notes::{
     eprint_degraded_note, eprint_discovery_note, eprint_skip_note, render_discovery_note, render_skip_note,
 };
