@@ -98,12 +98,12 @@ fn resolvable_paths_are_unaffected() {
     assert_eq!(directory.status.code(), Some(1));
 }
 
-/// A file the formatter cannot parse has not been verified, so the run must not
-/// report success. It used to be logged at `warn`, dropped from the results, and
-/// reported as `All formatted.` with exit 0 — a gate passing on a file it failed
-/// to read. Exit 2, not 1: callers legitimately treat 1 as success for `--fix`.
+/// A file the formatter cannot parse is skipped and named, not failed: a Jinja
+/// template under a `.py` name must not make the whole tree unformattable. The
+/// `--deny-skips` gate still charges it, so a run that wants the coverage does
+/// not pass on a file no formatter read.
 #[test]
-fn unparseable_file_fails_the_run_and_is_named() {
+fn unparseable_file_is_skipped_and_named() {
     let dir = repo();
     std::fs::write(dir.path().join("broken.py"), "def f(:\n").expect("write broken.py");
 
@@ -113,17 +113,16 @@ fn unparseable_file_fails_the_run_and_is_named() {
     ] {
         let output = poly(dir.path(), &subcommand);
 
-        assert_eq!(
-            output.status.code(),
-            Some(2),
-            "{subcommand:?} must fail, not report a formatted tree"
-        );
+        assert_eq!(output.status.code(), Some(0), "{subcommand:?}: {}", stderr(&output));
         let combined = format!("{}{}", String::from_utf8_lossy(&output.stdout), stderr(&output));
         assert!(
-            combined.contains("broken.py"),
-            "the path must be named, got: {combined}"
+            combined.contains("broken.py") && combined.contains("source does not parse as Python"),
+            "the path and reason must be named, got: {combined}"
         );
     }
+
+    let gated = poly(dir.path(), &["fmt", "--no-cache", "--deny-skips", "broken.py"]);
+    assert_eq!(gated.status.code(), Some(2), "{}", stderr(&gated));
 }
 
 /// The rest of the contract must not shift: consumers automate against it, and

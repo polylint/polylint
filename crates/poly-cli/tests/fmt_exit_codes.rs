@@ -1,6 +1,6 @@
 //! `poly fmt` exit-code matrix. A successful `--fix` exits 0; `--exit-nonzero-on-fix`
 //! makes a rewrite exit 1; a dry run that finds drift exits 1; a file the formatter
-//! cannot process exits 2 regardless.
+//! cannot parse is a skip, which only `--deny-skips` turns into exit 2.
 #![cfg(unix)]
 
 use std::path::Path;
@@ -79,11 +79,21 @@ fn clean_tree_exits_zero_in_every_mode() {
 }
 
 #[test]
-fn exit_nonzero_on_fix_does_not_hide_an_unformattable_file() {
+fn a_file_the_formatter_cannot_parse_is_skipped_not_failed() {
     let dir = repo();
     std::fs::write(dir.path().join("bad.py"), "def (:\n").expect("write bad.py");
     let output = poly(dir.path(), &["fmt", "--fix", "--exit-nonzero-on-fix", "bad.py"]);
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "an unparseable file is a skip, not a failure: {}",
+        stderr(&output)
+    );
+    let combined = format!("{}{}", String::from_utf8_lossy(&output.stdout), stderr(&output));
+    assert!(combined.contains("source does not parse as Python"), "{combined}");
+    // The coverage gate still charges it: a skipped file is not a verified one.
+    let gated = poly(dir.path(), &["fmt", "--deny-skips", "bad.py"]);
+    assert_eq!(gated.status.code(), Some(2), "{}", stderr(&gated));
 }
 
 #[test]
