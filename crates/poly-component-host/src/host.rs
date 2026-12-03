@@ -14,6 +14,7 @@ use anyhow::Context;
 use poly_component_protocol::{Describe, WireEngineDesc};
 use poly_config::network::{component_cache_dir, component_url};
 
+use crate::artifact_source::ArtifactSource;
 use crate::engine::ComponentEngine;
 use crate::ensure::Shared;
 use crate::slot::{ComponentSlot, InitParams, RetryPolicy};
@@ -51,6 +52,10 @@ pub struct HostOptions {
     /// Accept a lock with no public keys although it lists components (tests and tools that
     /// install unsigned archives). The unsigned development lock is accepted without this.
     pub allow_unsigned: bool,
+    /// Where archives to install come from. `None` keeps the manager's own HTTP(S) download,
+    /// which honours `POLY_COMPONENT_MIRROR`; a source replaces it, and integrity is still
+    /// checked against the lock.
+    pub artifact_source: Option<Arc<dyn ArtifactSource>>,
     /// Extra load attempts after the first for a component that fails to load, including one
     /// that panics while loading. Zero, the default, attempts once and remembers the failure.
     pub retries: u32,
@@ -74,6 +79,7 @@ impl HostOptions {
             sidecars: Vec::new(),
             sidecar_timeout: None,
             allow_unsigned: false,
+            artifact_source: None,
             retries: 0,
             retry_delay: Duration::ZERO,
         }
@@ -89,6 +95,7 @@ pub struct ComponentHost {
     pub(crate) connector: Arc<dyn TransportConnector>,
     pub(crate) offline: bool,
     pub(crate) verifier: ArtifactCache,
+    pub(crate) source: Option<Arc<dyn ArtifactSource>>,
     pub(crate) shared: Arc<Shared>,
     sidecars: HashSet<String>,
     init: InitParams,
@@ -151,6 +158,7 @@ impl ComponentHost {
             sidecars: options.sidecars.into_iter().collect(),
             offline: options.offline,
             verifier,
+            source: options.artifact_source,
             shared: Arc::new(Shared::new(options.gate_loads)),
             init: options.init,
             retry: RetryPolicy {

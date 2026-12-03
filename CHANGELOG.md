@@ -23,6 +23,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A pluggable artifact source for component installs.** A program embedding `poly-component-host` can set
+  `HostOptions::artifact_source` to an `ArtifactSource` that supplies a component archive's bytes from somewhere other
+  than an HTTP origin; `DirSource` (a directory of archives) and `OfflineSource` ship with it. Size, SHA-256 and
+  signature are still checked against the lock before anything is installed, and a source is never called offline, under
+  `install = "never"` or for an intact cached component; a damaged cached copy is repaired from the source. The default,
+  including `POLY_COMPONENT_MIRROR`, is unchanged.
 - **Sandbox mode: `--sandbox` / `POLY_SANDBOX=1`.** The stricter companion of repository trust (ADR 0094) for CI jobs
   linting a stranger's contribution, long-running hosts such as `poly mcp` and embeddings. It implies `--offline`, starts
   no subprocess (native and catalog tools, recipes, whole-project tools and hooks do not run), treats every repository
@@ -54,7 +60,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   file-level and anonymous findings), so a consumer no longer parses the title. Titles and default pretty output are
   unchanged; JSON and `--verbose` output gain the entries. The quality engine version is bumped, so cached results
   from before the change are not served.
-
 - **`poly metrics` prints the per-symbol metrics of every file.** One versioned JSON (or TOON) document lists every
   function and type with `lines`, `params`, `cyclomatic` and `max_nesting`, whatever the quality thresholds are, using
   the same measurements the quality findings carry. A language without a structural model is listed with `lines` only.
@@ -91,7 +96,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   its line text changes. Both are optional additive fields on `Diagnostic` (`with_rule_id`, `with_fingerprint`), in the
   JSON and TOON documents and, as trailing optional fields, on the component wire; components that send neither keep
   working. See ADR 0087.
-
 - **The `--format json` documents are versioned and have published schemas.** `poly lint` and `poly fmt` JSON
   documents, and the MCP lint and format structured output, now always carry `schema_version` (`1`) and `poly_version`
   (the producing build). This is the one deliberate change to the default JSON output: a consumer that compares whole
@@ -150,7 +154,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
   tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
   `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
-
 - **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
   files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
   and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
