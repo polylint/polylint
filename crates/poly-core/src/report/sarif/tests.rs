@@ -28,17 +28,11 @@ fn context(execution_successful: bool) -> SarifContext<'static> {
 }
 
 fn diagnostic(engine: &str, code: Option<&str>, severity: Severity, title: &str, span: Option<Span>) -> Diagnostic {
-    Diagnostic {
-        engine: engine.to_owned(),
-        code: code.map(str::to_owned),
-        severity,
-        title: title.to_owned(),
-        description: None,
-        span,
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+    let mut diagnostic = Diagnostic::new(engine, severity, title);
+    diagnostic.code = code.map(str::to_owned);
+    diagnostic.span = span;
+    diagnostic.metadata = BTreeMap::new();
+    diagnostic
 }
 
 fn span(start_line: u32, start_col: u32, end_line: u32, end_col: u32) -> Option<Span> {

@@ -27,7 +27,7 @@
 //! native backends — the catalog tier trades fidelity for breadth.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -49,12 +49,14 @@ mod batch_select;
 mod config_salt;
 mod file_filter;
 mod lock;
+mod probe;
 mod recipe;
 
 pub use self::lock::{lock_satisfies, lock_tool, lockable_tools};
 
 use self::batch_select::{scatter, select};
 use self::file_filter::FileFilter;
+use self::probe::probe_binary;
 pub(crate) use self::recipe::locate_or_install;
 use self::recipe::{RecipeTool, Role};
 
@@ -228,52 +230,6 @@ enum Mode {
     Format,
     /// Reports findings without mutating the file (`poly lint`).
     Lint,
-}
-
-/// Per-process cache of `binary name -> Some(version) | None (absent)`.
-fn probe_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// Probe a binary's presence (and best-effort version), memoised for the process
-/// lifetime. `None` means the binary is not on `PATH`.
-fn probe_binary(binary: &str) -> Option<String> {
-    if let Some(cached) = probe_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(binary)
-    {
-        return cached.clone();
-    }
-    let result = which::which(binary).ok().map(|_| version_of(binary));
-    probe_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(binary.to_string(), result.clone());
-    result
-}
-
-/// Best-effort `--version` string for a present binary; `"found"` when the tool
-/// does not answer `--version`.
-fn version_of(binary: &str) -> String {
-    crate::tool_run::run(
-        Command::new(binary).arg("--version"),
-        binary,
-        None,
-        crate::tool_run::Budget::Probe,
-    )
-    .ok()
-    .map(|out| {
-        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if stdout.is_empty() {
-            String::from_utf8_lossy(&out.stderr).trim().to_string()
-        } else {
-            stdout
-        }
-    })
-    .filter(|version| !version.is_empty())
-    .unwrap_or_else(|| "found".to_string())
 }
 
 /// A catalog tool wired as an [`Engine`] for one enabled `[tools.<name>]`,
@@ -901,17 +857,7 @@ impl CatalogToolEngine {
         } else {
             outcome.message
         };
-        vec![Diagnostic {
-            engine: self.tool.name.clone(),
-            code: None,
-            severity: Severity::Warning,
-            title: snippet,
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }]
+        vec![Diagnostic::new(self.tool.name.clone(), Severity::Warning, snippet)]
     }
 }
 

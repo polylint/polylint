@@ -29,17 +29,19 @@ pub(super) fn resolve(path: &Path, loaded: Option<&str>, diagnostics: &mut Vec<D
     let mut applied = Applied::default();
     if mode.apply
         && let Some(loaded) = loaded
-        && diagnostics.iter().any(|d| !d.fix.is_empty())
+        && diagnostics
+            .iter()
+            .any(|d| !d.applicable_edits(mode.unsafe_fixes).is_empty())
     {
         if !mode.generated && is_hash_stamped_source(loaded) {
             tracing::debug!(path = %path.display(), "skipping --fix on generated file");
             applied.withheld_generated = true;
         } else {
-            applied.fixed = commit(path, loaded, diagnostics);
+            applied.fixed = commit(path, loaded, diagnostics, mode.unsafe_fixes);
         }
     }
     for diagnostic in diagnostics.iter_mut() {
-        diagnostic.fix.clear();
+        diagnostic.clear_fixes();
         // The rewrite moved every offset in the file: a span into the old content would point elsewhere.
         if applied.fixed > 0 {
             diagnostic.span = None;
@@ -49,11 +51,14 @@ pub(super) fn resolve(path: &Path, loaded: Option<&str>, diagnostics: &mut Vec<D
 }
 
 /// Apply every fix group to `path` in one write and remove the findings whose group was committed.
-fn commit(path: &Path, loaded: &str, diagnostics: &mut Vec<Diagnostic>) -> usize {
+fn commit(path: &Path, loaded: &str, diagnostics: &mut Vec<Diagnostic>, unsafe_fixes: bool) -> usize {
     let fixable: Vec<usize> = (0..diagnostics.len())
-        .filter(|&i| !diagnostics[i].fix.is_empty())
+        .filter(|&i| !diagnostics[i].applicable_edits(unsafe_fixes).is_empty())
         .collect();
-    let groups: Vec<&[crate::engine::Edit]> = fixable.iter().map(|&i| diagnostics[i].fix.as_slice()).collect();
+    let groups: Vec<&[crate::engine::Edit]> = fixable
+        .iter()
+        .map(|&i| diagnostics[i].applicable_edits(unsafe_fixes))
+        .collect();
     match std::fs::read_to_string(path) {
         Ok(now) if now == loaded => {}
         _ => {
@@ -76,4 +81,39 @@ fn commit(path: &Path, loaded: &str, diagnostics: &mut Vec<Diagnostic>) -> usize
         keep
     });
     resolved.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{Applicability, Edit, Fix, Severity};
+
+    fn unsafe_finding() -> Diagnostic {
+        Diagnostic::new("e", Severity::Warning, "t")
+            .with_fixes(vec![Fix::new(Applicability::Unsafe, vec![Edit::new(0, 1, "B")])])
+    }
+
+    fn resolved(unsafe_fixes: bool) -> (String, usize) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.txt");
+        std::fs::write(&path, "abc").unwrap();
+        let mut diagnostics = vec![unsafe_finding()];
+        let mode = FixMode {
+            apply: true,
+            generated: false,
+            unsafe_fixes,
+        };
+        let applied = resolve(&path, Some("abc"), &mut diagnostics, mode);
+        (std::fs::read_to_string(&path).unwrap(), applied.fixed)
+    }
+
+    #[test]
+    fn a_project_fix_marked_unsafe_is_left_alone_by_default() {
+        assert_eq!(resolved(false), ("abc".to_owned(), 0));
+    }
+
+    #[test]
+    fn a_project_fix_marked_unsafe_is_applied_under_unsafe_fixes() {
+        assert_eq!(resolved(true), ("Bbc".to_owned(), 1));
+    }
 }
