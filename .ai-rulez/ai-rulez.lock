@@ -4,7 +4,7 @@
 version = 1
 ai_rulez_version = '5.16.0'
 scope = 'all'
-tree = 'sha256:a5297b6d80989451989f529a860c0b2f8277cb4e1ef2218d74da6fbe7a381f74'
+tree = 'sha256:3937b3a69bb0aa3059ba26c513761dbe4d4ffa994c505dea30e1598a76f50a7a'
 
 [[served]]
 name = 'adr-workflow'
@@ -183,4 +183,4 @@ digest = 'sha256:d338e695560d649056e31eba18bea5d57a956e9e3ac7c7d812cbc52e2e96d69
 [[item]]
 kind = 'settings'
 id = 'mcp-servers'
-digest = 'sha256:24367df6c749271faa025b18df7c51504db055b9c895837555bb6868f88c9ed0'
+digest = 'sha256:15bc971953229ab5ff2d3f418f4606581b5926cf2611c50b2ed39ccbd807d5fc'
