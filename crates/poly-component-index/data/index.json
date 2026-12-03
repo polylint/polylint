@@ -557,7 +557,7 @@
               "note": null
             }
           ],
-          "hooks": 8,
+          "hooks": 72,
           "takes_over_tier_one": false,
           "claimed_paths": [],
           "host_hook": "oxfmt-scope",
