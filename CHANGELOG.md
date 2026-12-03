@@ -9,6 +9,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
+- **A catalog tool without a recipe reports its failures under the rule code `failed`.** The file-level finding gains
+  `code = "failed"` and `metadata.granularity = "file"` (still no span), so it can be addressed by
+  `poly: allow-file[failed]` and `[per-file-ignores]`. A line-scoped `poly: allow[failed]` cannot suppress a spanless
+  finding; it needs the file-scoped form. Findings from recipe-tier tools are unchanged, and results cached before this
+  change are not served.
 - **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
   `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
   `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
