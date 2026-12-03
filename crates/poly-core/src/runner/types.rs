@@ -122,6 +122,15 @@ pub struct RunOptions {
     /// loads the run's [`Config`](crate::Config) should do so with the context entered
     /// ([`RunContext::enter`](poly_config::RunContext::enter)), so the load reads it too.
     pub context: Option<Arc<poly_config::RunContext>>,
+    /// The sources the run reads, when they are not the filesystem (ADR 0102).
+    ///
+    /// `None` — the default — is [`FsTree`](crate::source_tree::FsTree), which is exactly the
+    /// behaviour every run had before. `Some(_)` carries a tree such as
+    /// [`MemTree`](crate::source_tree::MemTree): discovery, config resolution and every in-process
+    /// engine read through it, and a run over it executes on a worker pool of its own with the tree
+    /// pinned. Files an engine would need a real path for are reported as skipped with
+    /// [`NEEDS_FILESYSTEM_SKIP`](crate::runner::NEEDS_FILESYSTEM_SKIP), never silently dropped.
+    pub source_tree: Option<Arc<dyn crate::source_tree::SourceTree>>,
     /// A host and index standing in for the embedded ones. Test seam; not part of the supported
     /// API.
     #[doc(hidden)]

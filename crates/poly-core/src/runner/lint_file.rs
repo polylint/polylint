@@ -203,7 +203,15 @@ fn read_input(
     {
         return Ok(ControlFlow::Break(lint_skip_result(f, &skip)));
     }
-    let bytes = std::fs::read(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    let bytes = crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    if !crate::source_tree::has_filesystem()
+        && let Some(skip) = ctx
+            .setup
+            .size_limits
+            .skip_reason(f.config_id, Some(bytes.len() as u64), &f.path)
+    {
+        return Ok(ControlFlow::Break(lint_skip_result(f, &skip)));
+    }
     // Asked before the decode, because the decode cannot tell the two apart:
     // a compiled artifact and a corrupted source file both fail
     // `String::from_utf8`, and only the second is something to report.

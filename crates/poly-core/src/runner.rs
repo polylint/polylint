@@ -51,8 +51,8 @@ pub use project::with_extra_project_engines;
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
 pub use skips::{
-    BINARY_SKIP, DISABLED_SKIP_PREFIX, FILTERED_SKIP, GENERATED_SKIP, LOCKFILE_SKIP, NO_ENGINE_SKIP,
-    NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX, is_withdrawal_reason,
+    BINARY_SKIP, DISABLED_SKIP_PREFIX, FILTERED_SKIP, GENERATED_SKIP, LOCKFILE_SKIP, NEEDS_FILESYSTEM_SKIP,
+    NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX, is_withdrawal_reason,
 };
 use skips::{SizeLimits, unmatched_explicit_paths};
 // The suppression record lives beside the filters that produce it; re-exported
@@ -131,6 +131,7 @@ fn lint_run_here(
 ) -> anyhow::Result<LintRun> {
     start_timings(opts);
     configure_pool(opts);
+    guard_write_mode("lint --fix", fix)?;
     let cache = open_cache(config, !opts.no_cache)?;
     let phase = timings::phase("config resolve");
     let configs = build_config_set(paths, config, opts)?;
@@ -138,7 +139,7 @@ fn lint_run_here(
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
     let phase = timings::phase("discovery");
-    let (files, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
+    let (files, discovery) = discover_run(paths, &configs, opts)?;
     drop(phase);
     let phase = timings::phase("planning");
     let plan = plan_by_config_language(
@@ -161,18 +162,28 @@ fn lint_run_here(
         verdicts: !collect_debug,
     };
     let phase = timings::phase("stat index resolve");
-    let fast = FastPath::new(
-        &cache,
-        Namespace::Lint,
-        &plan,
-        &|id| u8::from(setup.act_on_generated[id]),
-        &setup.size_limits,
-        replay,
-    );
-    let resolutions = resolve_all(fast.as_ref(), &files);
+    let fast = crate::source_tree::has_filesystem()
+        .then(|| {
+            FastPath::new(
+                &cache,
+                Namespace::Lint,
+                &plan,
+                &|id| u8::from(setup.act_on_generated[id]),
+                &setup.size_limits,
+                replay,
+            )
+        })
+        .flatten();
+    let fast_path = fast.as_ref();
+    let resolutions = resolve_all(fast_path, &files);
     drop(phase);
     let phase = timings::phase("batch prefill");
-    let prefilled = lint_prefill(&files, &resolutions, &plan, &setup.size_limits);
+    let prefilled = match fast_path {
+        Some(_) => lint_prefill(&files, &resolutions, &plan, &setup.size_limits),
+        // A tree with no stat identity is never batched: every accelerator here exists to avoid
+        // a read that a mem tree answers from memory anyway.
+        None => LintPrefill::default(),
+    };
     drop(phase);
     let ctx = LintCtx {
         plan: &plan,
@@ -182,7 +193,7 @@ fn lint_run_here(
         setup: &setup,
         externally_linted: &opts.externally_linted_languages,
         prefilled: &prefilled,
-        fast: fast.as_ref(),
+        fast: fast_path,
     };
     let phase = timings::phase("per-file loop");
     let (mut linted, errs) = lint_files(&ctx, &files, resolutions, &checked);
@@ -190,7 +201,7 @@ fn lint_run_here(
     let phase = timings::phase("cache flush");
     flush_stat_indexes(&cache);
     drop(phase);
-    log_fast_path(fast.as_ref(), "lint");
+    log_fast_path(fast_path, "lint");
     let env = RunEnv {
         paths,
         files: &files,
@@ -344,6 +355,15 @@ fn project_phase(
         env.opts,
         (&setup.ignores, &setup.ignore_bases),
     );
+    if !crate::source_tree::has_filesystem() {
+        // A project check answers a question about a whole tree on disk — the files a module
+        // imports, the inputs its engine names. None of that exists in a mem tree, so the phase
+        // does not run, and every file a planned check would have covered is reported (ADR 0102).
+        return (
+            Vec::new(),
+            project::skipped_without_filesystem(env.files, &inputs, env.selection, env.plan.resolved_components()),
+        );
+    }
     let fix_mode = project::FixMode {
         apply: fix,
         generated: env.opts.fix_generated,
@@ -479,12 +499,53 @@ pub fn needs_components(paths: &[PathBuf], config: &Config, opts: &RunOptions) -
 
 fn build_config_set(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> anyhow::Result<ConfigSet> {
     if opts.explicit_config {
-        Ok(ConfigSet::single(config.clone()))
-    } else if let Some(resolver) = &opts.config_resolver {
+        return Ok(ConfigSet::single(config.clone()));
+    }
+    if !crate::source_tree::has_filesystem() {
+        let resolver: &dyn poly_config::BaseConfigResolver = match &opts.config_resolver {
+            Some(resolver) => resolver.as_ref(),
+            None => &poly_config::LocalPathResolver,
+        };
+        return crate::source_tree::with_current(|tree| {
+            ConfigSet::build_from_tree(paths, config.clone(), resolver, tree)
+        });
+    }
+    if let Some(resolver) = &opts.config_resolver {
         ConfigSet::build_with(paths, config.clone(), resolver.as_ref())
     } else {
         ConfigSet::build(paths, config.clone())
     }
+}
+
+/// Discovery through the run's tree: the filesystem pipeline unchanged, or — for a tree with no
+/// filesystem — its own listing, with each file's governing config assigned here because the run,
+/// not the tree, owns the [`ConfigSet`] (ADR 0102).
+fn discover_run(
+    paths: &[PathBuf],
+    configs: &ConfigSet,
+    opts: &RunOptions,
+) -> anyhow::Result<(Vec<DiscoveredFile>, DiscoveryReport)> {
+    if crate::source_tree::has_filesystem() {
+        return Ok(discover_reporting(paths, configs, &opts.exclude, opts.force_exclude));
+    }
+    let mut files = crate::source_tree::with_current(|tree| tree.list(paths))?;
+    for file in &mut files {
+        file.config_id = configs.config_id_for(&file.path);
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((files, DiscoveryReport::default()))
+}
+
+/// Refuse a writing run over a tree that cannot take the write, rather than sending
+/// `write_atomic_if_unchanged` at a path that belongs to the real filesystem.
+fn guard_write_mode(mode: &str, writing: bool) -> anyhow::Result<()> {
+    if writing && !crate::source_tree::has_filesystem() {
+        anyhow::bail!(
+            "`{mode}` cannot rewrite an in-memory source tree (ADR 0102); rerun without the write flag, \
+             or apply the changes the dry run reports yourself"
+        );
+    }
+    Ok(())
 }
 
 /// Format all discovered files under `paths`. When `write` is true, changed
@@ -525,6 +586,7 @@ fn format_run_here(
 ) -> anyhow::Result<FormatRun> {
     start_timings(opts);
     configure_pool(opts);
+    guard_write_mode("format --fix", write)?;
     let cache = open_cache(config, !opts.no_cache)?;
     let explicit: FxHashSet<&std::path::Path> = paths.iter().map(PathBuf::as_path).collect();
     let phase = timings::phase("config resolve");
@@ -533,7 +595,7 @@ fn format_run_here(
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
     let phase = timings::phase("discovery");
-    let (discovered, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
+    let (discovered, discovery) = discover_run(paths, &configs, opts)?;
     let files: Vec<DiscoveredFile> = discovered
         .into_iter()
         .filter(|f| explicit.contains(f.path.as_path()) || !is_generated_lockfile(&f.path))
@@ -550,21 +612,29 @@ fn format_run_here(
     // Whatever this produces is an accelerator only: every filter below still
     // runs, and a file with no entry simply takes the per-file path (ADR 0033).
     let phase = timings::phase("stat index resolve");
-    let fast = FastPath::new(
-        &cache,
-        Namespace::Fmt,
-        &plan,
-        &|id| u8::from(act_on_generated[id]) | u8::from(opts.fix_generated) << 1,
-        &size_limits,
-        Replay {
-            diagnostics: false,
-            verdicts: !collect_debug,
-        },
-    );
-    let resolutions = resolve_all(fast.as_ref(), &files);
+    let fast = crate::source_tree::has_filesystem()
+        .then(|| {
+            FastPath::new(
+                &cache,
+                Namespace::Fmt,
+                &plan,
+                &|id| u8::from(act_on_generated[id]) | u8::from(opts.fix_generated) << 1,
+                &size_limits,
+                Replay {
+                    diagnostics: false,
+                    verdicts: !collect_debug,
+                },
+            )
+        })
+        .flatten();
+    let fast_path = fast.as_ref();
+    let resolutions = resolve_all(fast_path, &files);
     drop(phase);
     let phase = timings::phase("batch prefill");
-    let prefilled = format_prefill(&files, &resolutions, &plan, &cache, &size_limits);
+    let prefilled = match fast_path {
+        Some(_) => format_prefill(&files, &resolutions, &plan, &cache, &size_limits),
+        None => batch::BatchPrefill::default(),
+    };
     drop(phase);
     let ctx = FormatCtx {
         plan: &plan,
@@ -575,7 +645,7 @@ fn format_run_here(
         act_on_generated: &act_on_generated,
         limits: &size_limits,
         prefilled: &prefilled,
-        fast: fast.as_ref(),
+        fast: fast_path,
     };
     let phase = timings::phase("per-file loop");
     let (results, errors) = format_files(&ctx, &files, resolutions);
@@ -583,7 +653,7 @@ fn format_run_here(
     let phase = timings::phase("cache flush");
     flush_stat_indexes(&cache);
     drop(phase);
-    log_fast_path(fast.as_ref(), "format");
+    log_fast_path(fast_path, "format");
     let env = RunEnv {
         paths,
         files: &files,

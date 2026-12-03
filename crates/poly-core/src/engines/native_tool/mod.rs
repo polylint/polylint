@@ -336,6 +336,11 @@ impl Engine for NativeToolEngine {
         self.role.spec().engine_name
     }
 
+    /// The wrapped tool is an external process started on a real path (ADR 0102).
+    fn needs_filesystem(&self) -> bool {
+        true
+    }
+
     fn overridden_hooks(&self) -> u32 {
         use poly_engine_api::desc::hooks;
         hooks::RUN_CONTEXT

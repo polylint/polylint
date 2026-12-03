@@ -57,6 +57,7 @@ pub mod report;
 #[doc(hidden)]
 pub mod resolve;
 pub mod runner;
+pub mod source_tree;
 pub mod tempreg;
 pub mod timings;
 pub(crate) mod tool_run;
@@ -75,7 +76,8 @@ pub use report::Verbosity;
 pub use resolve::{ConfigSet, ExcludeRule};
 pub use runner::{
     DISABLED_SKIP_PREFIX, DegradedTool, EngineDebug, FILTERED_SKIP, FormatError, FormatResult, FormatRun,
-    GENERATED_SKIP, LOCKFILE_SKIP, LintError, LintResult, LintRun, MISSING_TOOL_REASON, NO_ENGINE_SKIP,
-    NO_LINT_RULES_SKIP_PREFIX, RunDebug, RunOptions, SkippedFile, SuppressedDiagnostic, SuppressionReason, format,
-    format_run, is_withdrawal_reason, lint, lint_run, needs_components,
+    GENERATED_SKIP, LOCKFILE_SKIP, LintError, LintResult, LintRun, MISSING_TOOL_REASON, NEEDS_FILESYSTEM_SKIP,
+    NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, RunDebug, RunOptions, SkippedFile, SuppressedDiagnostic,
+    SuppressionReason, format, format_run, is_withdrawal_reason, lint, lint_run, needs_components,
 };
+pub use source_tree::{FsTree, MemTree, SourceTree};
