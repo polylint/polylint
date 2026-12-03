@@ -65,7 +65,9 @@ pub use tool_run::LocalProcess;
 
 pub use config::{Config, Kind};
 pub use discover::{DiscoveryReport, ExcludedDirectory, ExcludedRule};
-pub use engine::{BatchSupport, Capabilities, Diagnostic, Edit, Engine, FormatOutput, Severity, SourceFile, Span};
+pub use engine::{
+    Applicability, BatchSupport, Capabilities, Diagnostic, Edit, Engine, Fix, FormatOutput, Severity, SourceFile, Span,
+};
 pub use fingerprint::ConfigFingerprint;
 pub use language::Language;
 #[doc(hidden)]

@@ -184,6 +184,7 @@ fn lint_run_here(
         plan: &plan,
         fix,
         fix_generated: opts.fix_generated,
+        unsafe_fixes: opts.unsafe_fixes,
         collect_debug,
         setup: &setup,
         externally_linted: &opts.externally_linted_languages,
@@ -371,6 +372,7 @@ fn project_phase(
     let fix_mode = project::FixMode {
         apply: fix,
         generated: env.opts.fix_generated,
+        unsafe_fixes: env.opts.unsafe_fixes,
     };
     project::run_and_merge(
         linted,

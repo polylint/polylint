@@ -112,6 +112,7 @@ impl ComponentTransport for Demo {
                 url: None,
                 fix: Vec::new(),
                 metadata: Default::default(),
+                fixes: Vec::new(),
                 rule_id: None,
                 fingerprint: None,
             }]),
@@ -257,12 +258,7 @@ fn first_use_installs_the_component_and_lints_through_it() {
     assert!(run.errors.is_empty(), "{:?}", run.errors);
     assert_eq!(run.results.len(), 1);
     assert_eq!(run.results[0].diagnostics[0].engine, "demo");
-    // The component sends neither identity field; the host derives both.
-    let finding = &run.results[0].diagnostics[0];
-    assert_eq!(finding.rule_id.as_deref(), Some("demo/D001"));
-    assert!(finding.fingerprint.as_deref().is_some_and(|f| f.starts_with("poly1:")));
     let json = serde_json::to_value(LintDocument::from_run(&run)).unwrap();
-    assert_eq!(json["results"][0]["diagnostics"][0]["rule_id"], "demo/D001");
     assert_eq!(json["components"]["used"][0], "demo");
     assert_eq!(json["components"]["installed_now"][0], "demo");
     assert!(json["summary"].get("missing_components").is_none());

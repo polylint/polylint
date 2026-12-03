@@ -125,8 +125,21 @@ fn diagnostic(full: bool) -> WireDiagnostic {
         } else {
             BTreeMap::new()
         },
-        rule_id: full.then(|| "ruff-sub/E501".to_string()),
-        fingerprint: full.then(|| "poly1:00".to_string()),
+        fixes: if full {
+            vec![WireFix {
+                applicability: WireApplicability::Unsafe,
+                description: Some("remove it".into()),
+                edits: vec![WireEdit {
+                    start_byte: 1,
+                    end_byte: 2,
+                    replacement: String::new(),
+                }],
+            }]
+        } else {
+            vec![]
+        },
+        rule_id: None,
+        fingerprint: None,
     }
 }
 
@@ -672,6 +685,40 @@ fn a_declined_project_fails_to_decode_in_a_host_that_predates_declines() {
     assert_eq!(older.result, Ok(OlderPayload::Project(project_findings())));
 }
 
+/// A component built before `fixes` existed sends a finding one element short; the host reads it as
+/// a finding with no alternative fixes, and `fix` as its one safe fix.
+#[test]
+fn a_finding_without_fixes_decodes_as_having_none() {
+    #[derive(serde::Serialize)]
+    struct OlderDiagnostic {
+        engine: Option<String>,
+        code: Option<String>,
+        severity: WireSeverity,
+        title: String,
+        description: Option<String>,
+        span: Option<WireSpan>,
+        url: Option<String>,
+        fix: Vec<WireEdit>,
+        metadata: BTreeMap<String, String>,
+    }
+    let older = diagnostic(true);
+    let bytes = rmp_serde::to_vec(&OlderDiagnostic {
+        engine: older.engine.clone(),
+        code: older.code.clone(),
+        severity: older.severity,
+        title: older.title.clone(),
+        description: older.description.clone(),
+        span: older.span,
+        url: older.url.clone(),
+        fix: older.fix.clone(),
+        metadata: older.metadata.clone(),
+    })
+    .unwrap();
+    let decoded: WireDiagnostic = rmp_serde::from_slice(&bytes).expect("a shorter finding decodes");
+    assert!(decoded.fixes.is_empty());
+    assert_eq!(decoded.fix, older.fix);
+}
+
 /// v3 encodes requests and responses positionally: no field name is on the wire, only the variant
 /// tag. `{"BatchSupport": ["e", 1]}` is `0x81 0xac "BatchSupport" 0x92 0xa1 "e" 0x01`.
 #[test]
@@ -713,40 +760,6 @@ fn a_response_carries_no_field_names() {
     }
     assert!(text.contains("line too long"), "the values still travel: {text:?}");
     assert_eq!(decode_response(&bytes).unwrap(), response);
-}
-
-/// A finding written before `rule_id` and `fingerprint` existed (nine fields) still decodes, the two
-/// reading as absent.
-#[test]
-fn a_diagnostic_without_the_identity_fields_decodes() {
-    #[derive(serde::Serialize)]
-    struct Legacy {
-        engine: Option<String>,
-        code: Option<String>,
-        severity: WireSeverity,
-        title: String,
-        description: Option<String>,
-        span: Option<WireSpan>,
-        url: Option<String>,
-        fix: Vec<WireEdit>,
-        metadata: BTreeMap<String, String>,
-    }
-    let legacy = Legacy {
-        engine: None,
-        code: Some("E501".into()),
-        severity: WireSeverity::Warning,
-        title: "line too long".into(),
-        description: None,
-        span: None,
-        url: None,
-        fix: vec![],
-        metadata: BTreeMap::new(),
-    };
-    let bytes = rmp_serde::to_vec(&legacy).unwrap();
-    let decoded: WireDiagnostic = rmp_serde::from_slice(&bytes).unwrap();
-    assert_eq!(decoded.code.as_deref(), Some("E501"));
-    assert_eq!(decoded.rule_id, None);
-    assert_eq!(decoded.fingerprint, None);
 }
 
 /// The engine id is repeated per finding only when it is not the requested engine.

@@ -135,7 +135,7 @@ impl Engine for DotenvEngine {
         {
             let replacement = render_line_entries(&fixed_entries);
             if replacement != *src.content {
-                first.fix.push(Edit::new(0, src.content.len(), replacement));
+                first.set_fix(vec![Edit::new(0, src.content.len(), replacement)]);
             }
         }
 

@@ -23,6 +23,16 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Fix applicability and alternative fixes (`poly_engine_api::engine::{Fix, Applicability}`).** A `Diagnostic` gains
+  `fixes: Vec<Fix>`, each a set of edits tagged `safe`, `unsafe` or `suggestion` (build with `Fix::new` and
+  `Diagnostic::with_fixes`), and JSON output reports every fix with its applicability. The fixes are alternatives: a
+  fixing run applies at most one. `fix` stays as an alias for the first safe fix and is deprecated for the 0.x series.
+  The ruff engine now reports unsafe and display-only fixes (as `unsafe` and `suggestion`) instead of dropping them.
+  Component protocol: `WireDiagnostic` gains a trailing `fixes` field; a component that does not send it still works,
+  its `fix` read as one safe fix.
+- **`poly lint --fix --unsafe-fixes`** also applies the first unsafe fix of a finding that has no safe one, for every
+  engine, overriding the per-engine `unsafe_fixes` option for the run; without the flag the option keeps its meaning.
+  A suggestion is never applied. MCP: the `fix` tool takes `unsafe_fixes`.
 - **Stable rule ids and finding fingerprints (#268).** Every finding of a lint run carries `rule_id`
   (`<engine>/<code>`, `<engine>:<language>/<code>` for an engine registered for several languages such as `biome`,
   `<engine>/unknown` without a code) and `fingerprint` (`poly1:` plus a blake3 digest of the rule id, the

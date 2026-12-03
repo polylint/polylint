@@ -1078,7 +1078,7 @@
       ]
     },
     "WireDiagnostic": {
-      "description": "A normalized lint finding. Every field is always present on the wire, except the last two,\nwhich a component built before they existed leaves off the end of the array and which then\nread as absent.",
+      "description": "A normalized lint finding. Every field but the last is always present on the wire.",
       "type": "object",
       "properties": {
         "engine": {
@@ -1131,7 +1131,7 @@
           }
         },
         "rule_id": {
-          "description": "Stable rule id; absent, the host derives it from the engine and code.",
+          "description": "Stable id of the rule: `<engine>/<code>`. The host fills it when the engine leaves it empty.\nDefaulted so a finding encoded before the field existed still decodes.",
           "type": ["string", "null"],
           "default": null
         },
@@ -1139,6 +1139,14 @@
           "description": "Finding fingerprint; the host computes its own whatever a component sends.",
           "type": ["string", "null"],
           "default": null
+        },
+        "fixes": {
+          "description": "Every fix the engine has, as alternatives. The one field a component may leave out: a\npositional message ending one element early decodes as empty, and the host then reads `fix` as\na single safe fix.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireFix"
+          },
+          "default": []
         }
       },
       "required": ["severity", "title", "fix", "metadata"]
@@ -1221,6 +1229,48 @@
         }
       },
       "required": ["start_byte", "end_byte", "replacement"]
+    },
+    "WireFix": {
+      "description": "One way to resolve a finding: edits applied atomically.",
+      "type": "object",
+      "properties": {
+        "applicability": {
+          "description": "Whether the fix may be applied automatically.",
+          "$ref": "#/$defs/WireApplicability"
+        },
+        "description": {
+          "description": "What the fix does.",
+          "type": ["string", "null"]
+        },
+        "edits": {
+          "description": "The edits, applied all or none.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireEdit"
+          }
+        }
+      },
+      "required": ["applicability", "edits"]
+    },
+    "WireApplicability": {
+      "description": "How far a [`WireFix`] may be trusted to apply without review.",
+      "oneOf": [
+        {
+          "description": "Preserves behaviour; applied by `--fix`.",
+          "type": "string",
+          "const": "Safe"
+        },
+        {
+          "description": "May change behaviour; applied only when the user opts in.",
+          "type": "string",
+          "const": "Unsafe"
+        },
+        {
+          "description": "Shown, never applied automatically.",
+          "type": "string",
+          "const": "Suggestion"
+        }
+      ]
     },
     "WireFormatOutput": {
       "description": "Result of formatting one file.",

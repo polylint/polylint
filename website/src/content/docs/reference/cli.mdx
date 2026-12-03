@@ -36,10 +36,17 @@ These work on every subcommand, before or after it (`poly --color never lint` an
 | Flag | Effect |
 | --- | --- |
 | `--fix` | Apply lint fixes or formatting in place. |
+| `--unsafe-fixes` | `poly lint --fix` only. Also apply fixes the engine marks unsafe (they can change behaviour). Overrides an engine's own `unsafe_fixes` option for the run. |
 | `--exit-nonzero-on-fix` | `poly fmt --fix` only. Exit `1` after rewriting files instead of `0` (errors still exit `2`). For a CI step that must fail when the tree was not already formatted. |
 
 A dry run is the default for `poly fmt`; `--fix` writes and exits `0` on success. `poly fmt --check`
 was removed: it is still accepted for one major version, hidden, and fails with a hint to drop it.
+
+`poly lint --fix` applies **safe** fixes only. A finding can carry several fixes, each tagged `safe`,
+`unsafe` or `suggestion`; they are alternatives, so at most one is applied per finding: the first safe
+one, or, under `--unsafe-fixes`, the first unsafe one when there is no safe one. A `suggestion` is
+never applied. Without the flag, an engine whose own option turns unsafe fixes on (ruff's
+`unsafe_fixes`) still applies them, as before.
 
 ### Generated files
 
@@ -189,6 +196,12 @@ under `--config`, which bypasses the cascade), and `hash`, a version-framed blak
 fully merged table. Each result's `config` field indexes into `configs` (omitted when `0`), so two clean reports
 are only comparable when their `configs` entries match: a `poly.toml`, a `poly.local.toml`, a
 nested config or an `extends` base can move underneath an otherwise-identical run.
+
+**Fixes.** A diagnostic's `fixes` lists every fix the engine has, in preference order, each as
+`{ "applicability": "safe" | "unsafe" | "suggestion", "description"?, "edits": [{ "start_byte", "end_byte",
+"replacement" }] }`. The fixes are alternatives: a consumer that offers a quick-fix menu shows them all; `poly
+lint --fix` applies at most one. The older `fix` field (the edits of the first safe fix) stays for compatibility
+and is deprecated for the 0.x series: read `fixes`. Both are omitted when a finding has no fix.
 
 **Positions.** A diagnostic's `span` lines and columns are 1-based. A column counts Unicode scalar
 values (characters), not bytes and not UTF-16 code units, so `é` is one column and an astral

@@ -40,6 +40,7 @@ pub(super) struct LintCtx<'a, 'f> {
     pub(super) plan: &'a RunPlan,
     pub(super) fix: bool,
     pub(super) fix_generated: bool,
+    pub(super) unsafe_fixes: bool,
     pub(super) collect_debug: bool,
     pub(super) setup: &'a LintSetup,
     pub(super) externally_linted: &'a [Language],

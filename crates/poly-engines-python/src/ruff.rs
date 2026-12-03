@@ -67,7 +67,8 @@ mod plugins;
 
 use poly_engine_api::config::EngineConfig;
 use poly_engine_api::engine::{
-    Capabilities, Diagnostic, Edit, Engine, FormatOutput, OptionKeys, OptionTable, Severity, SourceFile, Span,
+    Applicability, Capabilities, Diagnostic, Edit, Engine, Fix, FormatOutput, OptionKeys, OptionTable, Severity,
+    SourceFile, Span,
 };
 use poly_engine_api::engine_guard::refuse_pathological_nesting;
 use poly_engine_api::language::Language;
@@ -597,11 +598,18 @@ impl Engine for RuffEngine {
                         end_col: end.column.get() as u32,
                     });
 
-                let fix: Vec<Edit> = ruff_diag
+                let fixes: Vec<Fix> = ruff_diag
                     .fix()
-                    .filter(|f| f.applicability().is_safe() || (unsafe_fixes && !f.applicability().is_display_only()))
-                    .map(|f| {
-                        f.edits()
+                    .map(|fix| {
+                        let applicability = if fix.applicability().is_safe() {
+                            Applicability::Safe
+                        } else if fix.applicability().is_display_only() {
+                            Applicability::Suggestion
+                        } else {
+                            Applicability::Unsafe
+                        };
+                        let edits = fix
+                            .edits()
                             .iter()
                             .map(|e| {
                                 Edit::new(
@@ -610,14 +618,20 @@ impl Engine for RuffEngine {
                                     e.content().unwrap_or("").to_string(),
                                 )
                             })
-                            .collect()
+                            .collect();
+                        Fix::new(applicability, edits)
                     })
-                    .unwrap_or_default();
-
-                Diagnostic::new("ruff", severity, message)
+                    .into_iter()
+                    .collect();
+                let diagnostic = Diagnostic::new("ruff", severity, message)
                     .with_code(code)
                     .with_span(span)
-                    .with_fix(fix)
+                    .with_fixes(fixes);
+                if unsafe_fixes {
+                    diagnostic.offer_unsafe_fix()
+                } else {
+                    diagnostic
+                }
             })
             .collect();
 

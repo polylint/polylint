@@ -113,6 +113,7 @@ pub(super) struct ProjectFinding {
 pub(super) struct FixMode {
     pub(super) apply: bool,
     pub(super) generated: bool,
+    pub(super) unsafe_fixes: bool,
 }
 
 /// What the phase produced.
@@ -898,7 +899,7 @@ pub(super) fn run_and_merge(
     again.findings.extend(carried.map(|mut finding| {
         // Their edits were offered to the first pass; none of them is applied by the second.
         for diagnostic in &mut finding.diagnostics {
-            diagnostic.fix.clear();
+            diagnostic.clear_fixes();
         }
         finding
     }));
