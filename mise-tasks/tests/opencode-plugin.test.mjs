@@ -28,7 +28,12 @@ test("registers bundled skills and MCP through the OpenCode v2 API", async () =>
   assert.equal(out.skills.length, 5);
   assert.equal(out.commands.length, 2);
   assert.equal(Object.keys(out.mcp).length, 1);
-  assert.deepEqual(out.mcp["poly"].command, ["poly", "mcp"]);
+  // The plugin launches poly through its pinned, signed-download launcher
+  // (plugin/scripts/mcp-launch.sh) rather than assuming `poly` is on PATH.
+  const command = out.mcp["poly"].command;
+  assert.equal(command.length, 2);
+  assert.match(command[0], /[\\/]scripts[\\/]mcp-launch\.sh$/u);
+  assert.equal(command[1], "mcp");
   assert.equal(
     out.skills.every((skill) => skill.id.startsWith("poly/")),
     true,
