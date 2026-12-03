@@ -23,6 +23,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **`poly fetch` lists and downloads what a run needs.** `poly fetch --plan --format json .` prints a versioned manifest
+  (`schema_version`, `artifacts`, `unresolved`) of the engine components the paths need and the tools `poly.lock`
+  pins, each with URL, SHA-256 and cache destination, without touching the network. `--platform <triple>` selects the
+  target and fails, listing the targets, when the component lock has none for it. Without `--plan` the missing
+  artifacts are downloaded and verified into the normal caches; with `--offline` it checks and exits 2 naming what is
+  missing. A tool the lock does not pin is listed under `unresolved` (run `poly lock`).
 - **`poly rules list --all` lists the rules of every lint engine.** Without `--all` the command lists ast-grep rules
   only; with it, each engine that can enumerate its rules in process (ruff, and ast-grep through its rule files) is
   listed with every rule's id (`ruff/F401`), default severity, description, documentation URL and language. A rule
