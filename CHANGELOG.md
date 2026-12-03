@@ -9,6 +9,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A failed component load can be retried or reset.** `ComponentHost::reset` returns a component's failed slot to unloaded so
+  its next use loads it again, and `reset_all` does that for every component; `HostOptions::retries` and `retry_delay` add a
+  bounded, off-by-default retry policy that also covers a panic during load. (ADR 0039)
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots

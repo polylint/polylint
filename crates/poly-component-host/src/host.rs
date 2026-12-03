@@ -16,7 +16,7 @@ use poly_config::network::{component_cache_dir, component_url};
 
 use crate::engine::ComponentEngine;
 use crate::ensure::Shared;
-use crate::slot::{ComponentSlot, InitParams};
+use crate::slot::{ComponentSlot, InitParams, RetryPolicy};
 use crate::transport::{AlefConnector, TransportConnector};
 
 /// Digest used for the version of an engine whose component has no lock entry for this target.
@@ -51,6 +51,11 @@ pub struct HostOptions {
     /// Accept a lock with no public keys although it lists components (tests and tools that
     /// install unsigned archives). The unsigned development lock is accepted without this.
     pub allow_unsigned: bool,
+    /// Extra load attempts after the first for a component that fails to load, including one
+    /// that panics while loading. Zero, the default, attempts once and remembers the failure.
+    pub retries: u32,
+    /// How long to wait between two load attempts; zero retries immediately.
+    pub retry_delay: Duration,
 }
 
 impl HostOptions {
@@ -69,6 +74,8 @@ impl HostOptions {
             sidecars: Vec::new(),
             sidecar_timeout: None,
             allow_unsigned: false,
+            retries: 0,
+            retry_delay: Duration::ZERO,
         }
     }
 }
@@ -76,7 +83,7 @@ impl HostOptions {
 /// Loads components lazily and hands out their engines.
 ///
 /// A component is loaded the first time one of its engines needs it, never unloaded, and a failed
-/// load is remembered for the rest of the run.
+/// load is remembered for the rest of the host's life unless [`ComponentHost::reset`] forgets it.
 pub struct ComponentHost {
     pub(crate) manager: Arc<ComponentManager>,
     pub(crate) connector: Arc<dyn TransportConnector>,
@@ -85,6 +92,7 @@ pub struct ComponentHost {
     pub(crate) shared: Arc<Shared>,
     sidecars: HashSet<String>,
     init: InitParams,
+    retry: RetryPolicy,
     slots: Mutex<HashMap<String, Arc<ComponentSlot>>>,
 }
 
@@ -145,6 +153,10 @@ impl ComponentHost {
             verifier,
             shared: Arc::new(Shared::new(options.gate_loads)),
             init: options.init,
+            retry: RetryPolicy {
+                retries: options.retries,
+                delay: options.retry_delay,
+            },
             slots: Mutex::new(HashMap::new()),
         })
     }
@@ -207,7 +219,7 @@ impl ComponentHost {
         let connector = Arc::clone(&self.connector);
         let shared = Arc::clone(&self.shared);
         let id = component_id.to_owned();
-        let slot = ComponentSlot::lazy(component_id, expected, self.init.clone(), move || {
+        let slot = ComponentSlot::lazy(component_id, expected, self.init.clone(), self.retry, move || {
             let transport = match shared.take_connected(&id) {
                 Some(transport) => transport,
                 None => {
@@ -223,6 +235,27 @@ impl ComponentHost {
         });
         slots.insert(component_id.to_owned(), Arc::clone(&slot));
         Ok(slot)
+    }
+
+    /// Return a failed component to unloaded, so its next use loads it again.
+    ///
+    /// Only a failed slot is reset: a ready one holds a live connection the engines of the host
+    /// may be using, and forgetting it would load a second copy, not unload the component. A
+    /// component with no slot, or one that never failed, changes nothing. Returns whether this
+    /// call reset a slot.
+    ///
+    /// This forgets the slot's load failure only. A host built with [`HostOptions::gate_loads`]
+    /// still refuses a component [`ComponentHost::ensure`] did not report usable, and `ensure`
+    /// remembers its own answer.
+    pub fn reset(&self, component_id: &str) -> bool {
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.get(component_id).is_some_and(|slot| slot.reset())
+    }
+
+    /// [`ComponentHost::reset`] for every component; returns how many failed slots were reset.
+    pub fn reset_all(&self) -> usize {
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.values().filter(|slot| slot.reset()).count()
     }
 
     /// The proxy for one engine of `component_id`; its component loads on first use.
