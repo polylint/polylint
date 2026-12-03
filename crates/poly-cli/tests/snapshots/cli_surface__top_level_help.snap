@@ -16,6 +16,7 @@ Commands:
   cache       Inspect and maintain the result cache (stats / gc / clean)
   rules       Inspect and test custom ast-grep rule packs (test / list)
   adr         Maintain an ADR log with the bundled adrlint (lock / unlock / new)
+  baseline    Record the findings a tree already has, so a gate can fail only on new ones (write)
   components  Inspect and manage downloadable engine components (list / status / install / sync /
               prune)
   fetch       List or download the components and locked tools a run needs (for offline hosts and

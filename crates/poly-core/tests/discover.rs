@@ -648,6 +648,34 @@ fn a_replayed_walk_prunes_an_excluded_subtree_and_reports_it() {
 }
 
 #[test]
+fn the_poly_baseline_file_is_never_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = root.join("src/main.py");
+    let baseline = root.join("poly.baseline.json");
+    write_file(&source, "x = 1\n");
+    write_file(&baseline, "{}\n");
+
+    let cfg = ConfigSet::single(Config::default());
+    let (discovered, report) = discover_reporting(&[root.to_path_buf()], &cfg, &[], false);
+    let paths: Vec<_> = discovered.iter().map(|f| f.path.as_path()).collect();
+    assert!(
+        paths.contains(&source.as_path()),
+        "the source file is discovered: {paths:?}"
+    );
+    assert!(
+        !paths.contains(&baseline.as_path()),
+        "poly's own baseline is machine-written and must not be linted or formatted: {paths:?}"
+    );
+    assert_eq!(report.excluded_files, 1, "{report:?}");
+    assert_eq!(
+        report.rules.first().map(|rule| rule.pattern.as_str()),
+        Some("poly.baseline.json"),
+        "the exclusion is attributed: {report:?}"
+    );
+}
+
+#[test]
 fn txt_files_are_plain_text_and_cmake_lists_are_cmake() {
     let temp = tempfile::tempdir().unwrap();
     write_file(&temp.path().join("LICENSE.txt"), "MIT\n");

@@ -426,6 +426,10 @@ impl ConfigSet {
             }
         }
         out.extend(extra.iter().map(ExcludeRule::verbatim));
+        // poly's own baseline file is machine-written: `baseline write` owns every byte of it, and a
+        // formatter rewriting its layout would make the next write a diff (ADR 0108). Excluded rather
+        // than skipped, so it never appears in the skip list or charges a skip budget.
+        out.push(ExcludeRule::verbatim(crate::baseline::BASELINE_FILE_NAME));
         if !exclude_root {
             out.retain(|rule| rule.glob != "**" && rule.glob != "/**");
         }

@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Baseline",
+  "description": "The findings a tree had when the baseline was written, plus what is needed to tell whether a\nlater run is comparable at all.",
+  "type": "object",
+  "properties": {
+    "configs": {
+      "description": "The configuration fingerprints of the run that wrote the baseline, in the same shape the\nlint document carries (`ConfigFingerprint`). A run whose own fingerprints differ is\nflagged, not refused: the ruleset moved, so the comparison is less trustworthy.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ConfigFingerprint"
+      }
+    },
+    "findings": {
+      "description": "Every finding the run recorded, sorted by path, rule id and fingerprint.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BaselineFinding"
+      }
+    },
+    "poly_version": {
+      "description": "The `poly` build that wrote the file, as the lint document stamps it. A later release may\nlegitimately change what an engine reports, so this is informational only.",
+      "type": "string"
+    },
+    "schema_version": {
+      "description": "[`BASELINE_SCHEMA_VERSION`].",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0,
+      "const": 1
+    },
+    "scope": {
+      "description": "The paths the baseline covers, spelled relative to the baseline file's directory, sorted.\n`.` means the whole tree.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": ["configs", "findings", "poly_version", "schema_version", "scope"],
+  "$defs": {
+    "ConfigFingerprint": {
+      "description": "The identity of one resolved configuration.",
+      "type": "object",
+      "properties": {
+        "root": {
+          "description": "Directory the config resolved from, relative to the run's root; omitted\nat the root itself and under an explicit `--config` (which bypasses the\ndirectory cascade and governs every file).",
+          "type": ["string", "null"]
+        },
+        "hash": {
+          "description": "Digest of the fully merged, normalized config — `extends` bases, the\ndirectory cascade and `poly.local.toml` all applied.\n\nMachine-independent by construction: absolute paths the resolver\nintroduces are made relative before hashing, so the same commit hashes\nthe same on CI and on a laptop.",
+          "type": "string"
+        },
+        "withheld": {
+          "description": "The exec-capable keys this config set and poly ignored because the repository is not\ntrusted (`poly trust`, ADR 0059). Omitted when nothing was withheld, which is every run\nin a trusted repository and every run outside the MCP server's enforce mode.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["hash"]
+    },
+    "BaselineFinding": {
+      "description": "One recorded finding.",
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "description": "The finding's fingerprint (`poly1:<hex>`, ADR 0087), stable across line moves.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file the finding was in, relative to the baseline file's directory.",
+          "type": "string"
+        },
+        "rule_id": {
+          "description": "The stable rule id (`<engine>/<code>`), so the entry is readable without decoding the hash.",
+          "type": "string"
+        },
+        "severity": {
+          "description": "The severity the finding had. Not part of its identity: a rule that changes severity keeps\nthe entry, and `--baseline-fail-on new` still decides the exit code from the current run.",
+          "$ref": "#/$defs/Severity"
+        },
+        "title": {
+          "description": "The finding's one-line title, for the same reason as [`rule_id`](Self::rule_id).",
+          "type": "string"
+        }
+      },
+      "required": ["fingerprint", "path", "rule_id", "severity", "title"]
+    },
+    "Severity": {
+      "description": "Severity of a [`Diagnostic`].",
+      "oneOf": [
+        {
+          "description": "A problem that should fail the run.",
+          "type": "string",
+          "const": "error"
+        },
+        {
+          "description": "A likely problem that does not fail the run by default.",
+          "type": "string",
+          "const": "warning"
+        },
+        {
+          "description": "Informational note.",
+          "type": "string",
+          "const": "info"
+        },
+        {
+          "description": "A low-priority suggestion.",
+          "type": "string",
+          "const": "hint"
+        }
+      ]
+    }
+  }
+}

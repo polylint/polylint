@@ -545,6 +545,20 @@ impl Edit {
     }
 }
 
+/// How a finding relates to the baseline file a run was classified against (ADR 0108).
+///
+/// Set by the caller that loaded the baseline, never by an engine; absent from a run that named no
+/// baseline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum BaselineState {
+    /// The run found this finding and the baseline does not record it.
+    New,
+    /// The baseline records this finding, so it was there when the baseline was written.
+    Existing,
+}
+
 /// A normalized lint finding, uniform across all backends.
 ///
 /// `#[non_exhaustive]`: build it with [`Diagnostic::new`] and the chained setters, so a field added
@@ -627,6 +641,10 @@ pub struct Diagnostic {
     /// (ADR 0087).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub fingerprint: Option<String>,
+    /// How this finding relates to the baseline a run was classified against (ADR 0108). Absent
+    /// unless the run named one, so a run without a baseline serializes exactly as before.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub baseline: Option<BaselineState>,
 }
 
 impl Diagnostic {
@@ -646,6 +664,7 @@ impl Diagnostic {
             metadata: std::collections::BTreeMap::new(),
             rule_id: None,
             fingerprint: None,
+            baseline: None,
         }
     }
 

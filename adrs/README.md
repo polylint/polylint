@@ -103,6 +103,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0104](0104-per-run-engine-sources.md) | Per-Run Engine Sources | Accepted |
 | [0105](0105-astgrep-rule-packs-from-any-source.md) | ast-grep Rule Packs From Sources Other Than Directories | Accepted |
 | [0106](0106-component-host-in-run-context.md) | A Run's Component Host and Index Are Supported `RunContext` Services | Accepted |
+| [0108](0108-baseline-files.md) | Baseline Files: Record Existing Findings and Gate on New Ones | Accepted |
 
 ## Conventions
 
