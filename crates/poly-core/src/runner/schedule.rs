@@ -37,16 +37,45 @@ where
     R: Send,
     F: Fn(T) -> R + Sync + Send,
 {
-    work.into_iter().par_bridge().map(op).collect()
+    // A caller that pinned a RunContext on this thread expects its services (a tool executor,
+    // budgets, trust mode) in the run. A rootless run executes on the global pool, so enter the
+    // caller's context for each item; a rooted run's workers already carry it and re-entering the
+    // same context is a no-op restore. Without a caller context, leave whatever a worker holds:
+    // a worker inside another run's nested parallel section still has that run's context entered,
+    // and may take this run's item, which must not use the other run's services.
+    let pinned = poly_config::RunContext::current();
+    work.into_iter()
+        .par_bridge()
+        .map(|item| {
+            let _entered = match &pinned {
+                Some(context) => context.enter(),
+                None => poly_config::RunContext::leave(),
+            };
+            op(item)
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
+    use std::sync::Arc;
     use std::time::Duration;
+
+    use poly_config::trust::TrustMode;
+    use poly_engine_api::tool_executor::{RunContextToolsExt, ToolExecutor, ToolInvocation, ToolOutput, ToolRunConfig};
 
     use super::*;
     use crate::language::Language;
+
+    #[derive(Debug)]
+    struct Canned;
+
+    impl ToolExecutor for Canned {
+        fn run(&self, _call: &ToolInvocation) -> anyhow::Result<ToolOutput> {
+            Ok(ToolOutput::exited(0, Vec::new(), Vec::new()))
+        }
+    }
 
     fn discovered(path: &std::path::Path) -> DiscoveredFile {
         DiscoveredFile {
@@ -102,5 +131,45 @@ mod tests {
         });
         let distinct: HashSet<usize> = workers.into_iter().flatten().collect();
         assert!(distinct.len() >= 3, "costly items ran on {distinct:?}");
+    }
+
+    /// A run whose items are rootless may take a worker that still has another run's context
+    /// entered from a nested parallel section. That item belongs to no run, so it must not be
+    /// served by the other run's executor, budgets or trust mode.
+    #[test]
+    fn a_rootless_item_never_uses_the_context_of_the_run_that_owns_the_worker() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().expect("pool");
+        let other_executor: Arc<dyn ToolExecutor> = Arc::new(Canned);
+        let other = Arc::new(
+            poly_config::RunContext::builder(TrustMode::Unenforced)
+                .tool_executor(Arc::clone(&other_executor))
+                .build(),
+        );
+
+        let served: Vec<Vec<bool>> = pool.install(|| {
+            // This thread is the other run's caller: every one of its items runs with its context.
+            let _other = other.enter();
+            run_each((0..8).collect::<Vec<u32>>(), |_| {
+                assert!(
+                    poly_config::RunContext::current().is_some(),
+                    "the owning run's items must see its context"
+                );
+                // A run started here pins nothing, as one started on a worker thread does.
+                let _left = poly_config::RunContext::leave();
+                run_each((0..64).collect::<Vec<u32>>(), |_| {
+                    ToolRunConfig::current()
+                        .and_then(|config| config.executor().map(|served| Arc::ptr_eq(served, &other_executor)))
+                        .unwrap_or(false)
+                })
+            })
+        });
+
+        let served: Vec<bool> = served.into_iter().flatten().collect();
+        assert_eq!(served.len(), 8 * 64, "every rootless item ran");
+        let stolen = served.iter().filter(|served| **served).count();
+        assert_eq!(
+            stolen, 0,
+            "{stolen} rootless items were served by the other run's executor"
+        );
     }
 }

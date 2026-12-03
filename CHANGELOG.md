@@ -28,6 +28,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **A run can start its tools through its own `ToolExecutor` and set its own tool budgets.** A library caller sets
+  `RunContextToolsExt::tool_executor` and `tool_budgets` on the `RunContext` builder; native, catalog and recipe tools
+  and their version and presence probes then go through the executor, a budget replaces the default of its kind
+  without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
+  executor. `RunContext` gains `extension::<T>()` (ADR 0099).
 
 ### Fixed
 
