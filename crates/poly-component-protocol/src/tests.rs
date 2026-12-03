@@ -138,6 +138,8 @@ fn diagnostic(full: bool) -> WireDiagnostic {
         } else {
             vec![]
         },
+        rule_id: None,
+        fingerprint: None,
     }
 }
 

@@ -1130,6 +1130,16 @@
             "type": "string"
           }
         },
+        "rule_id": {
+          "description": "Stable id of the rule: `<engine>/<code>`. The host fills it when the engine leaves it empty.\nDefaulted so a finding encoded before the field existed still decodes.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "fingerprint": {
+          "description": "Finding fingerprint; the host computes its own whatever a component sends.",
+          "type": ["string", "null"],
+          "default": null
+        },
         "fixes": {
           "description": "Every fix the engine has, as alternatives. The one field a component may leave out: a\npositional message ending one element early decodes as empty, and the host then reads `fix` as\na single safe fix.",
           "type": "array",

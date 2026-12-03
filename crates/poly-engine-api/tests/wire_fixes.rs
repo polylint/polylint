@@ -15,6 +15,8 @@ fn wire(fix: Vec<WireEdit>, fixes: Vec<WireFix>) -> WireDiagnostic {
         url: None,
         fix,
         metadata: Default::default(),
+        rule_id: None,
+        fingerprint: None,
         fixes,
     }
 }

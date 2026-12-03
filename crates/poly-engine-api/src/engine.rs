@@ -617,6 +617,16 @@ pub struct Diagnostic {
     /// verbatim by the output layer. Empty for most findings.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub metadata: std::collections::BTreeMap<String, String>,
+    /// Stable id of the rule: `<engine>/<code>`, or `<engine>:<language>/<code>` when the engine
+    /// name is registered for more than one language (`<engine>/unknown` without a code). The
+    /// runner fills it in when the engine leaves it empty, so every reported finding has one.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub rule_id: Option<String>,
+    /// Identity of the finding across runs (`poly1:<hex>`): stable when the finding moves to
+    /// another line, different when its line text changes. Set by the runner, never by an engine
+    /// (ADR 0087).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub fingerprint: Option<String>,
 }
 
 impl Diagnostic {
@@ -634,6 +644,8 @@ impl Diagnostic {
             fix: Vec::new(),
             fixes: Vec::new(),
             metadata: std::collections::BTreeMap::new(),
+            rule_id: None,
+            fingerprint: None,
         }
     }
 
@@ -665,10 +677,25 @@ impl Diagnostic {
         self
     }
 
-    /// Set the one safe autofix, applied atomically (see [`Diagnostic::fix`]). Empty edits clear it.
+    /// Set the suggested autofix, applied atomically (see [`Diagnostic::fix`]).
     #[must_use]
     pub fn with_fix(mut self, fix: Vec<Edit>) -> Self {
-        self.set_fix(fix);
+        self.fix = fix;
+        self
+    }
+
+    /// Set the stable rule id, for an engine that names its rules itself; the runner derives it
+    /// from `engine` and `code` when it is left empty.
+    #[must_use]
+    pub fn with_rule_id(mut self, rule_id: impl Into<Option<String>>) -> Self {
+        self.rule_id = rule_id.into();
+        self
+    }
+
+    /// Set the fingerprint. The runner overwrites it, so only a producer outside a run needs this.
+    #[must_use]
+    pub fn with_fingerprint(mut self, fingerprint: impl Into<Option<String>>) -> Self {
+        self.fingerprint = fingerprint.into();
         self
     }
 

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use poly_cache::ResultCache;
+use poly_cache::CacheStore;
 
 use super::batch::{BatchPrefill, LintPrefill};
 use super::fast::FastPath;
@@ -23,7 +23,7 @@ pub(super) struct RunEnv<'a> {
     pub(super) configs: &'a ConfigSet,
     pub(super) opts: &'a RunOptions,
     pub(super) plan: &'a RunPlan,
-    pub(super) cache: &'a ResultCache,
+    pub(super) cache: &'a dyn CacheStore,
     pub(super) selection: EngineSelection<'a>,
 }
 
@@ -51,7 +51,7 @@ pub(super) struct LintCtx<'a, 'f> {
 /// What `format_one` shares across files.
 pub(super) struct FormatCtx<'a, 'f> {
     pub(super) plan: &'a RunPlan,
-    pub(super) cache: &'a ResultCache,
+    pub(super) cache: &'a dyn CacheStore,
     pub(super) write: bool,
     pub(super) fix_generated: bool,
     pub(super) collect_debug: bool,

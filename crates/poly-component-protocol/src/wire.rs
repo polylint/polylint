@@ -96,6 +96,13 @@ pub struct WireDiagnostic {
     pub fix: Vec<WireEdit>,
     /// Tool-specific extras.
     pub metadata: BTreeMap<String, String>,
+    /// Stable id of the rule: `<engine>/<code>`. The host fills it when the engine leaves it empty.
+    /// Defaulted so a finding encoded before the field existed still decodes.
+    #[serde(default)]
+    pub rule_id: Option<String>,
+    /// Finding fingerprint; the host computes its own whatever a component sends.
+    #[serde(default)]
+    pub fingerprint: Option<String>,
     /// Every fix the engine has, as alternatives. The one field a component may leave out: a
     /// positional message ending one element early decodes as empty, and the host then reads `fix` as
     /// a single safe fix.

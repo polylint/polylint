@@ -48,6 +48,7 @@ pub(crate) mod engine_guard;
 #[doc(hidden)]
 pub mod engines;
 pub(crate) mod filter;
+pub(crate) mod finding_ids;
 mod fingerprint;
 pub use poly_engine_api::host_hooks;
 pub mod language;
@@ -60,6 +61,7 @@ pub mod runner;
 pub mod tempreg;
 pub mod timings;
 pub(crate) mod tool_run;
+pub use tool_run::LocalProcess;
 
 pub use config::{Config, Kind};
 pub use discover::{DiscoveryReport, ExcludedDirectory, ExcludedRule};

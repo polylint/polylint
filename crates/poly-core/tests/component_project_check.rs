@@ -115,6 +115,8 @@ impl ComponentTransport for Checker {
                         fix: Vec::new(),
                         metadata: Default::default(),
                         fixes: Vec::new(),
+                        rule_id: None,
+                        fingerprint: None,
                     }],
                 }])
             }

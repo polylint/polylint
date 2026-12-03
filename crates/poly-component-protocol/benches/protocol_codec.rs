@@ -31,6 +31,8 @@ fn diagnostic(i: usize) -> WireDiagnostic {
         fix: Vec::new(),
         metadata: BTreeMap::new(),
         fixes: Vec::new(),
+        rule_id: None,
+        fingerprint: None,
     }
 }
 

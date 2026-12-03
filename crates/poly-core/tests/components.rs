@@ -113,6 +113,8 @@ impl ComponentTransport for Demo {
                 fix: Vec::new(),
                 metadata: Default::default(),
                 fixes: Vec::new(),
+                rule_id: None,
+                fingerprint: None,
             }]),
             Request::Format { .. } => Payload::Formatted(WireFormatOutput::Unchanged),
             _ => Payload::Ok,

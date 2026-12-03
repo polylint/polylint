@@ -144,6 +144,8 @@ pub fn wire_diagnostic(d: &Diagnostic, engine: &str) -> WireDiagnostic {
         url: d.url.clone(),
         fix: d.fix.iter().map(WireEdit::from).collect(),
         metadata: d.metadata.clone(),
+        rule_id: d.rule_id.clone(),
+        fingerprint: d.fingerprint.clone(),
         fixes: d.fixes.iter().map(WireFix::from).collect(),
     }
 }
@@ -166,6 +168,8 @@ pub fn diagnostic_from_wire(d: WireDiagnostic, engine: &str) -> Result<Diagnosti
     .with_description(d.description)
     .with_span(d.span.map(Into::into))
     .with_url(d.url)
+    .with_rule_id(d.rule_id)
+    .with_fingerprint(d.fingerprint)
     .with_metadata(d.metadata);
     // A component that sends no `fixes` offers `fix` as its one safe fix.
     if fixes.is_empty() {

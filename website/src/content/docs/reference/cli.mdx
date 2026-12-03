@@ -156,6 +156,8 @@ and exit codes are unchanged. It has no effect on `--format json` / `toon`.
 
 ```json
 {
+  "schema_version": 1,
+  "poly_version": "0.36.1",
   "results": [{ "path": "src/main.py", "diagnostics": [], "config": 0 }],
   "errors": [],
   "skipped": [{ "path": "main.zig", "reason": "no lint rules for Zig" }],
@@ -163,6 +165,10 @@ and exit codes are unchanged. It has no effect on `--format json` / `toon`.
   "configs": [{ "hash": "1/9f2c4a1b7e3d05f8" }]
 }
 ```
+
+`schema_version` and `poly_version` are always present. `schema_version` names the shape of the
+document; `poly_version` is the `poly` build that produced it, so two runs of the same input on
+different releases differ in that one field. Mask it in golden tests and baselines.
 
 **Gate on `summary.checked`, not on an empty `results`.** A run that skipped every file reports no
 diagnostics and is not an error, so without the summary it is indistinguishable from a clean pass.
@@ -204,6 +210,20 @@ that expects UTF-16 columns (SARIF, LSP) is off by one for each astral character
 position on its line.
 
 The MCP server returns this same document, so both surfaces answer the coverage question identically.
+
+#### The document schemas and their stability
+
+The shape of both documents is published as JSON Schema (draft 2020-12), checked into the
+repository as `schemas/lint-document.v1.schema.json` and `schemas/format-document.v1.schema.json`.
+`poly config schema --kind lint-document` and `--kind format-document` print them from the binary,
+with no network access and the same bytes in every build; the MCP server's lint and format output
+schemas are the same files. A test fails when a document field changes without its schema.
+
+- An **additive** change (a new field, usually omitted when empty) keeps `schema_version`. A consumer
+  must ignore fields it does not know.
+- A **removed or retyped** field bumps `schema_version`, adds the new `v<N>` schema files and
+  releases the change as a breaking one in the changelog. The previous version's schema stays
+  documented and published for one minor series (0.x), so a consumer can pin to it while it migrates.
 
 <Aside type="caution" title="Changed in 0.24.0">
     This was previously a bare JSON array. A consumer that read the top level as a list should read
@@ -279,10 +299,11 @@ it is reported as a skip.
     change in this release that turns a previously-green file red.
 </Aside>
 
-<Aside type="danger" title="Read the exit code, not just the payload">
-    A `--format json` / `toon` consumer must check the exit code: the whole-project phase's own
-    pass/fail is written to **stderr**, not the stdout document, so that stdout stays a single valid
-    document.
+<Aside type="note" title="The whole-project phase is in the document">
+    With `--format json` / `toon` the whole-project phase's result is the document's `whole_project` field: `passed`,
+    and per tool its `id`, `failed`, `cached`, `reason` and `output` (ANSI codes stripped, capped at 64 KiB). A phase
+    withheld from an untrusted repository appears with `untrusted` set; a run that did not run the phase omits the
+    field. The same block is still written to **stderr**, and a failing tool still exits 1.
 </Aside>
 
 ## `poly doctor` — which poly am I actually running?
@@ -411,7 +432,7 @@ repository again. `POLY_CONFIG_HOME` relocates the store. See [Repository trust]
 
 ```text
 poly config show     [--format <toml|json|toon>]
-poly config schema   [--output <PATH>]
+poly config schema   [--kind <poly-toml|lint-document|format-document>] [--output <PATH>]
 poly config validate [PATHS]...
 ```
 
@@ -467,7 +488,7 @@ a problem was found or a file could not be read. `extends` bases are not resolve
 `poly config schema` prints the JSON Schema for `poly.toml` — derived from the same config types
 the parser uses, with each backend's declared `[engines.<id>]` option keys included. Use it for
 editor validation and autocomplete; the schema is also published at
-`https://polylint.github.io/polylint/poly.schema.json`. `--output <PATH>` writes it to a file. See the
+`https://polylint.github.io/polylint/poly.schema.json`. `--output <PATH>` writes it to a file. `--kind lint-document` and `--kind format-document` print the schema of the [JSON output documents](#the-json--toon-document) instead. See the
 [configuration reference](/polylint/reference/configuration/#editor-setup-json-schema).
 
 ## `poly commit`, `poly hooks`, `poly cache`, `poly mcp`
@@ -492,7 +513,7 @@ poly mcp --allow-outside-workspace  # let tool calls name paths outside the star
 | `poly hooks uninstall` | `--hook-type <TYPE>`; restores a kept `<hook>.legacy` |
 | `poly cache gc` | `--max-age <DAYS>`, `--max-size <SIZE>` (`500M`, `2G`) |
 | `poly mcp` | `--allow-outside-workspace` (off by default: `paths`, `dirs` and `config` of tool calls must resolve inside the directory the server started in) |
-| `poly cache …` | `--cache-dir <DIR>` (before or after the subcommand) operates on another cache directory; `--format pretty\|json\|toon` |
+| `poly cache …` | `--cache-dir <DIR>` (before or after the subcommand) operates on another cache directory; `--format pretty\|json\|toon`; the commands see the local directory cache only, never a store a library host supplied |
 
 See [Git hooks](/polylint/guides/hooks/) for the full `[hooks]` surface, and
 [Agents and MCP](/polylint/guides/agents-and-mcp/) for the MCP tool reference. In short: the MCP server
