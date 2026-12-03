@@ -34,26 +34,45 @@ note: |
   unless the warning is genuinely incorrect - and write a one-line `//` comment
   explaining why"); authored from that convention.
 url: https://doc.rust-lang.org/reference/attributes/diagnostics.html#lint-check-attributes
+utils:
+  attribute-or-comment:
+    any:
+      - kind: attribute_item
+      - kind: line_comment
+      - kind: block_comment
+      # The grammar-orchard Rust grammar (tree-sitter-language-pack 1.28)
+      # folds a doc comment and the comments after it into the item's
+      # `attributes` node as their own kinds. The walk passes through them, but
+      # only a plain `//`/`/* */` counts as the reason, exactly as before.
+      - kind: line_outer_doc_comment
+      - kind: block_outer_doc_comment
 rule:
   kind: attribute_item
   regex: '^#\s*\[\s*allow\s*\('
   not:
     any:
       - regex: '\breason\s*='
+      # A comment that sits between attributes, inside the `attributes` node.
       - follows:
           kind: line_comment
           regex: '^//(?:[^/!]|\s*$)'
-          stopBy:
-            not:
-              any:
-                - kind: line_comment
-                - kind: block_comment
-                - kind: attribute_item
+          stopBy: { not: { matches: attribute-or-comment } }
       - follows:
           kind: block_comment
-          stopBy:
-            not:
-              any:
-                - kind: line_comment
-                - kind: block_comment
-                - kind: attribute_item
+          stopBy: { not: { matches: attribute-or-comment } }
+      # A comment that sits before the item that owns the attribute. The
+      # attribute is a child of `attributes`, so hop to `attributes`, then to
+      # the owning item, and look back from the item.
+      - inside:
+          kind: attributes
+          inside:
+            follows:
+              kind: line_comment
+              regex: '^//(?:[^/!]|\s*$)'
+              stopBy: { not: { matches: attribute-or-comment } }
+      - inside:
+          kind: attributes
+          inside:
+            follows:
+              kind: block_comment
+              stopBy: { not: { matches: attribute-or-comment } }

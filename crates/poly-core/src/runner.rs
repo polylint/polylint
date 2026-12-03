@@ -755,7 +755,7 @@ fn open_cache(config: &Config, enabled: bool) -> anyhow::Result<ResultCache> {
 
 /// Size the global pool once. A rooted run brings a pool of its own ([`rooted`]).
 fn configure_pool(opts: &RunOptions) {
-    if opts.root.is_none() {
+    if !rooted::owns_pool(opts) {
         configure_global_pool(opts.jobs);
     }
 }
