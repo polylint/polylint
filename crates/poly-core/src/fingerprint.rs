@@ -228,4 +228,42 @@ mod tests {
             "the reported root and the hashed rules.dirs must not carry a host separator"
         );
     }
+
+    /// The fingerprint is a digest of the resolved config table, so a config held in memory must
+    /// hash exactly like the same document on disk. Otherwise two ways of asking the same question
+    /// would memoize under different keys.
+    #[test]
+    fn an_in_memory_config_hashes_like_the_file_it_mirrors() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let src = r#"
+extends = ["./base.toml"]
+[defaults]
+line_length = 97
+[rules]
+dirs = [".poly/rules"]
+"#;
+        let path = dir.path().join("poly.toml");
+        std::fs::write(&path, src).expect("write");
+        std::fs::write(dir.path().join("base.toml"), "[discovery]\nexclude = [\"gen/**\"]\n").expect("write");
+        std::fs::create_dir_all(dir.path().join(".poly/rules")).expect("mkdir");
+        let resolver = poly_config::LocalPathResolver;
+
+        let file_table = poly_config::PolyConfig::effective_file_table_with(&path, &resolver).expect("file table");
+        let memory_table =
+            poly_config::PolyConfig::effective_table_from_table(src.parse().unwrap(), dir.path(), &resolver)
+                .expect("in-memory table");
+        assert_eq!(file_table, memory_table, "both paths resolve the same raw table");
+
+        let file = ConfigFingerprint {
+            root: None,
+            hash: hash_table(&file_table, dir.path()),
+            withheld: Vec::new(),
+        };
+        let memory = ConfigFingerprint {
+            root: None,
+            hash: hash_table(&memory_table, dir.path()),
+            withheld: Vec::new(),
+        };
+        assert_eq!(file, memory, "the same content fingerprints the same either way");
+    }
 }

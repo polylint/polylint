@@ -9,9 +9,9 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 use crate::{
-    AdrArgs, CacheArgs, ComponentsArgs, ConfigArgs, DoctorArgs, FmtArgs, GlobalArgs, HooksArgs, LintArgs, LockArgs,
-    MigrateArgs, RulesArgs, TrustArgs, run_adr, run_cache, run_components, run_config, run_doctor, run_fmt, run_hooks,
-    run_lint, run_lock, run_migrate, run_rules, run_trust,
+    AdrArgs, CacheArgs, ComponentsArgs, ConfigArgs, DoctorArgs, FetchArgs, FmtArgs, GlobalArgs, HooksArgs, LintArgs,
+    LockArgs, MetricsArgs, MigrateArgs, RulesArgs, TrustArgs, run_adr, run_cache, run_components, run_config,
+    run_doctor, run_fetch, run_fmt, run_hooks, run_lint, run_lock, run_metrics, run_migrate, run_rules, run_trust,
 };
 use clap::{Parser, Subcommand};
 
@@ -48,6 +48,12 @@ enum Command {
     Lint(LintArgs),
     /// Format files (dry-run by default; use --fix to write in place).
     Fmt(FmtArgs),
+    /// Print per-symbol metrics (length, parameters, complexity, nesting) for every file.
+    ///
+    /// Every function and type is listed, whatever the `[lint.quality]` thresholds are, with the
+    /// numbers the quality findings carry for the ones over. A file in a language without a
+    /// structural model is listed with its line count only.
+    Metrics(MetricsArgs),
     /// Lint and optionally clean a commit message (reads `[commit]` from poly.toml).
     Commit(Box<crate::CommitArgs>),
     /// Run git hooks declared in `[hooks]` of poly.toml (native runner).
@@ -63,16 +69,40 @@ enum Command {
     /// Inspect and manage downloadable engine components (list / status / install / sync / prune).
     #[command(alias = "component")]
     Components(ComponentsArgs),
+    /// List or download the components and locked tools a run needs (for offline hosts and image builds).
+    Fetch(FetchArgs),
     /// Pin remote `extends` bases and Git hook sources in `poly.lock`.
     Lock(LockArgs),
     /// Allow this repository's config keys that run programs (or --revoke, --list, --show).
     Trust(TrustArgs),
-    /// Inspect the effective config and print the `poly.toml` JSON Schema.
+    /// Inspect the effective config and print the JSON Schemas (`poly.toml`, lint and format documents).
     Config(ConfigArgs),
     /// Run an MCP server over stdio (mirrors the CLI).
     Mcp(McpArgs),
     /// Report which poly is running, every poly on PATH, and the config in effect.
     Doctor(DoctorArgs),
+}
+
+impl Command {
+    /// Whether this command can reach a grammar lookup, so process-wide grammar setup must succeed
+    /// before it runs.
+    ///
+    /// The diagnostic and maintenance commands are deliberately absent: `poly doctor` and `poly
+    /// config` are how a user inspects an environment whose grammar cache is unusable, so they
+    /// must still run (and neither reads a grammar). Skipping them also keeps the cache directory,
+    /// and a mirror marker, unused by commands that never touch a grammar.
+    fn needs_grammar_cache(&self) -> bool {
+        matches!(
+            self,
+            Self::Lint(_)
+                | Self::Fmt(_)
+                | Self::Hooks(_)
+                | Self::Migrate(_)
+                | Self::Rules(_)
+                | Self::Adr(_)
+                | Self::Mcp(_)
+        )
+    }
 }
 
 /// Arguments for `poly mcp`. The server is the `mcp` component, fetched on first use, unless this
@@ -149,9 +179,22 @@ pub fn main() -> ExitCode {
     let debug = cli.global.debug;
     let mcp_config = cli.global.config.clone();
     cli.global.install();
+    // The grammar cache and mirror are process-wide, and the pack accepts a mirror only through
+    // the environment. Establish both here, after the flags are parsed (offline is known) and
+    // before any worker pool exists, so a later lookup never mutates the environment. A library
+    // embedder that calls poly_core directly must call `poly_grammar::prepare()` itself before
+    // starting threads. Commands that never read a grammar skip this, so an unusable cache root
+    // cannot stop the diagnostic commands that explain it.
+    if cli.command.needs_grammar_cache()
+        && let Err(error) = poly_grammar::prepare()
+    {
+        eprintln!("error: {error}");
+        return ExitCode::from(2);
+    }
     match cli.command {
         Command::Lint(args) => run_lint(args),
         Command::Fmt(args) => run_fmt(args),
+        Command::Metrics(args) => run_metrics(args),
         Command::Commit(args) => {
             crate::init_logging_with(debug);
             run_commit(*args)
@@ -179,6 +222,10 @@ pub fn main() -> ExitCode {
         Command::Components(args) => {
             crate::init_logging_with(debug);
             run_components(args)
+        }
+        Command::Fetch(args) => {
+            crate::init_logging_with(debug);
+            run_fetch(args)
         }
         Command::Lock(args) => {
             crate::init_logging_with(debug);
@@ -257,3 +304,21 @@ fn run_commit(args: crate::CommitArgs) -> ExitCode {
 /// Exit code when the message could not be checked (config, I/O or other failure), kept apart
 /// from `1`, which means the message was checked and rejected.
 const COMMIT_UNVERIFIED: u8 = 2;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::global::LogFormat;
+
+    /// `--log-format` is global, so it is accepted before the subcommand and after it.
+    #[test]
+    fn log_format_is_a_global_flag() {
+        let before = Cli::try_parse_from(["poly", "--log-format", "json", "lint", "."]).expect("parse");
+        assert_eq!(before.global.log_format, LogFormat::Json);
+        let after = Cli::try_parse_from(["poly", "lint", "--log-format", "json", "."]).expect("parse");
+        assert_eq!(after.global.log_format, LogFormat::Json);
+        let default = Cli::try_parse_from(["poly", "lint", "."]).expect("parse");
+        assert_eq!(default.global.log_format, LogFormat::Text);
+        assert!(Cli::try_parse_from(["poly", "--log-format", "yaml", "lint", "."]).is_err());
+    }
+}

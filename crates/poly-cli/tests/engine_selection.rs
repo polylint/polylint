@@ -142,6 +142,32 @@ fn a_toml_file_needs_the_web_component_which_a_lockless_build_cannot_serve() {
     assert!(text.contains("incompatible: web"), "{text}");
 }
 
+/// With `--on-missing skip` a build that embeds no lock skips the files a component would serve, instead of
+/// failing them, so a bundled release binary can still gate a tree that holds such files.
+#[test]
+fn on_missing_skip_skips_a_component_a_lockless_build_cannot_serve() {
+    let dir = repo_with_poly_toml();
+    let output = poly(
+        dir.path(),
+        &[
+            "lint",
+            "--no-cache",
+            "--workspace",
+            "never",
+            "--on-missing",
+            "skip",
+            ".",
+        ],
+    );
+    let text = combined(&output);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "only the unused import is reported: {text}"
+    );
+    assert!(text.contains("F401"), "{text}");
+}
+
 /// A component whose every engine is skipped is not needed, so nothing asks the missing lock for it.
 // Needs engine components a lockless core test build cannot fetch; the full build covers it.
 #[cfg(feature = "all-engines")]

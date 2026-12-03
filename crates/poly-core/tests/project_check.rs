@@ -60,11 +60,7 @@ impl ProjectAnalysis for Synthetic {
                 if let Some(at) = line.find(MARKER) {
                     let mut found = finding(index as u32 + 1);
                     // The edit deletes the marker, so a `--fix` run resolves the finding.
-                    found.fix = vec![Edit {
-                        start_byte: offset + at,
-                        end_byte: offset + at + MARKER.len(),
-                        replacement: String::new(),
-                    }];
+                    found.fix = vec![Edit::new(offset + at, offset + at + MARKER.len(), String::new())];
                     diagnostics.push(found);
                 }
                 offset += line.len();
@@ -78,22 +74,18 @@ impl ProjectAnalysis for Synthetic {
 }
 
 fn finding(line: u32) -> Diagnostic {
-    Diagnostic {
-        engine: ENGINE.to_owned(),
-        code: Some(CODE.to_owned()),
-        severity: Severity::Warning,
-        title: "flagged by the project check".to_owned(),
-        description: None,
-        span: Some(Span {
+    finding_for(ENGINE, "flagged by the project check", line)
+}
+
+fn finding_for(engine: &str, title: &str, line: u32) -> Diagnostic {
+    Diagnostic::new(engine, Severity::Warning, title)
+        .with_code(CODE.to_owned())
+        .with_span(Span {
             start_line: line,
             start_col: 1,
             end_line: line,
             end_col: 2,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: BTreeMap::new(),
-    }
+        })
 }
 
 fn write(root: &Path, name: &str, contents: &str) -> PathBuf {
@@ -217,7 +209,7 @@ fn inline_allow_directive_suppresses_a_project_finding() {
             .iter()
             .find(|s| s.path == allowed)
             .expect("the suppressed project finding is recorded");
-        assert_eq!(record.code.as_deref(), Some(CODE));
+        assert_eq!(record.code(), Some(CODE));
         assert_eq!(record.reason, SuppressionReason::InlineSuppression);
     });
 }
@@ -627,11 +619,7 @@ mod tree {
     }
 
     fn code(code: &str, line: u32) -> Diagnostic {
-        Diagnostic {
-            code: Some(code.to_owned()),
-            engine: TREE.to_owned(),
-            ..finding(line)
-        }
+        finding_for(TREE, "flagged by the project check", line).with_code(code.to_owned())
     }
 
     /// A project with a three-record log, a stray file in it, and Markdown outside it.
@@ -998,14 +986,12 @@ mod fix_passes {
                 let found: Vec<Diagnostic> = file
                     .content
                     .match_indices(self.marker)
-                    .map(|(at, _)| Diagnostic {
-                        engine: self.name.to_owned(),
-                        fix: vec![Edit {
-                            start_byte: at,
-                            end_byte: at + self.marker.len(),
-                            replacement: String::new(),
-                        }],
-                        ..finding(1)
+                    .map(|(at, _)| {
+                        finding_for(self.name, "flagged by the project check", 1).with_fix(vec![Edit::new(
+                            at,
+                            at + self.marker.len(),
+                            String::new(),
+                        )])
                     })
                     .collect();
                 if !found.is_empty() {
@@ -1049,13 +1035,8 @@ mod fix_passes {
                 let mut found = Vec::new();
                 for (index, line) in file.content.split_inclusive('\n').enumerate() {
                     let text = line.trim_end();
-                    let fix = |replacement: &str, end: usize| {
-                        vec![Edit {
-                            start_byte: offset,
-                            end_byte: offset + end,
-                            replacement: replacement.to_owned(),
-                        }]
-                    };
+                    let fix =
+                        |replacement: &str, end: usize| vec![Edit::new(offset, offset + end, replacement.to_owned())];
                     let edits = match text {
                         _ if text.starts_with("DROP") => Some(fix("", line.len())),
                         "a" => Some(fix("b", 1)),
@@ -1064,12 +1045,7 @@ mod fix_passes {
                         _ => None,
                     };
                     if let Some(fix) = edits {
-                        found.push(Diagnostic {
-                            engine: "line-check".to_owned(),
-                            title: text.to_owned(),
-                            fix,
-                            ..finding(index as u32 + 1)
-                        });
+                        found.push(finding_for("line-check", text, index as u32 + 1).with_fix(fix));
                     }
                     offset += line.len();
                 }
@@ -1242,10 +1218,7 @@ mod fix_passes {
                 .iter()
                 .filter(|file| file.content.contains("WATCH"))
                 .map(|file| {
-                    let found = Diagnostic {
-                        engine: self.name.to_owned(),
-                        ..finding(1)
-                    };
+                    let found = finding_for(self.name, "flagged by the project check", 1);
                     (file.path.clone(), vec![found])
                 })
                 .collect())
@@ -1506,21 +1479,15 @@ mod whole_tree {
                 .map(|f| {
                     (
                         f.path.clone(),
-                        vec![Diagnostic {
-                            engine: self.name.to_owned(),
-                            title: title.clone(),
-                            fix: self
-                                .fix_marker
-                                .and_then(|marker| f.content.find(marker).map(|at| (at, marker.len())))
-                                .map(|(at, len)| Edit {
-                                    start_byte: at,
-                                    end_byte: at + len,
-                                    replacement: String::new(),
-                                })
-                                .into_iter()
-                                .collect(),
-                            ..finding(1)
-                        }],
+                        vec![
+                            finding_for(self.name, &title, 1).with_fix(
+                                self.fix_marker
+                                    .and_then(|marker| f.content.find(marker).map(|at| (at, marker.len())))
+                                    .map(|(at, len)| Edit::new(at, at + len, String::new()))
+                                    .into_iter()
+                                    .collect(),
+                            ),
+                        ],
                     )
                 })
                 .collect())

@@ -29,6 +29,16 @@ pub(super) fn platform() -> String {
     format!("{os}-{}", std::env::consts::ARCH)
 }
 
+/// The catalog's platform key for a Rust target triple (`aarch64-apple-darwin` is `darwin-aarch64`), or
+/// `None` for an operating system the catalog has no key for.
+pub(super) fn platform_of_triple(triple: &str) -> Option<String> {
+    let arch = triple.split('-').next().filter(|arch| !arch.is_empty())?;
+    let os = ["darwin", "linux", "windows"]
+        .into_iter()
+        .find(|os| triple.split('-').skip(1).any(|part| part == *os))?;
+    Some(format!("{os}-{arch}"))
+}
+
 /// The asset of `release` for this host, falling back to the platform-neutral
 /// `any` entry.
 pub(super) fn asset_for(release: &Release) -> Option<&Asset> {

@@ -668,17 +668,12 @@ impl RecipeTool {
         if finding.fixable && self.can_fix() {
             metadata.insert(FIXABLE.to_owned(), "1".to_owned());
         }
-        Diagnostic {
-            engine: self.tool.name.clone(),
-            code: finding.code.clone(),
-            severity: finding.severity,
-            title,
-            description: (!rest.is_empty()).then(|| rest.join("\n")),
-            span,
-            url: finding.url.clone(),
-            fix: Vec::new(),
-            metadata,
-        }
+        Diagnostic::new(self.tool.name.clone(), finding.severity, title)
+            .with_code(finding.code.clone())
+            .with_description((!rest.is_empty()).then(|| rest.join("\n")))
+            .with_span(span)
+            .with_url(finding.url.clone())
+            .with_metadata(metadata)
     }
 
     /// For files the tool says it can fix, run its fixer on a scratch copy and
@@ -706,11 +701,7 @@ impl RecipeTool {
             if let Ok(Some(new)) = outcome
                 && let Some(first) = diags.iter_mut().find(|d| d.metadata.contains_key(FIXABLE))
             {
-                first.fix = vec![Edit {
-                    start_byte: 0,
-                    end_byte: members[index].src.content.len(),
-                    replacement: new,
-                }];
+                first.set_fix(vec![Edit::new(0, members[index].src.content.len(), new)]);
             }
             for diag in diags.iter_mut() {
                 diag.metadata.remove(FIXABLE);

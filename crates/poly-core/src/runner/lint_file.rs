@@ -11,7 +11,7 @@ use super::ctx::LintCtx;
 use super::edits::apply_edits;
 use super::fast::{Outcome, Probe, Resolution, lint_skip_reason, replayed_lint_result};
 use super::generated::{invalid_utf8_result, lint_skip_result};
-use super::lint_pass::{LintPass, lint_content};
+use super::lint_pass::{LintPass, PassInputs, lint_content};
 use super::plan::EnginePlan;
 use super::skips::{BINARY_SKIP, GENERATED_SKIP, LOCKFILE_SKIP, is_lock_file};
 use super::types::LintResult;
@@ -203,7 +203,15 @@ fn read_input(
     {
         return Ok(ControlFlow::Break(lint_skip_result(f, &skip)));
     }
-    let bytes = std::fs::read(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    let bytes = crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    if !crate::source_tree::has_filesystem()
+        && let Some(skip) = ctx
+            .setup
+            .size_limits
+            .skip_reason(f.config_id, Some(bytes.len() as u64), &f.path)
+    {
+        return Ok(ControlFlow::Break(lint_skip_result(f, &skip)));
+    }
     // Asked before the decode, because the decode cannot tell the two apart:
     // a compiled artifact and a corrupted source file both fail
     // `String::from_utf8`, and only the second is something to report.
@@ -243,10 +251,13 @@ fn run_engines(
         f,
         engine_plans,
         original,
-        ctx.collect_debug,
         &reuse,
-        probe.is_some(),
-        ctx.prefilled,
+        PassInputs {
+            collect_debug: ctx.collect_debug,
+            keep: probe.is_some(),
+            prefilled: ctx.prefilled,
+            timings: ctx.timings,
+        },
     )?;
     let mut suppressed: Vec<SuppressedDiagnostic> = Vec::new();
     let directives = Suppressions::parse(original);
@@ -279,14 +290,25 @@ fn apply_fixes(
             .pass
             .diagnostics
             .iter()
-            .filter(|d| !d.fix.is_empty())
-            .map(|d| d.fix.as_slice())
+            .map(|d| d.applicable_edits(ctx.unsafe_fixes))
+            .filter(|edits| !edits.is_empty())
             .collect();
         match apply_edits(&content, &edit_groups) {
             Some((next, applied)) if next != content => {
                 content = next;
                 fixed += applied;
-                let next = lint_content(f, engine_plans, &content, ctx.collect_debug, &[], false, ctx.prefilled)?;
+                let next = lint_content(
+                    f,
+                    engine_plans,
+                    &content,
+                    &[],
+                    PassInputs {
+                        collect_debug: ctx.collect_debug,
+                        keep: false,
+                        prefilled: ctx.prefilled,
+                        timings: ctx.timings,
+                    },
+                )?;
                 linted.pass.diagnostics = next.diagnostics;
                 filter.apply(
                     &Suppressions::parse(&content),

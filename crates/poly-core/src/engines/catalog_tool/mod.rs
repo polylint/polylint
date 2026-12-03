@@ -27,7 +27,7 @@
 //! native backends — the catalog tier trades fidelity for breadth.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -49,12 +49,15 @@ mod batch_select;
 mod config_salt;
 mod file_filter;
 mod lock;
+mod probe;
 mod recipe;
 
 pub use self::lock::{lock_satisfies, lock_tool, lockable_tools};
+pub use self::recipe::{ToolArtifact, plan_locked_tool};
 
 use self::batch_select::{scatter, select};
 use self::file_filter::FileFilter;
+use self::probe::probe_binary;
 pub(crate) use self::recipe::locate_or_install;
 use self::recipe::{RecipeTool, Role};
 
@@ -202,6 +205,12 @@ fn quoted_argv(tool: &Tool, arguments: &[String]) -> String {
     line
 }
 
+/// Rule code of the file-level finding a recipe-less tool produces when it fails a file.
+const FAILED_CODE: &str = "failed";
+
+/// Shape of a recipe-less tool's findings, folded into the cache-key version so older cached results are not served.
+const FINDING_SHAPE: u32 = 2;
+
 /// Maximum number of bytes of a failing linter's output surfaced in the
 /// file-level diagnostic message, so a chatty tool cannot flood the report.
 const MAX_SNIPPET_LEN: usize = 2000;
@@ -228,52 +237,6 @@ enum Mode {
     Format,
     /// Reports findings without mutating the file (`poly lint`).
     Lint,
-}
-
-/// Per-process cache of `binary name -> Some(version) | None (absent)`.
-fn probe_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// Probe a binary's presence (and best-effort version), memoised for the process
-/// lifetime. `None` means the binary is not on `PATH`.
-fn probe_binary(binary: &str) -> Option<String> {
-    if let Some(cached) = probe_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(binary)
-    {
-        return cached.clone();
-    }
-    let result = which::which(binary).ok().map(|_| version_of(binary));
-    probe_cache()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(binary.to_string(), result.clone());
-    result
-}
-
-/// Best-effort `--version` string for a present binary; `"found"` when the tool
-/// does not answer `--version`.
-fn version_of(binary: &str) -> String {
-    crate::tool_run::run(
-        Command::new(binary).arg("--version"),
-        binary,
-        None,
-        crate::tool_run::Budget::Probe,
-    )
-    .ok()
-    .map(|out| {
-        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if stdout.is_empty() {
-            String::from_utf8_lossy(&out.stderr).trim().to_string()
-        } else {
-            stdout
-        }
-    })
-    .filter(|version| !version.is_empty())
-    .unwrap_or_else(|| "found".to_string())
 }
 
 /// A catalog tool wired as an [`Engine`] for one enabled `[tools.<name>]`,
@@ -448,7 +411,7 @@ impl CatalogToolEngine {
         }
         let filter = FileFilter::catalog(&tool.path_globs);
         let version = format!(
-            "{CATALOG_VERSION_PREFIX}{}:{}:mode={mode:?}:stdin={stdin}:args={arguments:?}:env={env:?}:root={root:?}:{}",
+            "{CATALOG_VERSION_PREFIX}{}:{}:mode={mode:?}:stdin={stdin}:args={arguments:?}:env={env:?}:root={root:?}:shape={FINDING_SHAPE}:{}",
             tool.name,
             probe.as_deref().unwrap_or("absent"),
             filter.key(),
@@ -518,6 +481,11 @@ impl CatalogToolEngine {
 impl Engine for CatalogToolEngine {
     fn name(&self) -> &'static str {
         &self.tool.name
+    }
+
+    /// A catalog tool runs a binary over a real file or directory (ADR 0102).
+    fn needs_filesystem(&self) -> bool {
+        true
     }
 
     fn languages(&self) -> &'static [Language] {
@@ -890,8 +858,9 @@ impl CatalogToolEngine {
 
     /// Map a [`LintOutcome`] to diagnostics: a passing run yields none; a failing
     /// run yields exactly one file-level [`Severity::Warning`] carrying a trimmed
-    /// snippet of the tool's output (no span, no rule code — breadth-tier
-    /// fidelity).
+    /// snippet of the tool's output. It has no span, since the tool's output is not
+    /// parsed, but carries the rule code [`FAILED_CODE`] and file-level
+    /// `granularity` metadata, so it can be suppressed, baselined and exported by rule.
     fn diagnostics_for(&self, outcome: LintOutcome) -> Vec<Diagnostic> {
         if outcome.success {
             return Vec::new();
@@ -901,17 +870,14 @@ impl CatalogToolEngine {
         } else {
             outcome.message
         };
-        vec![Diagnostic {
-            engine: self.tool.name.clone(),
-            code: None,
-            severity: Severity::Warning,
-            title: snippet,
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }]
+        vec![
+            Diagnostic::new(self.tool.name.clone(), Severity::Warning, snippet)
+                .with_code(FAILED_CODE.to_string())
+                .with_metadata(std::collections::BTreeMap::from([(
+                    "granularity".to_string(),
+                    "file".to_string(),
+                )])),
+        ]
     }
 }
 

@@ -8,6 +8,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::timings::RunTimings;
 use crate::tool_run::{ChildUsage, thread_child_usage};
 
 /// Per-file engine runtimes at or above this threshold are useful diagnostic
@@ -109,8 +110,17 @@ fn thread_cpu_time() -> Option<Duration> {
 /// call that spent its time computing is flagged as a slow backend: one that
 /// mostly waited says nothing about the backend's own cost on this file, so it
 /// is logged at `info` with every clock and what it waited on.
-pub(super) fn note_slow_engine(path: &std::path::Path, bytes: usize, engine: &'static str, time: EngineTime) {
-    crate::timings::record_engine(engine, path, time.wall, time.cpu, time.child_cpu);
+pub(super) fn note_slow_engine(
+    path: &std::path::Path,
+    bytes: usize,
+    engine: &'static str,
+    time: EngineTime,
+    timings: Option<&RunTimings>,
+) {
+    match timings {
+        Some(run) => run.record_engine(engine, path, time.wall, time.cpu, time.child_cpu),
+        None => crate::timings::record_engine(engine, path, time.wall, time.cpu, time.child_cpu),
+    }
     if time.wall < SLOW_ENGINE_DEBUG {
         return;
     }

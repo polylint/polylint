@@ -131,11 +131,7 @@ mod tests {
     use super::*;
 
     fn edit(start: usize, end: usize, rep: &str) -> Edit {
-        Edit {
-            start_byte: start,
-            end_byte: end,
-            replacement: rep.to_owned(),
-        }
+        Edit::new(start, end, rep.to_owned())
     }
     /// Two diagnostics, each with two non-overlapping edits; all four apply.
     #[test]
