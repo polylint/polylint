@@ -53,7 +53,7 @@ class RegistryArchiveTests(unittest.TestCase):
     def test_should_verify_all_real_registry_runtime_resources(self) -> None:
         """Both builders include their exact generated skill, prompt and adapter bytes."""
         self.assertEqual(self.helper.verify_wheel(self.wheel), 15)
-        self.assertEqual(self.helper.verify_npm(self.npm), 28)
+        self.assertEqual(self.helper.verify_npm(self.npm), 29)
 
     def test_should_reject_changed_runtime_dependencies_in_an_npm_archive(self) -> None:
         """A valid identity cannot mask the stale SDK dependency from Poly47."""
