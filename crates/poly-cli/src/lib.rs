@@ -101,12 +101,21 @@ pub fn init_logging_at(debug: bool, quiet: bool) {
         std::io::IsTerminal::is_terminal(&std::io::stderr()),
         std::env::var_os("NO_COLOR").is_some(),
     );
-    let _ = fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(ansi)
-        .with_writer(progress::LogWriter)
-        .try_init();
+    let _ = match global::global().log_format {
+        global::LogFormat::Text => fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_ansi(ansi)
+            .with_writer(progress::LogWriter)
+            .try_init(),
+        // One object per line: a log collector parses it, so nothing is styled and the event
+        // target is kept to say where a line came from.
+        global::LogFormat::Json => fmt()
+            .json()
+            .with_env_filter(filter)
+            .with_writer(progress::LogWriter)
+            .try_init(),
+    };
 }
 
 /// Whether log lines on stderr carry ANSI styling.
@@ -728,7 +737,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         return ExitCode::from(2);
     }
 
-    timings::print(&common);
+    timings::print(&common, run.timings.as_ref());
 
     // A file whose engine failed was not checked, so it belongs with the other
     // coverage failures in 2 — never in 1, which callers treat as "findings to
@@ -822,7 +831,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
     let spinner = progress::Progress::start("formatting", animations_enabled(common));
     let formatted = poly_core::format_run(&paths, &config, &opts, write, flags.debug);
     spinner.finish();
-    let verdict = match formatted {
+    let (verdict, run_timings) = match formatted {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
@@ -855,7 +864,8 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             };
             trust_cmd::eprint_untrusted_note();
             report_skip_budget(common, &run.skipped);
-            Verdict::of_format(&run, run_request(common).max_skips)
+            let verdict = Verdict::of_format(&run, run_request(common).max_skips);
+            (verdict, run.timings)
         }
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -863,7 +873,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         }
     };
 
-    timings::print(common);
+    timings::print(common, run_timings.as_ref());
 
     // `poly fmt` is a pure formatter: it runs only the per-file formatting tier
     // above and never the whole-project lint phase (`cargo clippy`/`-sort`/

@@ -69,6 +69,7 @@ fn run(results: Vec<LintResult>) -> LintRun {
         configs: Vec::new(),
         discovery: DiscoveryReport::default(),
         components: ComponentsReport::default(),
+        timings: None,
     }
 }
 

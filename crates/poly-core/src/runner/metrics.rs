@@ -70,7 +70,6 @@ pub fn metrics_run(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> any
 
 /// [`metrics_run`] on the calling thread's root and pool.
 fn metrics_run_here(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> anyhow::Result<MetricsRun> {
-    super::start_timings(opts);
     configure_pool(opts);
     let cache = open_cache(config, opts)?;
     let configs = build_config_set(paths, config, opts)?;

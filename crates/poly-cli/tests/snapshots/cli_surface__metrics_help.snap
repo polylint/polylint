@@ -43,20 +43,30 @@ Options:
   -j, --jobs <JOBS>
           Number of parallel jobs (default: all logical cores)
 
-      --offline
-          Never use the network: no component, grammar, catalog-tool, remote `extends` or
-          hook-source fetches. Also set by `POLY_OFFLINE=1`
+      --log-format <FORMAT>
+          How stderr log lines are rendered. `json` emits one object per line, for a log collector;
+          it changes nothing about the report on stdout
+
+          Possible values:
+          - text: Human-readable lines, coloured by `--color`
+          - json: One JSON object per line, for a log collector. Never coloured
+          
+          [default: text]
 
       --exclude <GLOB>
           Gitignore-style glob to exclude from discovery (repeatable). Merged with the config's
           `[discovery] exclude`
 
-      --trust
-          Honour this repository's config keys that run programs for this run, as if `poly trust`
-          had been run. Also set by `POLY_TRUST=1`
+      --offline
+          Never use the network: no component, grammar, catalog-tool, remote `extends` or
+          hook-source fetches. Also set by `POLY_OFFLINE=1`
 
       --include-excluded
           Measure explicitly named files or directory roots even when they match the exclude set
+
+      --trust
+          Honour this repository's config keys that run programs for this run, as if `poly trust`
+          had been run. Also set by `POLY_TRUST=1`
 
   -q, --quiet
           Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip

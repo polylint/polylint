@@ -5,7 +5,7 @@
 
 use super::batch::BatchPrefill;
 use super::ctx::FormatCtx;
-use super::lint_pass::lint_content;
+use super::lint_pass::{PassInputs, lint_content};
 use super::plan::EnginePlan;
 use super::*;
 use crate::engine::{Diagnostic, FormatOutput, SourceFile};
@@ -230,10 +230,13 @@ mod panic_containment {
             &discovered(&bad),
             &plans(),
             TRIGGER,
-            false,
             &[],
-            false,
-            &LintPrefill::default(),
+            PassInputs {
+                collect_debug: false,
+                keep: false,
+                prefilled: &LintPrefill::default(),
+                timings: None,
+            },
         )
         .expect_err("a panicking backend must surface as an error, not unwind");
 
@@ -257,6 +260,8 @@ mod panic_containment {
         let limits = SizeLimits::default();
         let prefilled = BatchPrefill::default();
         let ctx = FormatCtx {
+            events: None,
+            timings: None,
             plan: &plan,
             cache: &cache,
             write: false,
@@ -292,10 +297,13 @@ mod panic_containment {
                     &discovered(&directory.path().join(name)),
                     &plans,
                     content,
-                    false,
                     &[],
-                    false,
-                    &LintPrefill::default(),
+                    PassInputs {
+                        collect_debug: false,
+                        keep: false,
+                        prefilled: &LintPrefill::default(),
+                        timings: None,
+                    },
                 )
             })
             .collect();
@@ -446,10 +454,13 @@ mod lint_batching {
                 &files[index],
                 &plans(&batches),
                 contents[index].1,
-                false,
                 &[],
-                false,
-                &prefilled,
+                PassInputs {
+                    collect_debug: false,
+                    keep: false,
+                    prefilled: &prefilled,
+                    timings: None,
+                },
             )
             .expect("lint")
             .diagnostics
@@ -510,10 +521,13 @@ mod lint_batching {
             &files[0],
             &plans(&batches),
             "echo \"$1\"\n",
-            false,
             &[],
-            false,
-            &prefilled,
+            PassInputs {
+                collect_debug: false,
+                keep: false,
+                prefilled: &prefilled,
+                timings: None,
+            },
         )
         .expect("lint");
         assert_eq!(titles(&pass.diagnostics), ["per-file"]);
@@ -583,10 +597,13 @@ mod shared_parse {
             &rust_file(),
             &plans(),
             content,
-            false,
             &[],
-            false,
-            &LintPrefill::default(),
+            PassInputs {
+                collect_debug: false,
+                keep: false,
+                prefilled: &LintPrefill::default(),
+                timings: None,
+            },
         )
         .expect("lint")
         .diagnostics
@@ -788,6 +805,8 @@ mod lint_cache_salt {
                 .map_or(Resolution::Unavailable, |fast| fast.resolve(&self.file));
             let prefilled = LintPrefill::default();
             let ctx = LintCtx {
+                events: None,
+                timings: None,
                 plan: &plan,
                 fix: false,
                 fix_generated: false,

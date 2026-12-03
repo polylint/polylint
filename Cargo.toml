@@ -212,7 +212,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 toml = "1.2"
 toml_edit = "0.25"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }
 tree-sitter = "0.27"
 tree-sitter-language-pack = "1.28"
 ty_module_resolver = "=0.0.21"
