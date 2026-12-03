@@ -28,5 +28,20 @@ class AfterDriftTest(unittest.TestCase):
         self.assertEqual(repos.after_drift(run_with(1, doc)), ["a.rs"])
 
 
+class PolyArgvTest(unittest.TestCase):
+    def test_every_phase_carries_the_on_missing_choice(self):
+        for on_missing in ("fail", "skip"):
+            ctx = {"poly": "/bin/poly", "on_missing": on_missing}
+            with self.subTest(on_missing=on_missing):
+                self.assertEqual(
+                    repos.poly_argv(ctx, "lint", "--format", "json", "."),
+                    ["/bin/poly", "lint", "--on-missing", on_missing, "--format", "json", "."],
+                )
+                self.assertEqual(
+                    repos.poly_argv(ctx, "fmt", "--fix", "."),
+                    ["/bin/poly", "fmt", "--on-missing", on_missing, "--fix", "."],
+                )
+
+
 if __name__ == "__main__":
     unittest.main()

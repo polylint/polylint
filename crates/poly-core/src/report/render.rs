@@ -21,7 +21,7 @@ pub struct RenderError {
 }
 
 impl RenderError {
-    fn new(format: &'static str, source: impl std::fmt::Display) -> Self {
+    pub(super) fn new(format: &'static str, source: impl std::fmt::Display) -> Self {
         Self {
             format,
             message: source.to_string(),

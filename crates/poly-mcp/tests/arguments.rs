@@ -89,7 +89,7 @@ async fn check_refuses_every_spelling_of_a_write_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("a.py");
     std::fs::write(&file, UNFORMATTED).unwrap();
-    for key in ["apply", "fix", "write", "fix_generated"] {
+    for key in ["apply", "fix", "write", "fix_generated", "unsafe_fixes"] {
         let result = call("check", json!({ "kind": "format", "paths": [file], key: true })).await;
         let message = usage(&result);
         assert!(message.contains(&format!("`{key}`")), "{message}");

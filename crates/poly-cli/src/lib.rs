@@ -16,6 +16,7 @@ use crate::missing_paths::reject_missing_paths;
 pub mod adr_cmd;
 pub mod auto_lock;
 pub mod cache_cmd;
+mod changed_since;
 pub mod cli;
 pub mod commit;
 mod component_notes;
@@ -23,10 +24,12 @@ pub mod components_cmd;
 pub mod config_cmd;
 pub mod config_sources;
 pub mod doctor;
+pub mod fetch_cmd;
 pub mod global;
 pub mod hooks;
 pub mod lock_cmd;
 pub mod mcp_cmd;
+pub mod metrics_cmd;
 pub mod migrate;
 mod missing_paths;
 pub mod polylock;
@@ -43,10 +46,12 @@ pub use commit::{CommitArgs, run_commit_lint};
 pub use components_cmd::{ComponentsArgs, run_components};
 pub use config_cmd::{ConfigArgs, run_config};
 pub use doctor::{DoctorArgs, run_doctor};
+pub use fetch_cmd::{FetchArgs, run_fetch};
 pub use global::{ColorChoice, GlobalArgs, OnMissing, global, offline};
 pub use hooks::{HooksArgs, run_hooks};
 pub use lock_cmd::{LockArgs, run_lock};
 pub use mcp_cmd::run_mcp;
+pub use metrics_cmd::{MetricsArgs, run_metrics};
 pub use migrate::{MigrateArgs, run_migrate};
 pub use poly_host_services::workspace_coverage;
 pub use rules_cmd::{RulesArgs, run_rules};
@@ -125,6 +130,27 @@ pub enum OutputFormat {
     Json,
     /// TOON (Token-Oriented Object Notation).
     Toon,
+    /// SARIF 2.1.0, for `poly lint` only.
+    Sarif,
+}
+
+impl OutputFormat {
+    /// The error for a command that does not write SARIF, or `Ok` for any other format.
+    ///
+    /// `OutputFormat` is shared by every command with a `--format` flag, but a SARIF log describes
+    /// lint findings only; the other commands call this before they render.
+    ///
+    /// # Errors
+    ///
+    /// When the format is [`OutputFormat::Sarif`].
+    pub fn reject_sarif(self, command: &str) -> anyhow::Result<()> {
+        match self {
+            Self::Sarif => anyhow::bail!(
+                "`--format sarif` is only supported by `poly lint`, not `poly {command}`; use pretty, json or toon"
+            ),
+            Self::Pretty | Self::Json | Self::Toon => Ok(()),
+        }
+    }
 }
 
 /// Flags shared by `lint` and `fmt`.
@@ -132,6 +158,23 @@ pub enum OutputFormat {
 pub struct CommonArgs {
     /// Files or directories to process (default: current directory).
     pub paths: Vec<PathBuf>,
+
+    /// Only process the files changed since this revision: those changed between
+    /// `merge-base(REV, --to)` and `--to` (default `HEAD`), kept only where normal
+    /// discovery would reach them (excludes, generated files and per-file ignores apply).
+    ///
+    /// Committed changes only: staged, unstaged and untracked edits are not in the range.
+    /// A renamed file counts as its new path and a deleted file is not processed. A range
+    /// that changed nothing exits 0 with a note. Outside a git repository, with a revision
+    /// that does not resolve, or in a shallow clone missing the revision or a merge base,
+    /// the run exits 2 instead of processing everything. The run is path-scoped, so the
+    /// whole-project phase is skipped unless `--workspace always` is given.
+    #[arg(long, value_name = "REV", conflicts_with = "paths")]
+    pub changed_since: Option<String>,
+
+    /// End of the `--changed-since` range (default `HEAD`).
+    #[arg(long, value_name = "REV", requires = "changed_since")]
+    pub to: Option<String>,
 
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
@@ -324,6 +367,16 @@ pub struct LintArgs {
     #[arg(long, value_enum, default_value_t = WorkspaceMode::Auto, value_name = "WHEN")]
     pub workspace: WorkspaceMode,
 
+    /// With `--fix`, also apply fixes the engine marks unsafe: they can change what the code does, so
+    /// review the result.
+    ///
+    /// Without it `--fix` applies safe fixes, and also any unsafe fix an engine enables through its own
+    /// `unsafe_fixes` option. With it, the flag also applies unsafe fixes for this run, overriding that
+    /// option; without it the option keeps its meaning. A fix an engine only suggests is never applied.
+    /// A finding offers alternative fixes: at most one is applied.
+    #[arg(long, requires = "fix")]
+    pub unsafe_fixes: bool,
+
     /// Flags shared with `poly fmt`.
     #[command(flatten)]
     pub common: CommonArgs,
@@ -352,6 +405,7 @@ pub struct FmtArgs {
 pub fn run_lint(args: LintArgs) -> ExitCode {
     let no_workspace = args.workspace == WorkspaceMode::Never;
     let force_workspace = args.workspace == WorkspaceMode::Always;
+    let unsafe_fixes = args.unsafe_fixes;
     let common = args.common;
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
@@ -365,6 +419,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         Ok(triple) => triple,
         Err(code) => return code,
     };
+    opts.unsafe_fixes = unsafe_fixes;
 
     // Explicit paths scope the run. Without this, `poly lint some/file.py` looks
     // like a sub-second operation but escalates to an unbounded whole-workspace
@@ -376,7 +431,8 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // path-scoped meant a repo whose CI ran `poly lint .` quietly got the weaker
     // check for several sessions and reported itself clean on that basis —
     // silent under-checking, the expensive failure direction.
-    let narrowed_to_paths = !common.paths.is_empty() && !any_path_is_workspace_root(&common.paths);
+    let narrowed_to_paths =
+        common.changed_since.is_some() || (!common.paths.is_empty() && !any_path_is_workspace_root(&common.paths));
     let path_scoped = narrowed_to_paths && !force_workspace;
     // Loaded *before* the per-file run, not after it: the per-file tier decides
     // there and then whether a file's language went unlinted, and a run that is
@@ -421,8 +477,9 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // A run over a large repository prints nothing for ten seconds or more,
     // which reads as a hang. The indicator is transient, stderr-only, and never
     // reaches the worker threads — see `progress`.
+    let mut phase_error: Option<String> = None;
     let mut workspace_plan = workspace_plan;
-    let (run, overlapped_phase) = workspace_phase::overlapped(
+    let (run, mut overlapped_phase) = workspace_phase::overlapped(
         workspace_config.filter(|_| overlap_phase),
         &mut workspace_plan,
         &phase_options,
@@ -442,11 +499,39 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         }
     };
     let results = &run.results;
+    let mut sarif_deferred = false;
+
+    // A structured document must hold the phase's result, so the phase finishes
+    // before the document is written; the human report keeps its order (per-file
+    // report first, phase block after).
+    let mut executed = match (pretty, workspace_config) {
+        (false, Some(config)) => {
+            let phase = poly_core::timings::phase("whole-project phase");
+            let outcome = workspace_phase::execute(
+                config,
+                workspace_plan.take(),
+                overlapped_phase.take(),
+                &phase_options,
+                animations_enabled(&common),
+            );
+            drop(phase);
+            Some(outcome)
+        }
+        _ => None,
+    };
+    let document = || {
+        let report = executed
+            .as_ref()
+            .and_then(|outcome| outcome.as_ref().ok())
+            .and_then(|outcome| outcome.document_report(common.fix));
+        poly_core::report::LintDocument::from_run_with_budget(&run, run_request(&common).max_skips)
+            .with_whole_project(report)
+    };
 
     let _ = match common.format {
         OutputFormat::Pretty => report::report_lint_pretty_run(&run, verbosity),
         OutputFormat::Json => {
-            if let Err(code) = emit_structured(report::report_lint_json_run(&run)) {
+            if let Err(code) = emit_structured(report::render_json(&document())) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
@@ -456,13 +541,19 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
         OutputFormat::Toon => {
-            if let Err(code) = emit_structured(report::report_lint_toon_run(&run)) {
+            if let Err(code) = emit_structured(report::render_toon(&document())) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
             report::eprint_skip_note(&run.skipped, verbosity);
             report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
             report::eprint_lint_errors(&run.errors);
+            results.iter().map(|r| r.diagnostics.len()).sum()
+        }
+        OutputFormat::Sarif => {
+            // Deferred until the whole-project phase has run: its failure belongs in the
+            // invocation, and on `--fix` the phase runs after the per-file tier reports.
+            sarif_deferred = true;
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
     };
@@ -503,24 +594,57 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
                      (and not filtered by [discovery] exclude)"
                 );
             }
-            let phase = poly_core::timings::phase("whole-project phase");
-            let outcome = workspace_phase::run(
-                config,
-                workspace_plan,
-                overlapped_phase,
-                &phase_options,
-                animations_enabled(&common),
-            );
-            drop(phase);
-            match outcome {
+            let outcome = executed.take().unwrap_or_else(|| {
+                let phase = poly_core::timings::phase("whole-project phase");
+                let outcome = workspace_phase::execute(
+                    config,
+                    workspace_plan.take(),
+                    overlapped_phase.take(),
+                    &phase_options,
+                    animations_enabled(&common),
+                );
+                drop(phase);
+                outcome
+            });
+            match outcome.map(|outcome| workspace_phase::render(&outcome, &phase_options)) {
                 Ok(ok) => ok,
                 Err(e) => {
                     eprintln!("error: whole-project lint phase failed: {e:#}");
-                    return ExitCode::from(2);
+                    phase_error = Some(format!("{e:#}"));
+                    false
                 }
             }
         }
     };
+
+    if sarif_deferred {
+        let root = match std::env::current_dir() {
+            Ok(root) => root,
+            Err(error) => {
+                eprintln!("error: cannot resolve the working directory for SARIF paths: {error}");
+                return ExitCode::from(EXIT_NOT_VERIFIED);
+            }
+        };
+        let context = report::SarifContext {
+            tool_version: env!("CARGO_PKG_VERSION"),
+            root: &root,
+            execution_successful: !matches!(
+                Verdict::of_lint(&run, run_request(&common).max_skips),
+                Verdict::NotVerified(_)
+            ),
+            phase_error: phase_error.as_deref(),
+        };
+        if let Err(code) = emit_structured(report::report_lint_sarif_run(&run, &context)) {
+            return ExitCode::from(code);
+        }
+        report::eprint_discovery_note(&run.discovery, verbosity);
+        report::eprint_skip_note(&run.skipped, verbosity);
+        report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
+        report::eprint_lint_errors(&run.errors);
+    }
+    if phase_error.is_some() {
+        return ExitCode::from(2);
+    }
 
     timings::print(&common);
 
@@ -578,6 +702,10 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_VERIFIED);
     }
     let common = &args.common;
+    if let Err(error) = common.format.reject_sarif("fmt") {
+        eprintln!("error: {error}");
+        return ExitCode::from(2);
+    }
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
@@ -599,9 +727,12 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
+                OutputFormat::Sarif => unreachable!("rejected before the run"),
                 OutputFormat::Pretty => report::report_format_pretty_run(&run, !write, verbosity),
                 OutputFormat::Json => {
-                    if let Err(code) = emit_structured(report::report_format_json_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_json(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);
@@ -611,7 +742,9 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
                     run.results.iter().filter(|r| r.changed).count()
                 }
                 OutputFormat::Toon => {
-                    if let Err(code) = emit_structured(report::report_format_toon_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_toon(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);
@@ -686,6 +819,7 @@ fn run_request(common: &CommonArgs) -> RunRequest {
         no_cache: common.no_cache,
         jobs: common.jobs,
         fix_generated: common.fix_generated,
+        unsafe_fixes: false,
         debug: global().debug,
     }
 }
@@ -702,13 +836,35 @@ fn prepare(common: &CommonArgs) -> Result<(Vec<PathBuf>, Config, RunOptions), Ex
 fn prepare_with_poly(
     common: &CommonArgs,
 ) -> Result<(Vec<PathBuf>, Config, RunOptions, poly_config::PolyConfig), ExitCode> {
-    let paths = if common.paths.is_empty() {
+    // `--changed-since` narrows a run to the paths a revision range touched; a named path list
+    // still wins over it, which is what the caller typed.
+    let named = match changed_since::selected_paths(common)? {
+        Some(changed) if common.paths.is_empty() => changed,
+        _ => common.paths.clone(),
+    };
+    let (paths, config, mut opts, poly_config) = prepare_request(&named, &common.set, run_request(common))?;
+    // `--set discovery.generated=…` reaches every config through `poly_config`, so `generated`
+    // stays unset here; `externally_linted_languages` is filled in by `run_lint` once it knows
+    // whether the whole-project phase runs.
+    opts.timings = timings::requested(common);
+    Ok((paths, config, opts, poly_config))
+}
+
+/// The paths a run covers (the current directory when none are named), the loaded config and the
+/// run options `request` stands for, with the `--set` overrides in `sets` installed. On a missing
+/// path, a bad override or a config failure, the exit code to propagate.
+fn prepare_request(
+    named: &[PathBuf],
+    sets: &[String],
+    request: RunRequest,
+) -> Result<(Vec<PathBuf>, Config, RunOptions, poly_config::PolyConfig), ExitCode> {
+    let paths = if named.is_empty() {
         vec![PathBuf::from(".")]
     } else {
-        common.paths.clone()
+        named.to_vec()
     };
     reject_missing_paths(&paths)?;
-    install_set_overrides(&common.set)?;
+    install_set_overrides(sets)?;
     // Build the remote `extends` resolver rooted at the repository so both the
     // top-level load and the runner's nested-config resolution honor shared bases.
     let resolver = match config_sources::repo_root().and_then(|root| RemoteExtendsResolver::new(&root)) {
@@ -727,11 +883,7 @@ fn prepare_with_poly(
     };
     let config = Config::from(poly_config.clone());
     let resolver: std::sync::Arc<dyn BaseConfigResolver> = resolver;
-    let mut opts = run_options(&run_request(common), &config, Some(resolver));
-    // `--set discovery.generated=…` reaches every config through `poly_config`, so `generated`
-    // stays unset here; `externally_linted_languages` is filled in by `run_lint` once it knows
-    // whether the whole-project phase runs.
-    opts.timings = timings::requested(common);
+    let opts = run_options(&request, &config, Some(resolver));
     Ok((paths, config, opts, poly_config))
 }
 
@@ -831,17 +983,7 @@ mod tests {
     }
 
     fn diag(severity: Severity) -> Diagnostic {
-        Diagnostic {
-            engine: "test".to_string(),
-            code: None,
-            severity,
-            title: "test finding".to_string(),
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }
+        Diagnostic::new("test", severity, "test finding")
     }
 
     fn result(diagnostics: Vec<Diagnostic>) -> LintResult {

@@ -128,6 +128,13 @@ pub(crate) fn merge_extends(
     }
     let mut merged = toml::Table::new();
     for source in &sources {
+        // A remote base would fetch over the network, which a sandboxed run must not do.
+        if crate::sandbox::enabled() && source.git.is_some() {
+            bail!(
+                "sandbox mode: refusing remote `extends` base {:?} of {declared_by}",
+                source.display_id()
+            );
+        }
         let base_path = resolver
             .resolve(source, declaring_dir)
             .with_context(|| format!("resolving `extends` base {:?} of {declared_by}", source.display_id()))?;

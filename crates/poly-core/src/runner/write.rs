@@ -46,6 +46,7 @@ fn resolve_target(path: &Path) -> PathBuf {
 fn write_resolved(path: &Path, contents: &str, expected: Option<&str>) -> anyhow::Result<()> {
     use std::io::Write as _;
 
+    stopped()?;
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("poly");
     sweep_stale_tmp(parent);
@@ -64,6 +65,7 @@ fn write_resolved(path: &Path, contents: &str, expected: Option<&str>) -> anyhow
         {
             anyhow::bail!("file changed while it was being processed, not overwritten");
         }
+        stopped()?;
         std::fs::rename(&tmp, path)?;
         Ok(())
     })();
@@ -71,6 +73,11 @@ fn write_resolved(path: &Path, contents: &str, expected: Option<&str>) -> anyhow
         let _ = std::fs::remove_file(&tmp);
     }
     written
+}
+
+/// Refuse to write once the run is stopped: a stopped run leaves no new edit behind.
+fn stopped() -> anyhow::Result<()> {
+    poly_config::run_context::check_stopped().map_err(anyhow::Error::new)
 }
 
 /// Exclusively create the sibling temp file. The name is predictable (pid), so `create_new` keeps a

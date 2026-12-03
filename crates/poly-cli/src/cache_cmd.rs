@@ -7,6 +7,9 @@
 //! - `poly cache gc [--max-age <days>] [--max-size <500M|2G|…>]` — evict stale
 //!   and/or oversized entries (and wipe a tree from an incompatible layout).
 //! - `poly cache clean` — remove every cached entry.
+//!
+//! They act on the local directory store only (`poly_cache::LocalDirStore`); a store a library
+//! host supplies through `RunOptions::cache_store` is out of their reach, and `--help` says so.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -20,8 +23,13 @@ use serde::Serialize;
 
 use crate::OutputFormat;
 
+/// Said in `poly cache --help`: the commands see the directory cache and no other store.
+const LOCAL_STORE_NOTE: &str =
+    "These commands operate on the local directory cache only, not on a store a library host supplies.";
+
 /// `poly cache` arguments — an optional subcommand (defaulting to `stats`).
 #[derive(Args)]
+#[command(after_help = LOCAL_STORE_NOTE)]
 pub struct CacheArgs {
     /// The maintenance operation to perform (default: `stats`).
     #[command(subcommand)]
@@ -66,6 +74,7 @@ pub fn run_cache(args: CacheArgs) -> ExitCode {
 }
 
 fn run(args: CacheArgs) -> Result<ExitCode> {
+    args.format.reject_sarif("cache")?;
     let root = resolve_root(args.cache_dir.as_deref())?;
     let cache = cache::open(root)?;
 
@@ -91,10 +100,12 @@ fn run(args: CacheArgs) -> Result<ExitCode> {
 }
 
 fn emit<T: Serialize>(format: OutputFormat, document: &T, pretty: impl FnOnce(&T)) -> Result<()> {
+    format.reject_sarif("cache")?;
     match format {
         OutputFormat::Pretty => pretty(document),
         OutputFormat::Json => println!("{}", poly_core::report::render_json(document)?),
         OutputFormat::Toon => println!("{}", poly_core::report::render_toon(document)?),
+        OutputFormat::Sarif => unreachable!("rejected above"),
     }
     Ok(())
 }
