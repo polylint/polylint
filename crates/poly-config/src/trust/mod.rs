@@ -58,9 +58,16 @@ pub fn set_mode(mode: TrustMode) {
     MODE.store(value, Ordering::Relaxed);
 }
 
-/// The process's [`TrustMode`].
+/// The [`TrustMode`] of the run reading it: that of the [`RunContext`](crate::RunContext) pinned
+/// on this thread, else the process's.
 #[must_use]
 pub fn mode() -> TrustMode {
+    crate::run_context::with_pinned(|context| context.trust()).unwrap_or_else(process_mode)
+}
+
+/// The process's [`TrustMode`], as [`set_mode`] last set it.
+#[must_use]
+pub(crate) fn process_mode() -> TrustMode {
     match MODE.load(Ordering::Relaxed) {
         1 => TrustMode::Enforce,
         2 => TrustMode::TrustAll,
