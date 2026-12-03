@@ -2,7 +2,7 @@
 //!
 //! Every group is recorded process-wide, for [`kill_all`], and also in the
 //! [`RunControl`] of the run that started it, so stopping one run ([`kill_run`])
-//! kills that run's groups and no others (ADR 0084).
+//! kills that run's groups and no others (ADR 0100).
 //!
 //! Tools run in their own process group (see [`crate::tool_run`]), which a
 //! terminal's Ctrl-C no longer reaches; without this the interrupt handler would

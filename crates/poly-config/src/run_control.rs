@@ -3,7 +3,7 @@
 //! A run cannot be stopped from outside by abandoning its thread: the thread keeps consuming CPU
 //! and can still write `--fix` edits. A [`RunControl`] is the handle a host keeps to stop it. The
 //! run reads it between files, between phases, before every write and while it waits for a tool
-//! (ADR 0084), and answers a stop with [`Stopped`].
+//! (ADR 0100), and answers a stop with [`Stopped`].
 //!
 //! The handle is an atomic flag and an optional deadline, not an async token, so the crates below
 //! the runner need no async runtime; an async host bridges the two (see

@@ -1,4 +1,4 @@
-//! Where a run notices that it was told to stop (ADR 0084).
+//! Where a run notices that it was told to stop (ADR 0100).
 //!
 //! The run's [`RunControl`](poly_config::RunControl) is pinned on every thread that executes it, so
 //! these checks read it without an argument. A stopped run returns [`Stopped`](poly_config::Stopped)

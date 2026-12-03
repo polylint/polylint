@@ -1,5 +1,5 @@
 //! A run that carries a [`poly_config::RunControl`] stops when it is cancelled or its deadline
-//! passes, returns `Stopped` instead of a partial report, and writes nothing once stopped (ADR 0084).
+//! passes, returns `Stopped` instead of a partial report, and writes nothing once stopped (ADR 0100).
 #![cfg(feature = "all-engines")]
 
 use std::fs;

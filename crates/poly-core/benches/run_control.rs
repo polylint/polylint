@@ -1,4 +1,4 @@
-//! The per-file cancellation checkpoint's cost when a run sets no deadline (ADR 0084).
+//! The per-file cancellation checkpoint's cost when a run sets no deadline (ADR 0100).
 //!
 //! `RunControl::check` is one relaxed-ordered atomic load plus an `Option` match when no deadline
 //! is set. This bench records that number so a later change to the checkpoint can be compared

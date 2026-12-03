@@ -259,7 +259,7 @@ impl Connection {
     /// could reach, and that is no reason to fail the run.
     fn enter_run(&self) -> anyhow::Result<()> {
         // A stopped run starts no further component call; one already in flight is bounded by the
-        // sidecar timeout (ADR 0084).
+        // sidecar timeout (ADR 0100).
         poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
         let current = run_epoch();
         if self.announced_run.load(Ordering::Acquire) == current {

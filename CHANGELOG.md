@@ -22,7 +22,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `Err` carrying `Stopped::Cancelled` or `Stopped::DeadlineExceeded` plus a `FilesExamined` count, never a partial
   report. A single in-process engine call, a project engine mid-run and an in-flight sidecar call are not
   interruptible. An async host (#245) bridges its token by calling `RunControl::cancel()`, for example from a guard
-  dropped with the request future. The default control never stops (ADR 0084).
+  dropped with the request future. The default control never stops (ADR 0100).
 
 ### Fixed
 
