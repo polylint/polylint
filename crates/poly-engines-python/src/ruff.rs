@@ -515,7 +515,7 @@ impl Engine for RuffEngine {
     }
 
     fn version(&self) -> &str {
-        "ruff-0.17.4+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1"
+        "ruff-0.17.4+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1+codeid1"
     }
 
     /// The package root, module tree and discovered target version are computed host-side (see
@@ -584,7 +584,9 @@ impl Engine for RuffEngine {
             .diagnostics
             .into_iter()
             .map(|ruff_diag| {
-                let code = ruff_diag.secondary_code().map(|c| c.as_str().to_string());
+                // A preview rule may have no `noqa` code; name its findings by the rule id the
+                // catalog lists, so a listed id matches a finding (`secondary_code_or_id`).
+                let code = Some(ruff_diag.secondary_code_or_id().to_string());
                 let severity = advisory_severity(code.as_deref(), map_severity(ruff_diag.severity()));
                 let message = ruff_diag.concise_message().to_string();
 
