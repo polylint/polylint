@@ -13,20 +13,30 @@
 //!   attempt per window rather than one per file, yet a transient outage heals
 //!   instead of poisoning the rest of the run.
 //!
-//! The pack's cache directory and manifest URL come from poly's own settings
-//! ([`prepare`]): `POLY_GRAMMAR_CACHE` / `POLY_CACHE_HOME` and `POLY_GRAMMAR_MIRROR`.
+//! A grammar the pack has to download or has cached is loaded only when the pack's cache records
+//! the archive digest this release embeds ([`gate`], [`trust`], ADR 0098). [`import_archive`] and
+//! [`status`]/[`sync`] are the offline provisioning and reporting entry points of `poly components`.
+//! The pack's cache directory and manifest URL come from poly's own settings ([`prepare`]):
+//! `POLY_GRAMMAR_CACHE` / `POLY_CACHE_HOME` and `POLY_GRAMMAR_MIRROR`.
 //!
 //! It also owns the per-lint-pass parse sharing between linked engines
 //! ([`SharedParses`], [`shared_tree`]), and the lock that serializes parses with a
 //! grammar that is not safe to parse concurrently ([`serial_parse`]).
 
+mod gate;
+mod import;
 mod location;
 mod serial;
 mod shared;
+mod status;
+mod trust;
 
+pub use import::{ImportError, Imported, import_archive, is_locked_archive};
 pub use location::{PrepareError, prepare};
 pub use serial::serial_parse;
 pub use shared::{SharedParses, parse_count, shared_tree, with_shared_parses};
+pub use status::{GrammarState, GrammarStatus, status, sync};
+pub use trust::{GrammarDigests, TrustError, platform_key};
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -50,6 +60,15 @@ pub enum GrammarError {
          run once online to fetch it"
     )]
     NotCached(String),
+    /// The grammar exists but the pack's cache is not the one this release embeds the digest of
+    /// (ADR 0098), so it is neither downloaded nor loaded. Permanent for the process.
+    #[error("grammar '{name}' is refused: {reason}")]
+    Untrusted {
+        /// Grammar name.
+        name: String,
+        /// What the cache records against what the release embeds.
+        reason: String,
+    },
     /// The grammar exists but could not be loaded or downloaded. Retried after
     /// [`RETRY_AFTER`].
     #[error("grammar '{name}' is unavailable: {reason}")]
@@ -65,7 +84,7 @@ pub enum GrammarError {
 enum State {
     #[default]
     Empty,
-    /// A permanent failure ([`GrammarError::Unknown`] or [`GrammarError::NotCached`]).
+    /// A permanent failure ([`GrammarError::Unknown`], [`GrammarError::NotCached`] or [`GrammarError::Untrusted`]).
     Settled(GrammarError),
     Failed {
         at: Instant,
@@ -147,7 +166,7 @@ impl<T: Clone> Memo<T> {
                 let _ = slot.found.set(value.clone());
                 Ok(value)
             }
-            Err(error @ (GrammarError::Unknown(_) | GrammarError::NotCached(_))) => {
+            Err(error @ (GrammarError::Unknown(_) | GrammarError::NotCached(_) | GrammarError::Untrusted { .. })) => {
                 *state = State::Settled(error.clone());
                 Err(error)
             }
@@ -184,7 +203,11 @@ fn resolve(name: &str) -> Result<Language, GrammarError> {
         name: name.to_owned(),
         reason: error.to_string(),
     })?;
-    // `has_parser` answers from the static table and the download cache and never
+    // Verify the cache before asking the pack to load anything: `has_parser` itself loads a
+    // dynamic library, so an untrusted cached parser must be gated first (`require_trusted`
+    // never loads one). A bundled or not-yet-downloaded grammar passes without a gate.
+    require_trusted(&[name])?;
+    // `has_parser` answers from the static table and the verified download cache and never
     // fetches; `get_language` would take the download lock and hit the network.
     if let Some(error) = offline_gate(name, poly_config::network::offline(), || {
         tree_sitter_language_pack::has_parser(name)
@@ -192,6 +215,50 @@ fn resolve(name: &str) -> Result<Language, GrammarError> {
         return Err(error);
     }
     tree_sitter_language_pack::get_language(name).map_err(|error| classify(name, &error))
+}
+
+/// Warm `names` in the pack's cache in one pass, downloading what is missing, once the cache
+/// passes the digest gate. A failure leaves the per-grammar lookup to retry.
+///
+/// # Errors
+///
+/// [`GrammarError::Untrusted`] when the cache is not the one this release embeds the digest of,
+/// [`GrammarError::Unavailable`] when the download fails.
+pub fn prefetch(names: &[&str]) -> Result<(), GrammarError> {
+    require_trusted(names)?;
+    tree_sitter_language_pack::prefetch(names).map_err(|error| classify(&names.join(", "), &error))
+}
+
+/// The digest gate over a grammar that is, or may become, a library in the pack's download cache;
+/// one compiled into the binary needs none.
+fn require_trusted(names: &[&str]) -> Result<(), GrammarError> {
+    let offline = poly_config::network::offline();
+    let downloaded = tree_sitter_language_pack::downloaded_languages();
+    // `has_language` (a static table) is safe. `has_parser` loads the library it finds, so it is
+    // consulted only for a name absent from the download cache, where there is nothing to load:
+    // `true` then means a grammar compiled into the binary, `false` one the pack would download.
+    // An unknown name is settled by `get_language` as `Unknown` without touching the gate.
+    let known = |name: &str| tree_sitter_language_pack::has_language(name);
+    let cached = |name: &str| downloaded.iter().any(|d| d == name);
+    let needs_the_gate = |name: &str| {
+        if !known(name) || cached(name) {
+            return known(name);
+        }
+        !offline && !tree_sitter_language_pack::has_parser(name)
+    };
+    let Some(name) = names.iter().copied().find(|name| needs_the_gate(name)) else {
+        return Ok(());
+    };
+    gate::ensure_trusted(!offline).map_err(|error| match error {
+        gate::GateError::Untrusted(reason) => GrammarError::Untrusted {
+            name: name.to_owned(),
+            reason,
+        },
+        gate::GateError::Unavailable(reason) => GrammarError::Unavailable {
+            name: name.to_owned(),
+            reason,
+        },
+    })
 }
 
 /// The error for a lookup that must not download: offline with the grammar not
@@ -302,6 +369,31 @@ mod tests {
             memo.get("go", t0 + RETRY_AFTER * 100, || panic!("no retry")),
             Err(GrammarError::NotCached("go".into()))
         );
+    }
+
+    #[test]
+    fn untrusted_is_remembered_for_the_process() {
+        let memo = Memo::<u32>::new();
+        let t0 = Instant::now();
+        let refused = GrammarError::Untrusted {
+            name: "go".into(),
+            reason: "digest differs".into(),
+        };
+        let _ = memo.get("go", t0, || Err(refused.clone()));
+        assert_eq!(
+            memo.get("go", t0 + RETRY_AFTER * 100, || panic!("no retry")),
+            Err(refused)
+        );
+    }
+
+    #[test]
+    fn untrusted_names_the_grammar_and_the_reason() {
+        let message = GrammarError::Untrusted {
+            name: "go".into(),
+            reason: "digest differs".into(),
+        }
+        .to_string();
+        assert_eq!(message, "grammar 'go' is refused: digest differs");
     }
 
     #[test]

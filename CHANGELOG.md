@@ -23,6 +23,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **`poly components status`, `sync` and `import` cover grammars.** `status` lists the tier-2 grammars the paths need
+  and where each stands, `sync` downloads the missing ones (`--offline` only checks, exit 2), and `import` installs the
+  pack's `parsers-<platform>.tar.zst` for air-gapped hosts, rejecting an archive whose digest is not the embedded one.
 - **`poly lint --format sarif` writes a SARIF 2.1.0 log.** One document on stdout, for GitHub code scanning and IDE
   viewers, validated against the official schema. Each finding is a result with a rule index, a mapped level
   (`info` and `hint` are both `note`) and a relative location; suppressed findings carry `suppressions`; skipped
@@ -142,6 +145,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
+- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
+  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
+  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
+  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
+  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
+  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
 - **A catalog tool without a recipe reports its failures under the rule code `failed`.** The file-level finding gains
   `code = "failed"` and `metadata.granularity = "file"` (still no span), so it can be addressed by
   `poly: allow-file[failed]` and `[per-file-ignores]`. A line-scoped `poly: allow[failed]` cannot suppress a spanless
@@ -156,6 +165,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
+  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
+  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
 - **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
   tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
   `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
@@ -175,6 +187,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   would not have been invalidated. The orchard grammar wraps an item's attributes in an `attributes` field, which broke
   the test-context carve-out in five Rust rules and `allow-attribute-without-reason`; they now read that field. The
   OpenCode plugin test also expects the pinned MCP launcher added in #239.
+
+### Security
+
+- **Tree-sitter grammars are verified against digests the release embeds.** A grammar is a native library loaded into
+  the process, but its SHA-256 came from a manifest the language pack downloads at run time. Each release now embeds
+  the digest of the pack's archive for every platform (`crates/poly-grammar/grammar-digests.json`, refreshed with
+  `mise run grammars:digests`), and a grammar is neither downloaded nor loaded until the pack's cache records that
+  digest; any other is refused as `untrusted` ([ADR 0098](adrs/0098-grammars-are-verified-against-digests-the-release-embeds.md)).
+  A cache written by an older poly keeps working once its manifest matches.
 
 ## [0.36.1] - 2026-11-19
 

@@ -1,9 +1,11 @@
 //! `poly components` — inspect and manage the downloadable engine components.
 //!
 //! `list` and `status` never download (see [`ops`]); `install`, `sync` and `import` are the only
-//! subcommands that put anything in the cache. On a build that links every engine family the
+//! subcommands that put anything in the cache. `status`, `sync` and `import` also cover the tier-2
+//! grammars, verified against the digests the release embeds ([`grammars`]). On a build that links every engine family the
 //! components are bundled, so `install` only prints a note.
 
+mod grammars;
 mod ops;
 mod prune;
 mod render;
@@ -18,7 +20,9 @@ use anyhow::Context;
 use clap::{Args, Subcommand};
 use poly_component_host::ComponentHost;
 use poly_component_index::{Component, ComponentKind};
-use poly_core::components::{component_is_linked, default_cache_root, host_options, needed_component_names};
+use poly_core::components::{
+    component_is_linked, default_cache_root, host_options, needed_component_names, needed_grammar_names,
+};
 
 use crate::OutputFormat;
 use ops::Env;
@@ -42,7 +46,8 @@ pub struct ComponentsArgs {
 enum ComponentsCommand {
     /// Every component and whether it is bundled, installed, corrupt or missing. Never downloads.
     List,
-    /// The components the given paths need and whether they are usable. Never downloads.
+    /// The components and tier-2 grammars the given paths need and whether they are usable. Never
+    /// downloads.
     ///
     /// Exits 1 when a needed component is missing or corrupt.
     Status {
@@ -64,8 +69,8 @@ enum ComponentsCommand {
         #[arg(required = true)]
         names: Vec<String>,
     },
-    /// Install every component the given paths need. With `--offline`, only checks (exit 2 if
-    /// something is missing).
+    /// Install every component and tier-2 grammar the given paths need. With `--offline`, only
+    /// checks (exit 2 if something is missing).
     Sync {
         /// Files or directories to inspect (default: the current directory).
         paths: Vec<PathBuf>,
@@ -85,7 +90,8 @@ enum ComponentsCommand {
         #[arg(long, default_value_t = DEFAULT_KEEP_DAYS, value_name = "DAYS")]
         keep_days: u64,
     },
-    /// Install a component archive from disk, verified against the lock (for air-gapped hosts).
+    /// Install a component archive, or the grammar archive of this release, from disk, verified
+    /// against the lock or the embedded digests (for air-gapped hosts).
     Import {
         /// The archive.
         archive: PathBuf,
@@ -169,6 +175,19 @@ fn needed_with(
     Ok((names, policy))
 }
 
+/// The tier-2 grammars a run over `paths` would load.
+fn needed_grammars(paths: &[PathBuf]) -> anyhow::Result<Vec<String>> {
+    let resolver = crate::config_sources::resolver()?;
+    let paths = if paths.is_empty() {
+        vec![PathBuf::from(".")]
+    } else {
+        paths.to_vec()
+    };
+    let loaded = load_config(None, &resolver)?;
+    let config: poly_core::Config = loaded.into();
+    needed_grammar_names(&paths, &config, &resolver)
+}
+
 fn run(args: ComponentsArgs) -> anyhow::Result<ExitCode> {
     let format = args.format;
     format.reject_sarif("components")?;
@@ -198,7 +217,8 @@ fn run(args: ComponentsArgs) -> anyhow::Result<ExitCode> {
         ComponentsCommand::Status { paths, verify } => {
             // Status is how a damaged or misconfigured setup gets inspected, so it must not refuse it.
             poly_config::v2::skip_components_check();
-            let listing = ops::status(&env, &needed(&paths)?, verify);
+            let mut listing = ops::status(&env, &needed(&paths)?, verify);
+            listing.grammars = grammars::status(&needed_grammars(&paths)?);
             render::emit(format, &listing, render::print_listing)?;
             Ok(if listing.ok() {
                 ExitCode::SUCCESS
@@ -214,14 +234,30 @@ fn run(args: ComponentsArgs) -> anyhow::Result<ExitCode> {
             let selected = ops::resolve(env.index, &names)?;
             finish(format, &ops::uninstall(&env, &selected)?)
         }
-        ComponentsCommand::Sync { paths } => finish(format, &ops::sync(&env, &needed(&paths)?)?),
+        ComponentsCommand::Sync { paths } => {
+            let mut actions = ops::sync(&env, &needed(&paths)?)?;
+            grammars::sync(&mut actions, &needed_grammars(&paths)?, offline);
+            finish(format, &actions)
+        }
         ComponentsCommand::Prune {
             all,
             dry_run,
             keep_days,
         } => finish(format, &ops::prune(&env, all, dry_run, keep_days)?),
-        ComponentsCommand::Import { archive } => finish(format, &ops::import(&env, &archive)?),
+        ComponentsCommand::Import { archive } => finish(format, &import(&env, &archive)?),
     }
+}
+
+/// Install `archive` as a grammar archive when it is the one this release embeds for the host,
+/// else as a component.
+fn import(env: &Env<'_>, archive: &std::path::Path) -> anyhow::Result<Actions> {
+    let bytes = std::fs::read(archive).with_context(|| format!("cannot read {}", archive.display()))?;
+    if !poly_grammar::is_locked_archive(&bytes) {
+        return ops::import(env, archive);
+    }
+    let mut actions = Actions::new("import", env);
+    grammars::import(&mut actions, archive, &bytes)?;
+    Ok(actions)
 }
 
 fn finish(format: OutputFormat, actions: &Actions) -> anyhow::Result<ExitCode> {
