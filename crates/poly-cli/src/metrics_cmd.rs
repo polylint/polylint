@@ -70,10 +70,11 @@ pub fn run_metrics(args: MetricsArgs) -> ExitCode {
         unsafe_fixes: false,
         debug: flags.debug,
     };
-    let (paths, config, opts, _) = match prepare_request(&args.paths, &[], request) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
+    let (paths, config, opts, _) =
+        match prepare_request((!args.paths.is_empty()).then_some(args.paths.as_slice()), &[], request) {
+            Ok(prepared) => prepared,
+            Err(code) => return code,
+        };
     let run = match poly_core::metrics_run(&paths, &config, &opts) {
         Ok(run) => run,
         Err(error) => {
