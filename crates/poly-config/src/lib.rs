@@ -54,6 +54,7 @@ pub use oxfmt_native::{OxfmtNative, OxfmtOverride, resolve_oxfmt_native};
 pub use oxlint_native::OxlintNative;
 use oxlint_native::resolve_oxlint_native;
 pub use run_context::{RunContext, RunContextBuilder};
+pub use source::{ConfigSource, FsConfigSource};
 pub use tools::{InstallPolicy, ToolConfig, ToolsConfig};
 pub use typos_native::TyposNative;
 use typos_native::resolve_typos_native;
@@ -446,10 +447,10 @@ impl PolyConfig {
             start
         };
         let mut table = if git_root(dir).is_some() {
-            cascade_table(dir, resolver)?.map_or_else(toml::Table::new, |(table, ..)| table)
+            cascade_table(dir, resolver, &source::FS_CONFIG_SOURCE)?.map_or_else(toml::Table::new, |(table, ..)| table)
         } else {
             match find_config(dir) {
-                Some(path) => read_config_table(&path, resolver, &mut Vec::new())?,
+                Some(path) => read_config_table(&path, resolver, &mut Vec::new(), &source::FS_CONFIG_SOURCE)?,
                 None => toml::Table::new(),
             }
         };
@@ -461,7 +462,7 @@ impl PolyConfig {
     /// config file path — the table [`load_file_with`](PolyConfig::load_file_with)
     /// deserializes.
     pub fn effective_file_table_with(path: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result<toml::Table> {
-        let mut table = read_config_table(path, resolver, &mut Vec::new())?;
+        let mut table = read_config_table(path, resolver, &mut Vec::new(), &source::FS_CONFIG_SOURCE)?;
         normalize_effective_table(&mut table);
         Ok(table)
     }
@@ -479,7 +480,7 @@ impl PolyConfig {
     /// [`BaseConfigResolver`] for `extends` bases.
     pub fn load_file_with(path: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result<PolyConfig> {
         let mut visited = Vec::new();
-        let table = read_config_table(path, resolver, &mut visited)?;
+        let table = read_config_table(path, resolver, &mut visited, &source::FS_CONFIG_SOURCE)?;
         let typos_dir = path.parent().unwrap_or(path);
         finalize(table, typos_dir, typos_dir)
     }
@@ -506,20 +507,7 @@ impl PolyConfig {
     /// `extends` bases (with a fresh cycle-detection set) before the ancestor
     /// chain is deep-merged.
     pub fn resolve_for_dir_with(dir: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result<PolyConfig> {
-        let Some((merged, nearest_dir, root_dir)) = cascade_table(dir, resolver)? else {
-            if run_overrides().is_some() {
-                return finalize(toml::Table::new(), dir, dir);
-            }
-            let mut config = PolyConfig {
-                typos_native: resolve_typos_native(dir),
-                oxfmt_native: resolve_oxfmt_native(dir),
-                oxlint_native: resolve_oxlint_native(dir),
-                ..PolyConfig::default()
-            };
-            config.rules.resolve_relative_to(dir);
-            return Ok(config);
-        };
-        finalize(merged, &nearest_dir, &root_dir)
+        Self::resolve_for_dir_from(dir, resolver, &source::FS_CONFIG_SOURCE)
     }
 }
 
@@ -532,8 +520,9 @@ impl PolyConfig {
 fn cascade_table(
     dir: &Path,
     resolver: &dyn BaseConfigResolver,
+    source: &dyn ConfigSource,
 ) -> anyhow::Result<Option<(toml::Table, PathBuf, PathBuf)>> {
-    let chain = config_chain(dir, resolver)?;
+    let chain = config_chain(dir, resolver, source)?;
     let mut iter = chain.into_iter().rev();
     let Some((root_dir, mut merged)) = iter.next() else {
         return Ok(None);
@@ -560,8 +549,10 @@ const MAX_EXTENDS_DEPTH: usize = 32;
 
 /// Parse a single config file into a [`toml::Table`], rejecting a malformed
 /// merge directive here — while the offending file is still named.
-fn parse_config_file(path: &Path) -> anyhow::Result<toml::Table> {
-    let text = std::fs::read_to_string(path).with_context(|| format!("reading config {}", path.display()))?;
+fn parse_config_file(path: &Path, source: &dyn ConfigSource) -> anyhow::Result<toml::Table> {
+    let Some(text) = source.read(path)? else {
+        bail!("config {} does not exist", path.display());
+    };
     let table: toml::Table = toml::from_str(&text).with_context(|| format!("parsing config {}", path.display()))?;
     merge::validate_directives(&table).with_context(|| format!("parsing config {}", path.display()))?;
     Ok(table)
@@ -585,11 +576,12 @@ fn read_config_table(
     path: &Path,
     resolver: &dyn BaseConfigResolver,
     visited: &mut Vec<PathBuf>,
+    source: &dyn ConfigSource,
 ) -> anyhow::Result<toml::Table> {
     let mut memo = BTreeMap::new();
-    let table = resolve_config_with_extends(path, resolver, visited, &mut memo)?;
+    let table = resolve_config_with_extends(path, resolver, visited, &mut memo, source)?;
     match path.parent() {
-        Some(parent) => source::apply_local_override(table, parent),
+        Some(parent) => source::apply_local_override(table, parent, source),
         None => Ok(table),
     }
 }
@@ -603,6 +595,7 @@ fn resolve_config_with_extends(
     resolver: &dyn BaseConfigResolver,
     visited: &mut Vec<PathBuf>,
     memo: &mut BTreeMap<PathBuf, toml::Table>,
+    source: &dyn ConfigSource,
 ) -> anyhow::Result<toml::Table> {
     let key = cycle_key(path);
     if visited.contains(&key) {
@@ -618,7 +611,7 @@ fn resolve_config_with_extends(
     }
 
     visited.push(key.clone());
-    let built = build_extends_table(path, resolver, visited, memo);
+    let built = build_extends_table(path, resolver, visited, memo, source);
     // Pop unconditionally so `visited` stays a correct DFS stack even on error.
     visited.pop();
     let result = built?;
@@ -634,10 +627,19 @@ fn build_extends_table(
     resolver: &dyn BaseConfigResolver,
     visited: &mut Vec<PathBuf>,
     memo: &mut BTreeMap<PathBuf, toml::Table>,
+    source: &dyn ConfigSource,
 ) -> anyhow::Result<toml::Table> {
-    let table = parse_config_file(path)?;
+    let table = parse_config_file(path, source)?;
     let base_dir = path.parent().unwrap_or(path);
-    source::merge_extends(table, base_dir, &path.display().to_string(), resolver, visited, memo)
+    source::merge_extends(
+        table,
+        base_dir,
+        &path.display().to_string(),
+        resolver,
+        visited,
+        memo,
+        source,
+    )
 }
 
 /// Resolve relative `[rules] dirs` entries in a raw config table against `dir`
@@ -740,13 +742,17 @@ pub fn check_required_version(requirement: Option<&str>, running: &str) -> anyho
 /// The upward walk stops at (and includes) the first config marked
 /// `[workspace] root = true`, at a directory containing `.git`, or at the
 /// filesystem root.
-fn config_chain(dir: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result<Vec<(PathBuf, toml::Table)>> {
+fn config_chain(
+    dir: &Path,
+    resolver: &dyn BaseConfigResolver,
+    source: &dyn ConfigSource,
+) -> anyhow::Result<Vec<(PathBuf, toml::Table)>> {
     let mut chain: Vec<(PathBuf, toml::Table)> = Vec::new();
     let mut current = Some(dir.to_path_buf());
     while let Some(d) = current {
-        if let Some(path) = config_file_in(&d) {
+        if let Some(path) = config_file_in(&d, source) {
             let mut visited = Vec::new();
-            let mut table = read_config_table(&path, resolver, &mut visited)?;
+            let mut table = read_config_table(&path, resolver, &mut visited, source)?;
             resolve_rules_dirs_in_table(&mut table, &d);
             v2::resolve_rule_dirs_in_raw(&mut table, &d);
             let is_root = table_marks_workspace_root(&table);
@@ -755,7 +761,7 @@ fn config_chain(dir: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result
                 break;
             }
         }
-        if d.join(".git").exists() {
+        if source.has_git(&d) {
             break;
         }
         current = d.parent().map(Path::to_path_buf);
@@ -773,14 +779,17 @@ fn config_chain(dir: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result
 /// itself — needs the chain *above* that path to resolve the same config a
 /// whole-repo walk would have applied. This is that chain.
 pub fn config_chain_dirs_with(dir: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result<Vec<PathBuf>> {
-    Ok(config_chain(dir, resolver)?.into_iter().map(|(d, _)| d).collect())
+    Ok(config_chain(dir, resolver, &source::FS_CONFIG_SOURCE)?
+        .into_iter()
+        .map(|(d, _)| d)
+        .collect())
 }
 
 /// Return the `poly.toml` in `dir`, if present (a single directory, no upward walk).
-fn config_file_in(dir: &Path) -> Option<PathBuf> {
+fn config_file_in(dir: &Path, source: &dyn ConfigSource) -> Option<PathBuf> {
     for name in CONFIG_FILE_NAMES {
         let candidate = dir.join(name);
-        if candidate.is_file() {
+        if source.is_file(&candidate) {
             return Some(candidate);
         }
     }

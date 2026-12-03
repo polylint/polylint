@@ -21,6 +21,52 @@ use crate::extends::{self, BaseConfigResolver};
 use crate::merge::merge_layer;
 use crate::{LOCAL_OVERRIDE_NAME, PolyConfig};
 
+/// Where a config resolution reads its files from.
+///
+/// `poly.toml`, its sibling [`LOCAL_OVERRIDE_NAME`], the local `extends` bases they name and the
+/// ancestor chain are all read through this, so a caller holding a whole tree in memory — an editor
+/// buffer, a test fixture, a request body — gets the same cascade as one on disk (ADR 0102). The
+/// default is the filesystem.
+pub trait ConfigSource: std::fmt::Debug {
+    /// The text of `path`, or `None` when it is not a file of this source.
+    ///
+    /// # Errors
+    ///
+    /// When the file exists but cannot be read.
+    fn read(&self, path: &Path) -> anyhow::Result<Option<String>>;
+
+    /// Whether `path` names a file of this source.
+    fn is_file(&self, path: &Path) -> bool;
+
+    /// Whether `dir` is the root of a git repository, which bounds the config cascade.
+    fn has_git(&self, dir: &Path) -> bool;
+}
+
+/// The filesystem, as config resolution has always read it.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FsConfigSource;
+
+impl ConfigSource for FsConfigSource {
+    fn read(&self, path: &Path) -> anyhow::Result<Option<String>> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(Some(text)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error).with_context(|| format!("reading config {}", path.display())),
+        }
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+
+    fn has_git(&self, dir: &Path) -> bool {
+        dir.join(".git").exists()
+    }
+}
+
+/// The filesystem source shared by every entry point that names none.
+pub(crate) static FS_CONFIG_SOURCE: FsConfigSource = FsConfigSource;
+
 impl PolyConfig {
     /// Validate and resolve a config given as an already-parsed TOML table.
     ///
@@ -39,7 +85,22 @@ impl PolyConfig {
         base_dir: &Path,
         resolver: &dyn BaseConfigResolver,
     ) -> anyhow::Result<PolyConfig> {
-        from_source(table, base_dir, "config table", resolver)
+        Self::from_table_from(table, base_dir, resolver, &FS_CONFIG_SOURCE)
+    }
+
+    /// [`from_table`](PolyConfig::from_table), reading `extends` bases and the sibling
+    /// `poly.local.toml` through `source` instead of the filesystem.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_table`](PolyConfig::from_table).
+    pub fn from_table_from(
+        table: toml::Table,
+        base_dir: &Path,
+        resolver: &dyn BaseConfigResolver,
+        source: &dyn ConfigSource,
+    ) -> anyhow::Result<PolyConfig> {
+        from_source(table, base_dir, "config table", resolver, source)
     }
 
     /// [`from_table`](PolyConfig::from_table) for a TOML document string.
@@ -49,8 +110,23 @@ impl PolyConfig {
     /// When `src` is not valid TOML, or for any reason [`from_table`](PolyConfig::from_table)
     /// fails.
     pub fn from_toml_str(src: &str, base_dir: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result<PolyConfig> {
+        Self::from_toml_str_from(src, base_dir, resolver, &FS_CONFIG_SOURCE)
+    }
+
+    /// [`from_toml_str`](PolyConfig::from_toml_str), reading `extends` bases and the sibling
+    /// `poly.local.toml` through `source` instead of the filesystem.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_toml_str`](PolyConfig::from_toml_str).
+    pub fn from_toml_str_from(
+        src: &str,
+        base_dir: &Path,
+        resolver: &dyn BaseConfigResolver,
+        source: &dyn ConfigSource,
+    ) -> anyhow::Result<PolyConfig> {
         let table: toml::Table = toml::from_str(src).context("parsing config from string")?;
-        from_source(table, base_dir, "config string", resolver)
+        from_source(table, base_dir, "config string", resolver, source)
     }
 
     /// The fully-merged **effective config table** an in-memory config resolves to — the raw
@@ -71,9 +147,38 @@ impl PolyConfig {
         base_dir: &Path,
         resolver: &dyn BaseConfigResolver,
     ) -> anyhow::Result<toml::Table> {
-        let mut table = resolved_table(table, base_dir, "config table", resolver)?;
+        let mut table = resolved_table(table, base_dir, "config table", resolver, &FS_CONFIG_SOURCE)?;
         crate::normalize_effective_table(&mut table);
         Ok(table)
+    }
+}
+
+impl PolyConfig {
+    /// [`resolve_for_dir_with`](PolyConfig::resolve_for_dir_with), reading every config file of the
+    /// cascade through `source` instead of the filesystem (ADR 0102).
+    ///
+    /// # Errors
+    ///
+    /// As [`resolve_for_dir_with`](PolyConfig::resolve_for_dir_with).
+    pub fn resolve_for_dir_from(
+        dir: &Path,
+        resolver: &dyn BaseConfigResolver,
+        source: &dyn ConfigSource,
+    ) -> anyhow::Result<PolyConfig> {
+        let Some((merged, nearest_dir, root_dir)) = crate::cascade_table(dir, resolver, source)? else {
+            if crate::overrides::run_overrides().is_some() {
+                return crate::finalize(toml::Table::new(), dir, dir);
+            }
+            let mut config = PolyConfig {
+                typos_native: crate::resolve_typos_native(dir),
+                oxfmt_native: crate::resolve_oxfmt_native(dir),
+                oxlint_native: crate::resolve_oxlint_native(dir),
+                ..PolyConfig::default()
+            };
+            config.rules.resolve_relative_to(dir);
+            return Ok(config);
+        };
+        crate::finalize(merged, &nearest_dir, &root_dir)
     }
 }
 
@@ -85,8 +190,9 @@ fn from_source(
     base_dir: &Path,
     label: &str,
     resolver: &dyn BaseConfigResolver,
+    source: &dyn ConfigSource,
 ) -> anyhow::Result<PolyConfig> {
-    let table = resolved_table(table, base_dir, label, resolver)?;
+    let table = resolved_table(table, base_dir, label, resolver, source)?;
     // An in-memory config has no file to anchor a `--set`-supplied relative path at, so its base
     // directory is the one place relative paths mean anything.
     crate::finalize_with(table, base_dir, base_dir, Some(base_dir))
@@ -100,12 +206,13 @@ fn resolved_table(
     base_dir: &Path,
     label: &str,
     resolver: &dyn BaseConfigResolver,
+    source: &dyn ConfigSource,
 ) -> anyhow::Result<toml::Table> {
     crate::merge::validate_directives(&table).with_context(|| format!("parsing {label}"))?;
     let mut visited = Vec::new();
     let mut memo = BTreeMap::new();
-    let table = merge_extends(table, base_dir, label, resolver, &mut visited, &mut memo)?;
-    apply_local_override(table, base_dir)
+    let table = merge_extends(table, base_dir, label, resolver, &mut visited, &mut memo, source)?;
+    apply_local_override(table, base_dir, source)
 }
 
 /// Take `table`'s `extends` list and deep-merge every base beneath it, resolving each entry
@@ -121,20 +228,21 @@ pub(crate) fn merge_extends(
     resolver: &dyn BaseConfigResolver,
     visited: &mut Vec<PathBuf>,
     memo: &mut BTreeMap<PathBuf, toml::Table>,
+    source: &dyn ConfigSource,
 ) -> anyhow::Result<toml::Table> {
     let sources = extends::take_extends(&mut table).with_context(|| format!("parsing `extends` in {declared_by}"))?;
     if sources.is_empty() {
         return Ok(table);
     }
     let mut merged = toml::Table::new();
-    for source in &sources {
+    for entry in &sources {
         let base_path = resolver
-            .resolve(source, declaring_dir)
-            .with_context(|| format!("resolving `extends` base {:?} of {declared_by}", source.display_id()))?;
-        if source.path.is_some() && !crate::trust::admit_local_base(&base_path, declaring_dir) {
+            .resolve(entry, declaring_dir)
+            .with_context(|| format!("resolving `extends` base {:?} of {declared_by}", entry.display_id()))?;
+        if entry.path.is_some() && !crate::trust::admit_local_base(&base_path, declaring_dir) {
             continue;
         }
-        let base_table = crate::resolve_config_with_extends(&base_path, resolver, visited, memo)?;
+        let base_table = crate::resolve_config_with_extends(&base_path, resolver, visited, memo, source)?;
         merge_layer(&mut merged, base_table);
     }
     // The declaring config overrides its bases — adding to, not replacing, their `exclude` lists
@@ -148,12 +256,22 @@ pub(crate) fn merge_extends(
 /// A machine-local override may not declare `extends`, because it is layered above a config that
 /// has already resolved its own; rejecting the key here keeps that rule true for the in-memory
 /// path exactly as for a file.
-pub(crate) fn apply_local_override(mut table: toml::Table, dir: &Path) -> anyhow::Result<toml::Table> {
+pub(crate) fn apply_local_override(
+    mut table: toml::Table,
+    dir: &Path,
+    source: &dyn ConfigSource,
+) -> anyhow::Result<toml::Table> {
     let override_path = dir.join(LOCAL_OVERRIDE_NAME);
-    if !override_path.is_file() {
+    if !source.is_file(&override_path) {
         return Ok(table);
     }
-    let mut override_table = crate::parse_config_file(&override_path)?;
+    let Some(text) = source.read(&override_path)? else {
+        return Ok(table);
+    };
+    let mut override_table: toml::Table =
+        toml::from_str(&text).with_context(|| format!("parsing config {}", override_path.display()))?;
+    crate::merge::validate_directives(&override_table)
+        .with_context(|| format!("parsing config {}", override_path.display()))?;
     let local_extends = extends::take_extends(&mut override_table)
         .with_context(|| format!("parsing `extends` in {}", override_path.display()))?;
     if !local_extends.is_empty() {

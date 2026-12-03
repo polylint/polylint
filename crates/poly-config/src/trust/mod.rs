@@ -295,15 +295,15 @@ pub fn assess(
 fn assess_config(root: &Path, dir: &Path, resolver: &dyn BaseConfigResolver) -> anyhow::Result<ConfigAssessment> {
     let mut digests = BTreeSet::new();
     let mut names = BTreeSet::new();
-    if let Some((table, nearest, _)) = super::cascade_table(dir, resolver)? {
+    if let Some((table, nearest, _)) = super::cascade_table(dir, resolver, &super::source::FS_CONFIG_SOURCE)? {
         let entries = keys::exec_entries(&table);
         if !entries.is_empty() {
             digests.insert(keys::digest(root, &nearest, &entries));
             names.extend(entries.iter().map(keys::Entry::display));
         }
     }
-    if let Some(file) = super::config_file_in(dir) {
-        let table = super::read_config_table(&file, resolver, &mut Vec::new())?;
+    if let Some(file) = super::config_file_in(dir, &super::source::FS_CONFIG_SOURCE) {
+        let table = super::read_config_table(&file, resolver, &mut Vec::new(), &super::source::FS_CONFIG_SOURCE)?;
         let entries = keys::exec_entries(&table);
         if !entries.is_empty() {
             digests.insert(keys::digest(root, dir, &entries));
