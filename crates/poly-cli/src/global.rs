@@ -21,6 +21,16 @@ pub enum ColorChoice {
     Never,
 }
 
+/// How stderr log lines are rendered (`--log-format`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
+pub enum LogFormat {
+    /// Human-readable lines, coloured by `--color`.
+    #[default]
+    Text,
+    /// One JSON object per line, for a log collector. Never coloured.
+    Json,
+}
+
 /// What a run does when a file needs an engine component that is not installed
 /// (`--on-missing`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -50,6 +60,11 @@ pub struct GlobalArgs {
     /// When to colour output. `auto` honours `NO_COLOR` and TTY detection.
     #[arg(long, global = true, value_enum, default_value_t = ColorChoice::Auto, value_name = "WHEN")]
     pub color: ColorChoice,
+
+    /// How stderr log lines are rendered. `json` emits one object per line, for a log
+    /// collector; it changes nothing about the report on stdout.
+    #[arg(long, global = true, value_enum, default_value_t = LogFormat::Text, value_name = "FORMAT")]
+    pub log_format: LogFormat,
 
     /// Never use the network: no component, grammar, catalog-tool, remote
     /// `extends` or hook-source fetches. Also set by `POLY_OFFLINE=1`.

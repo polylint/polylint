@@ -31,6 +31,19 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   plan and reports each file it alone covered as `needs_filesystem` (charged to `--deny-skips`) instead of passing
   it off as clean. A tree with no stat identity disables the stat fast path, and a writing run over one is refused
   (ADR 0102).
+- **A run reports its own timings and streams its progress.** `RunOptions::timings` now collects per run: the report is
+  returned on `LintRun::timings` / `FormatRun::timings` and serialized under `timings` in the `--format json` document
+  only when the run asked for it, so every other document is byte-identical. Two runs in one process no longer share a
+  collector. `RunOptions::events` takes a `RunEvents` sink: one start/finish pair per phase, one outcome per discovered
+  file (checked, cached, skipped with its reason, errored), the findings each file kept after suppression, and each
+  degraded tool. The sink observes and never participates — a run without one behaves exactly as before. Each
+  per-file engine call is also its own `tracing` span (`engine`, `path`, `language`), and `--log-format json` renders
+  stderr log lines as one JSON object each for a log collector.
+- **`poly lint --fail-on <error|warning|info>` and `--max-warnings <N>` gate on severity.** Only error-severity findings
+  failed a run, so a team adopting the quality and style rules (which report as warnings) could not make them blocking
+  without rewriting every rule's severity. `--fail-on warning` exits 1 on any finding at or above warning, and
+  `--max-warnings 3` exits 1 when more than three warnings remain; the run names what crossed the gate on stderr. A run
+  that did not verify still exits 2 under any gate. The defaults are unchanged.
 - **`poly components status`, `sync` and `import` cover grammars.** `status` lists the tier-2 grammars the paths need
   and where each stands, `sync` downloads the missing ones (`--offline` only checks, exit 2), and `import` installs the
   pack's `parsers-<platform>.tar.zst` for air-gapped hosts, rejecting an archive whose digest is not the embedded one.

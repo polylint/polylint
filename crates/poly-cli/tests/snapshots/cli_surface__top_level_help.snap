@@ -42,6 +42,16 @@ Options:
           
           [default: auto]
 
+      --log-format <FORMAT>
+          How stderr log lines are rendered. `json` emits one object per line, for a log collector;
+          it changes nothing about the report on stdout
+
+          Possible values:
+          - text: Human-readable lines, coloured by `--color`
+          - json: One JSON object per line, for a log collector. Never coloured
+          
+          [default: text]
+
       --offline
           Never use the network: no component, grammar, catalog-tool, remote `extends` or
           hook-source fetches. Also set by `POLY_OFFLINE=1`

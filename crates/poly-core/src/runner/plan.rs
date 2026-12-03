@@ -31,6 +31,7 @@ use crate::resolve::ConfigSet;
 use crate::runner::RunOptions;
 use crate::runner::selection::{self, EngineSelection};
 use crate::runner::skips::Withdrawal;
+use crate::timings::RunTimings;
 
 /// A per-file engine plan map, keyed by `(config_id, language)` so a monorepo's
 /// nested configs each get their own plans (ADR 0018). In a single-config repo
@@ -845,10 +846,11 @@ pub(super) fn plan_by_config_language(
     selection: EngineSelection<'_>,
     opts: &RunOptions,
     ancestors: &[usize],
+    timings: Option<&RunTimings>,
 ) -> RunPlan {
     // The only pass that installs components; the plans below, and the workers after them,
     // only ever load what it made available.
-    let phase = crate::timings::phase("component install");
+    let phase = crate::timings::phase_in(timings, "component install");
     let resolved = resolve_components(files, configs, opts, ancestors);
     drop(phase);
     let mut plans: PlanMap = FxHashMap::default();

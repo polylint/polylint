@@ -54,6 +54,40 @@ Options:
           
           [default: auto]
 
+      --fail-on <SEVERITY>
+          The lowest severity that fails the run (exit 1): any finding at or above it does.
+          
+          `error` (the default) is the long-standing gate: warnings and info are reported and never
+          fail the run. `warning` also fails on warnings, `info` also on info. A run that did not
+          verify (exit 2) keeps priority over any gate.
+
+          Possible values:
+          - error:   Error-severity findings only
+          - warning: Errors and warnings
+          - info:    Errors, warnings and info
+          
+          [default: error]
+
+      --log-format <FORMAT>
+          How stderr log lines are rendered. `json` emits one object per line, for a log collector;
+          it changes nothing about the report on stdout
+
+          Possible values:
+          - text: Human-readable lines, coloured by `--color`
+          - json: One JSON object per line, for a log collector. Never coloured
+          
+          [default: text]
+
+      --max-warnings <N>
+          Fail the run (exit 1) if more than N warning-severity findings remain.
+          
+          Independent of `--fail-on` and combinable with it: `--max-warnings 10` alone lets a
+          codebase hold ten warnings while keeping the count from growing.
+
+      --offline
+          Never use the network: no component, grammar, catalog-tool, remote `extends` or
+          hook-source fetches. Also set by `POLY_OFFLINE=1`
+
       --unsafe-fixes
           With `--fix`, also apply fixes the engine marks unsafe: they can change what the code
           does, so review the result.
@@ -62,10 +96,6 @@ Options:
           its own `unsafe_fixes` option. With it, the flag also applies unsafe fixes for this run,
           overriding that option; without it the option keeps its meaning. A fix an engine only
           suggests is never applied. A finding offers alternative fixes: at most one is applied.
-
-      --offline
-          Never use the network: no component, grammar, catalog-tool, remote `extends` or
-          hook-source fetches. Also set by `POLY_OFFLINE=1`
 
       --report-scope <SCOPE>
           Which findings of a `--changed-since` run are reported.
@@ -85,12 +115,23 @@ Options:
             side
           - lines: Findings whose span intersects an added or modified line
 
-      --hunk-context <N>
-          Lines of context on each side of a changed hunk (`--report-scope hunks`, default 0)
-
       --trust
           Honour this repository's config keys that run programs for this run, as if `poly trust`
           had been run. Also set by `POLY_TRUST=1`
+
+      --hunk-context <N>
+          Lines of context on each side of a changed hunk (`--report-scope hunks`, default 0)
+
+  -q, --quiet
+          Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
+          detail printed beneath it.
+          
+          Every count and reason stays — the summary still reports how many files were linted, how
+          many were skipped and why, and what discovery excluded. Only the itemised list of paths
+          goes away. Findings still print and exit codes are unchanged. No effect on the `--format
+          json`/`toon` document. Also silences poly's info-level notices on stderr (a recipe tool's
+          download and run progress); warnings still print. Mutually exclusive with `--verbose` and
+          `--debug`.
 
       --changed-since <REV>
           Only process the files changed since this revision: those changed between `merge-base(REV,
@@ -104,20 +145,6 @@ Options:
           instead of processing everything. The run is path-scoped, so the whole-project phase is
           skipped unless `--workspace always` is given.
 
-  -q, --quiet
-          Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
-          detail printed beneath it.
-          
-          Every count and reason stays — the summary still reports how many files were linted, how
-          many were skipped and why, and what discovery excluded. Only the itemised list of paths
-          goes away. Findings still print and exit codes are unchanged. No effect on the `--format
-          json`/`toon` document. Also silences poly's info-level notices on stderr (a recipe tool's
-          download and run progress); warnings still print. Mutually exclusive with `--verbose` and
-          `--debug`.
-
-      --to <REV>
-          End of the `--changed-since` range (default `HEAD`)
-
   -v, --verbose
           Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and
           list every skipped file instead of the first few. For `--format json`/`toon` the findings
@@ -129,6 +156,9 @@ Options:
           
           The top of the verbosity ladder, so it implies `--verbose`.
 
+      --to <REV>
+          End of the `--changed-since` range (default `HEAD`)
+
       --format <FORMAT>
           Output format
 
@@ -136,8 +166,17 @@ Options:
           - pretty: Colored, human-oriented output
           - json:   JSON
           - toon:   TOON (Token-Oriented Object Notation)
+          - sarif:  SARIF 2.1.0, for `poly lint` only
           
           [default: pretty]
+
+      --sandbox
+          Sandbox mode: nothing from the repository decides what runs or what is fetched. Implies
+          `--offline`; starts no subprocess (native tools, catalog tools, recipes, whole-project
+          tools and hooks do not run and their files are skipped with the reason `sandbox`); refuses
+          remote `extends` and local ones outside the checkout; treats every repository as
+          untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`, which a repository
+          config cannot loosen. Also set by `POLY_SANDBOX=1`
 
       --no-cache
           Disable the result cache
@@ -179,14 +218,6 @@ Options:
           
           Unrelated to `[discovery] generated`, which decides whether poly looks at generated files
           at all (`--set discovery.generated=false` skips them for one run).
-
-      --sandbox
-          Sandbox mode: nothing from the repository decides what runs or what is fetched. Implies
-          `--offline`; starts no subprocess (native tools, catalog tools, recipes, whole-project
-          tools and hooks do not run and their files are skipped with the reason `sandbox`); refuses
-          remote `extends` and local ones outside the checkout; treats every repository as
-          untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`, which a repository
-          config cannot loosen. Also set by `POLY_SANDBOX=1`
 
       --only <ENGINE>
           Restrict the run to the named engines, by the tool id you configure them under (`ruff`,

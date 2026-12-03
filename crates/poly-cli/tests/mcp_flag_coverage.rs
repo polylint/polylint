@@ -60,7 +60,16 @@ const COVERAGE: &[(&str, Coverage)] = &[
     ),
     ("hunk-context", Excluded("widens `--report-scope hunks`")),
     ("check", Excluded("removed flag, kept hidden for its error message")),
+    (
+        "fail-on",
+        Excluded("an exit-code gate: over MCP a finding is a result, never `isError`"),
+    ),
+    (
+        "max-warnings",
+        Excluded("an exit-code gate: over MCP a finding is a result, never `isError`"),
+    ),
     ("timings", Excluded("stderr presentation only")),
+    ("log-format", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
     ("quiet", Excluded("presentation only")),
     ("verbose", Excluded("presentation only")),
@@ -205,6 +214,10 @@ const STATE_COVERAGE: &[(&str, Reach)] = &[
     ("rules test dirs", On("info", "dirs")),
     ("rules list dirs", On("info", "dirs")),
     ("rules list format", On("info", "format")),
+    (
+        "rules list all",
+        Left("lists every engine's rules in process; `info` lists the ast-grep rule dirs it was given"),
+    ),
     ("components format", On("info", "format")),
     ("components status paths", On("info", "paths")),
     (

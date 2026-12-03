@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Args;
-use poly_core::{Verbosity, report};
-use poly_host_services::run::{Verdict, over_budget};
+use poly_core::{Severity, Verbosity, report};
+use poly_host_services::run::{Gate, Verdict, over_budget};
 
 use crate::component_notes::report_blocking_components;
 
@@ -101,12 +101,21 @@ pub fn init_logging_at(debug: bool, quiet: bool) {
         std::io::IsTerminal::is_terminal(&std::io::stderr()),
         std::env::var_os("NO_COLOR").is_some(),
     );
-    let _ = fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(ansi)
-        .with_writer(progress::LogWriter)
-        .try_init();
+    let _ = match global::global().log_format {
+        global::LogFormat::Text => fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_ansi(ansi)
+            .with_writer(progress::LogWriter)
+            .try_init(),
+        // One object per line: a log collector parses it, so nothing is styled and the event
+        // target is kept to say where a line came from.
+        global::LogFormat::Json => fmt()
+            .json()
+            .with_env_filter(filter)
+            .with_writer(progress::LogWriter)
+            .try_init(),
+    };
 }
 
 /// Whether log lines on stderr carry ANSI styling.
@@ -369,6 +378,21 @@ pub struct LintArgs {
     #[arg(long, value_enum, default_value_t = WorkspaceMode::Auto, value_name = "WHEN")]
     pub workspace: WorkspaceMode,
 
+    /// The lowest severity that fails the run (exit 1): any finding at or above it does.
+    ///
+    /// `error` (the default) is the long-standing gate: warnings and info are reported and
+    /// never fail the run. `warning` also fails on warnings, `info` also on info. A run that
+    /// did not verify (exit 2) keeps priority over any gate.
+    #[arg(long, value_enum, default_value_t = FailOn::Error, value_name = "SEVERITY")]
+    pub fail_on: FailOn,
+
+    /// Fail the run (exit 1) if more than N warning-severity findings remain.
+    ///
+    /// Independent of `--fail-on` and combinable with it: `--max-warnings 10` alone lets a
+    /// codebase hold ten warnings while keeping the count from growing.
+    #[arg(long, value_name = "N")]
+    pub max_warnings: Option<usize>,
+
     /// With `--fix`, also apply fixes the engine marks unsafe: they can change what the code does, so
     /// review the result.
     ///
@@ -407,6 +431,38 @@ pub struct LintArgs {
     pub common: CommonArgs,
 }
 
+impl LintArgs {
+    /// The severity gate these flags set.
+    #[must_use]
+    pub fn gate(&self) -> Gate {
+        Gate {
+            fail_on: self.fail_on.into(),
+            max_warnings: self.max_warnings,
+        }
+    }
+}
+
+/// The severities `--fail-on` accepts, from the one that gates least.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum FailOn {
+    /// Error-severity findings only.
+    Error,
+    /// Errors and warnings.
+    Warning,
+    /// Errors, warnings and info.
+    Info,
+}
+
+impl From<FailOn> for Severity {
+    fn from(value: FailOn) -> Self {
+        match value {
+            FailOn::Error => Self::Error,
+            FailOn::Warning => Self::Warning,
+            FailOn::Info => Self::Info,
+        }
+    }
+}
+
 /// `poly fmt` arguments.
 #[derive(Args)]
 pub struct FmtArgs {
@@ -430,6 +486,7 @@ pub struct FmtArgs {
 pub fn run_lint(args: LintArgs) -> ExitCode {
     let no_workspace = args.workspace == WorkspaceMode::Never;
     let force_workspace = args.workspace == WorkspaceMode::Always;
+    let gate = args.gate();
     let unsafe_fixes = args.unsafe_fixes;
     let scope_request = match report_scope::request(args.report_scope, args.hunk_context) {
         Ok(request) => request,
@@ -663,7 +720,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             tool_version: env!("CARGO_PKG_VERSION"),
             root: &root,
             execution_successful: !matches!(
-                Verdict::of_lint(&run, run_request(&common).max_skips),
+                Verdict::of_lint(&run, run_request(&common).max_skips, &gate),
                 Verdict::NotVerified(_)
             ),
             phase_error: phase_error.as_deref(),
@@ -680,17 +737,34 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         return ExitCode::from(2);
     }
 
-    timings::print(&common);
+    timings::print(&common, run.timings.as_ref());
 
     // A file whose engine failed was not checked, so it belongs with the other
     // coverage failures in 2 — never in 1, which callers treat as "findings to
     // fix" and, under `--fix`, as success. The findings that *were* produced are
     // still reported above; only the verdict changes.
-    match Verdict::of_lint(&run, run_request(&common).max_skips) {
+    let verdict = Verdict::of_lint(&run, run_request(&common).max_skips, &gate);
+    report_gate(&gate, &run, &verdict);
+    match verdict {
         Verdict::Clean if workspace_ok => ExitCode::SUCCESS,
         // A failing whole-project tool is a finding, like an error-severity diagnostic.
         Verdict::Clean | Verdict::Findings => ExitCode::from(1),
         Verdict::NotVerified(_) => ExitCode::from(EXIT_NOT_VERIFIED),
+    }
+}
+
+/// Name what crossed a widened `--fail-on` / `--max-warnings` gate, on stderr so it survives
+/// `--format json` piping. Said only for a run that verified: exit 2 outranks the gate.
+fn report_gate(gate: &Gate, run: &poly_core::LintRun, verdict: &Verdict) {
+    if *verdict != Verdict::Findings {
+        return;
+    }
+    let severities = run
+        .results
+        .iter()
+        .flat_map(|result| result.diagnostics.iter().map(|d| d.severity));
+    for reason in gate.widened_reasons(severities) {
+        eprintln!("error: {reason}");
     }
 }
 
@@ -757,7 +831,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
     let spinner = progress::Progress::start("formatting", animations_enabled(common));
     let formatted = poly_core::format_run(&paths, &config, &opts, write, flags.debug);
     spinner.finish();
-    let verdict = match formatted {
+    let (verdict, run_timings) = match formatted {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
@@ -790,7 +864,8 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             };
             trust_cmd::eprint_untrusted_note();
             report_skip_budget(common, &run.skipped);
-            Verdict::of_format(&run, run_request(common).max_skips)
+            let verdict = Verdict::of_format(&run, run_request(common).max_skips);
+            (verdict, run.timings)
         }
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -798,7 +873,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         }
     };
 
-    timings::print(common);
+    timings::print(common, run_timings.as_ref());
 
     // `poly fmt` is a pure formatter: it runs only the per-file formatting tier
     // above and never the whole-project lint phase (`cargo clippy`/`-sort`/

@@ -344,6 +344,13 @@ fn run_engine(
     let clock = EngineClock::start();
     let started = clock.started();
     let config = plan.engine.format_config(src, &plan.config);
+    let _engine = tracing::info_span!(
+        "engine",
+        engine = plan.engine.name(),
+        path = %f.path.display(),
+        language = %f.language.id()
+    )
+    .entered();
     let formatted = match guard_engine_panic(plan.engine.name(), &f.path, || plan.engine.format(src, &config)) {
         Ok(formatted) => formatted,
         Err(error) => {
@@ -352,7 +359,13 @@ fn run_engine(
             };
             // A declining engine leaves the content as it is. The decline is not cached: a cache hit
             // replays output, not a decline, and would count the file as checked on the next run.
-            note_slow_engine(&f.path, src.content.len(), plan.engine.name(), clock.stop());
+            note_slow_engine(
+                &f.path,
+                src.content.len(),
+                plan.engine.name(),
+                clock.stop(),
+                ctx.timings,
+            );
             if record_debug {
                 push_engine_debug(debug.as_mut(), plan, DebugSource::Ran(started));
             }
@@ -371,7 +384,7 @@ fn run_engine(
     if record_debug {
         push_engine_debug(debug.as_mut(), plan, DebugSource::Ran(started));
     }
-    note_slow_engine(&f.path, src.content.len(), plan.engine.name(), time);
+    note_slow_engine(&f.path, src.content.len(), plan.engine.name(), time, ctx.timings);
     if let Some(key) = key
         && should_cache_result(elapsed)
         && let Err(error) = ctx.cache.put(Namespace::Fmt, key, &fmt_entry::encode(current, &out))
