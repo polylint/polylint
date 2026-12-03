@@ -46,8 +46,6 @@ use format_file::format_one;
 use generated::acts_on_generated;
 use lint_file::lint_one;
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
-#[doc(hidden)]
-pub use project::with_extra_project_engines;
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
 pub use skips::{
@@ -148,7 +146,7 @@ fn lint_run_here(
         selection,
         opts,
         &project::ancestor_configs(&configs, paths),
-    );
+    )?;
     prefetch_tier2_grammars(&plan);
     drop(phase);
     let setup = lint_setup(&configs, paths, opts);
@@ -540,7 +538,7 @@ fn format_run_here(
         .collect();
     drop(phase);
     let phase = timings::phase("planning");
-    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[]);
+    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[])?;
     prefetch_tier2_grammars(&plan);
     drop(phase);
     // Same key, same resolution, same phase-agnostic answer as `lint_run`.

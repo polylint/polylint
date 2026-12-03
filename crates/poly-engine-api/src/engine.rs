@@ -700,10 +700,24 @@ pub enum FormatOutput {
 ///
 /// # Stability
 ///
-/// This trait is an **internal extension point**, not part of the stable public
-/// API. Backends are implemented within this crate and reached through the
-/// `poly_core::lint` / `poly_core::format` orchestrators; implementing
-/// it downstream is unsupported and may break without notice.
+/// An engine may be implemented outside this crate and supplied to **one run** through an
+/// [`EngineSource`](crate::engine_source::EngineSource) attached to that run's
+/// [`RunContext`](poly_config::RunContext) (ADR 0104). That supported subset is exactly:
+///
+/// - [`Engine::name`], [`Engine::version`] and [`Engine::capabilities`] — the engine's identity and
+///   what it declares it can do;
+/// - [`Engine::lint`] and [`Engine::format`] — the work.
+///
+/// Changing one of those five in a breaking way is a breaking change for a host engine. Everything
+/// else on this trait is **internal**: the cache-input methods, [`Engine::skip_reason`], and the
+/// planner facets ([`Batching`], [`ProjectAnalysis`], [`PlanPolicy`], [`CatalogTakeover`]) are
+/// poly's planner policy, whose defaults and signatures may change without notice. A host engine
+/// that needs a facet's behaviour should ask for that capability to be promoted rather than
+/// depend on it.
+///
+/// The data types an engine returns ([`Diagnostic`], [`Edit`], [`Span`]) are `#[non_exhaustive]`;
+/// a compatibility promise for them is not made yet, so a later field does not break the first
+/// external implementor.
 pub trait Engine: Send + Sync {
     /// Stable id of the **tool** this backend wraps (e.g. `"taplo"`, `"oxc"`),
     /// used as the `[<kind>.<lang>.<engine>]` config key, the `engine` field of

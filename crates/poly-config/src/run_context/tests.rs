@@ -157,3 +157,23 @@ fn a_pinned_thread_keeps_its_context_and_other_threads_stay_unpinned() {
     assert_eq!(pinned, (TrustMode::Enforce, true));
     assert_eq!(observed(), process);
 }
+
+/// A per-run service is stored by type: two runs do not see each other's, and a second of the same
+/// type replaces the first rather than piling up.
+#[test]
+fn a_service_is_read_back_by_its_type_and_replaced_not_duplicated() {
+    let context = RunContext::builder(TrustMode::Enforce)
+        .service(Arc::new("first".to_owned()))
+        .build();
+    assert_eq!(context.service::<String>(), Some(&"first".to_owned()));
+    assert!(context.service::<u32>().is_none(), "another type is a different slot");
+
+    let replaced = RunContext::builder(TrustMode::Enforce)
+        .service(Arc::new("first".to_owned()))
+        .service(Arc::new("second".to_owned()))
+        .build();
+    assert_eq!(replaced.service::<String>(), Some(&"second".to_owned()));
+
+    let other = RunContext::builder(TrustMode::Enforce).build();
+    assert!(other.service::<String>().is_none());
+}

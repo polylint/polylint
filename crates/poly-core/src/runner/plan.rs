@@ -7,6 +7,8 @@
 //! (discover -> cache -> engine -> report) and planning stays one concern per
 //! file.
 
+use std::collections::BTreeMap;
+
 use poly_cache::{ResultCache, SerializedArgs};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -16,14 +18,16 @@ use poly_engine_api::options::OptionsExt;
 use crate::components::{ComponentsReport, ResolvedComponents, resolve as resolve_components};
 use crate::config::{Config, EngineConfig, Kind};
 use crate::discover::DiscoveredFile;
-use crate::engine::{ENABLED_OPTION_KEY, Engine};
+use crate::engine::{ENABLED_OPTION_KEY, Engine, EngineSourceError, EngineSources};
 use crate::engines::catalog_tool::{CatalogToolEngine, LintRefusal};
 use crate::engines::format_scope::{Claim, FormatScope};
 use crate::engines::rule_config::RuleSelection;
 use crate::filter::SeverityRemap;
 use crate::host_hooks::oxfmt_native::FormatIgnore;
 use crate::language::Language;
-use crate::registry::{OPT_IN_ENGINES, TREE_SITTER_ENGINE, engines_for, merge_external_engines};
+use crate::registry::{
+    OPT_IN_ENGINES, SourceEngines, TREE_SITTER_ENGINE, engines_for, merge_external_engines, source_engines,
+};
 use crate::resolve::ConfigSet;
 use crate::runner::RunOptions;
 use crate::runner::selection::{self, EngineSelection};
@@ -352,7 +356,7 @@ struct Disabled {
     dropped_coverage: bool,
 }
 
-/// [`plan_engines_with`] for a run with no downloadable components.
+/// [`plan_engines_with`] for a run with no downloadable components and no engine sources.
 #[cfg(test)]
 pub(super) fn plan_engines(
     language: &Language,
@@ -361,7 +365,8 @@ pub(super) fn plan_engines(
     selection: EngineSelection<'_>,
     withdrawal: &mut Option<Withdrawal>,
 ) -> Vec<EnginePlan> {
-    plan_engines_with(language, config, kind, selection, &[], withdrawal)
+    plan_engines_with(language, config, kind, selection, &[], None, withdrawal)
+        .expect("a plan with no engine sources cannot collide")
 }
 
 /// Add the engines of downloadable components to the registry's list for a language.
@@ -409,16 +414,56 @@ fn drop_superseded_fallbacks(
     });
 }
 
+/// Adds the engines this run's [`EngineSources`] contribute for `language` to `engines`, returning
+/// the merged list and the source identity of each contributed engine.
+///
+/// The sources are layered over the built-in and component engines for this run only; a name that
+/// is already planned is an error rather than an override (see
+/// [`source_engines`]).
+fn with_source_engines(
+    language: &Language,
+    engines: Vec<Box<dyn Engine>>,
+    sources: Option<&EngineSources>,
+) -> Result<SourceEngines, EngineSourceError> {
+    let Some(sources) = sources.filter(|sources| !sources.is_empty()) else {
+        return Ok(SourceEngines {
+            engines,
+            identities: BTreeMap::new(),
+        });
+    };
+    let contributed = source_engines(language, &engines, sources)?;
+    Ok(SourceEngines {
+        engines: merge_external_engines(engines, contributed.engines),
+        identities: contributed.identities,
+    })
+}
+
+/// `sources` are the engines this run's host supplied through its [`RunContext`]; they are merged
+/// over the built-in and component engines, and each contributed engine's source identity is
+/// folded into its cache key so two sources that return the same engine name with different
+/// behaviour never share entries.
+///
+/// [`RunContext`]: poly_config::RunContext
+///
+/// # Errors
+///
+/// [`EngineSourceError::Collision`] when a source supplied a name the language already plans.
 pub(super) fn plan_engines_with(
     language: &Language,
     config: &Config,
     kind: Kind,
     selection: EngineSelection<'_>,
     components: &[ComponentEngine],
+    sources: Option<&EngineSources>,
     withdrawal: &mut Option<Withdrawal>,
-) -> Vec<EnginePlan> {
+) -> Result<Vec<EnginePlan>, EngineSourceError> {
     let mut disabled = None;
-    let engines = retaining_capable(with_component_engines(engines_for(language), components), kind);
+    let engines = with_component_engines(engines_for(language), components);
+    let SourceEngines {
+        engines,
+        identities: source_identities,
+    } = with_source_engines(language, engines, sources)?;
+    let engines = retaining_capable(engines, kind);
     let mut engines = retaining_enabled(engines, language, config, kind, &mut disabled);
     drop_superseded_fallbacks(&mut engines, components, language, config, kind);
     // Asked *after* the enabled filter, not before: a disabled tier-one
@@ -499,7 +544,7 @@ pub(super) fn plan_engines_with(
             .filter(|disabled| disabled.dropped_coverage || merged.is_empty())
             .map(|disabled| Withdrawal::Disabled(disabled.table))
     };
-    merged
+    let engines = merged
         .into_iter()
         .map(|engine| {
             let cfg = config.engine_config(language, engine.name(), kind);
@@ -509,6 +554,12 @@ pub(super) fn plan_engines_with(
                 if !context.is_empty() {
                     args.insert("__run_context".to_string(), toml::Value::String(context));
                 }
+            }
+            // A per-run source's identity is part of what decides this engine's output, and the
+            // engine's own name and version cannot express it: two hosts may register an engine of
+            // the same name and version with different behaviour (ADR 0104).
+            if let Some(identity) = source_identities.get(engine.name()) {
+                args.insert("__engine_source".to_string(), toml::Value::String(identity.to_string()));
             }
             let serialized_args = ResultCache::serialize_args(&args);
             let severity_remap = build_severity_remap(&cfg);
@@ -528,7 +579,8 @@ pub(super) fn plan_engines_with(
                 },
             }
         })
-        .collect()
+        .collect();
+    Ok(engines)
 }
 
 /// Whether anything in this plan knows how to lint the language it was built
@@ -786,6 +838,14 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
 /// `files`, so each distinct pair is planned exactly once before the file loop.
 /// A nested config and the root config plan independently even for the same
 /// language, since their resolved options differ (ADR 0018).
+///
+/// The run's [`EngineSources`] (ADR 0104) are read from `opts.context` and layered over the
+/// registry for every pair.
+///
+/// # Errors
+///
+/// [`EngineSourceError::Collision`] when a source supplied an engine name the language already
+/// plans, so a run never silently replaces a built-in engine.
 pub(super) fn plan_by_config_language(
     files: &[DiscoveredFile],
     configs: &ConfigSet,
@@ -793,12 +853,16 @@ pub(super) fn plan_by_config_language(
     selection: EngineSelection<'_>,
     opts: &RunOptions,
     ancestors: &[usize],
-) -> RunPlan {
+) -> anyhow::Result<RunPlan> {
     // The only pass that installs components; the plans below, and the workers after them,
     // only ever load what it made available.
     let phase = crate::timings::phase("component install");
     let resolved = resolve_components(files, configs, opts, ancestors);
     drop(phase);
+    let sources = opts
+        .context
+        .as_deref()
+        .and_then(|context| context.service::<EngineSources>());
     let mut plans: PlanMap = FxHashMap::default();
     let mut withdrawn: WithdrawnMap = FxHashMap::default();
     let mut missing_tools: MissingToolMap = FxHashMap::default();
@@ -815,8 +879,9 @@ pub(super) fn plan_by_config_language(
             kind,
             selection,
             components,
+            sources,
             &mut withdrawal,
-        );
+        )?;
         if withdrawal.is_none()
             && let Some(reason) = components.iter().find_map(|engine| engine.declining_reason())
         {
@@ -834,13 +899,13 @@ pub(super) fn plan_by_config_language(
         }
         plans.insert(key, plan);
     }
-    RunPlan {
+    Ok(RunPlan {
         plans,
         withdrawn,
         missing_tools,
         components: resolved.report().clone(),
         resolved,
-    }
+    })
 }
 
 // These tests lint real Python/JS/... sources, so they need every engine family.

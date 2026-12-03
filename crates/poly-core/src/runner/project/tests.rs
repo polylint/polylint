@@ -1,8 +1,33 @@
 use super::*;
 use crate::config::Config;
-use crate::engine::ProjectAnalysis;
+use crate::engine::{EngineSource, EngineSources, ProjectAnalysis};
 use poly_component_host::ComponentEngine;
 use poly_component_protocol::{WireCapabilities, WireEngineDesc};
+
+/// A per-run [`EngineSource`] returning a fixed set for every language: what a host supplies
+/// through its `RunContext` (ADR 0104).
+struct Fixed(Vec<Arc<dyn Engine>>);
+
+impl std::fmt::Debug for Fixed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Fixed").field("engines", &self.0.len()).finish()
+    }
+}
+
+impl EngineSource for Fixed {
+    fn identity(&self) -> &str {
+        "project-tests/1"
+    }
+
+    fn engines_for(&self, _: &Language) -> Vec<Arc<dyn Engine>> {
+        self.0.clone()
+    }
+}
+
+/// `engines` as one run's engine sources.
+fn sources(engines: Vec<Arc<dyn Engine>>) -> EngineSources {
+    EngineSources::new([Arc::new(Fixed(engines)) as Arc<dyn EngineSource>])
+}
 
 /// The `pyrefly` engine as the component index describes it: a Python project check.
 fn pyrefly_component() -> ComponentEngine {
@@ -54,6 +79,7 @@ fn planned(config: Config) -> Vec<&'static str> {
         &components,
         &[],
         poly_component_index::index(),
+        None,
     )
     .0
     .iter()
@@ -115,6 +141,7 @@ fn the_routed_engine_reads_the_shared_table() {
         &components,
         &[],
         poly_component_index::index(),
+        None,
     );
     assert_eq!(plans.len(), 1);
     assert_eq!(
@@ -156,6 +183,7 @@ fn planned_with(config: Config, only: &[&str], skip: &[&str]) -> Vec<&'static st
         &components,
         &[],
         poly_component_index::index(),
+        None,
     )
     .0
     .iter()
@@ -216,6 +244,7 @@ fn a_backend_whose_engine_this_run_lacks_is_an_error_naming_the_component() {
         &no_components,
         &[],
         poly_component_index::index(),
+        None,
     );
     assert!(plans.is_empty());
     assert_eq!(
@@ -238,6 +267,7 @@ fn a_backend_whose_engine_this_run_lacks_is_an_error_naming_the_component() {
         &no_components,
         &[],
         poly_component_index::index(),
+        None,
     );
     assert!(errors.is_empty(), "a run that skipped the backend asked for that");
 }
@@ -258,6 +288,7 @@ fn planned_all(config: Config, only: &[&str], index: &ComponentIndex) -> (usize,
         &components,
         &[],
         index,
+        None,
     );
     (
         plans.len(),
@@ -334,7 +365,15 @@ fn the_run_index_decides_what_is_claimed() {
     let configs = ConfigSet::single(with_backend("pyrefly"));
     let none = ResolvedComponents::default();
     let empty = ComponentIndex::default();
-    let (plans, errors, _) = plan_project_engines(&files, &configs, EngineSelection::new(&[], &[]), &none, &[], &empty);
+    let (plans, errors, _) = plan_project_engines(
+        &files,
+        &configs,
+        EngineSelection::new(&[], &[]),
+        &none,
+        &[],
+        &empty,
+        None,
+    );
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(
         plans.len(),
@@ -395,18 +434,17 @@ fn an_engine_behind_a_gate_that_is_off_never_reports_an_unavailable_backend() {
     let plan_errors = |config: Config| {
         let configs = ConfigSet::single(config);
         let none = ResolvedComponents::default();
-        let engines: Vec<Arc<dyn Engine>> = vec![Arc::new(Gated)];
-        with_extra_project_engines(engines, || {
-            let (_, errors, _) = plan_project_engines(
-                &files,
-                &configs,
-                EngineSelection::new(&[], &[]),
-                &none,
-                &[],
-                poly_component_index::index(),
-            );
-            errors.len()
-        })
+        let sources = sources(vec![Arc::new(Gated)]);
+        let (_, errors, _) = plan_project_engines(
+            &files,
+            &configs,
+            EngineSelection::new(&[], &[]),
+            &none,
+            &[],
+            poly_component_index::index(),
+            Some(&sources),
+        );
+        errors.len()
     };
     let lint: toml::Table = toml::from_str("[python.python-types]\nbackend = \"pyrefly\"\n").unwrap();
     let off = Config {
@@ -424,6 +462,7 @@ fn an_engine_behind_a_gate_that_is_off_never_reports_an_unavailable_backend() {
 fn the_cache_key_tells_a_narrowed_check_from_a_full_one_and_targets_apart() {
     let plan = ProjectPlan {
         engine: Arc::new(pyrefly_component()),
+        source: None,
         config_id: 0,
         config: EngineConfig {
             globals: crate::config::GlobalDefaults::default(),
@@ -517,6 +556,7 @@ impl Checked {
             engine: Arc::new(Counting {
                 runs: Arc::clone(&runs),
             }),
+            source: None,
             config_id: 0,
             config: EngineConfig {
                 globals: crate::config::GlobalDefaults::default(),

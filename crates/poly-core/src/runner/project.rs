@@ -29,7 +29,7 @@ mod scope;
 pub(super) use inputs::served_files;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use poly_cache::{Namespace, ResultCache};
 use poly_component_index::ComponentIndex;
@@ -45,7 +45,7 @@ use crate::components::ResolvedComponents;
 use crate::config::{EngineConfig, Kind};
 use crate::discover::DiscoveredFile;
 use crate::engine::{
-    Diagnostic, ENABLED_OPTION_KEY, Engine, EngineCache, ProjectEnvironment, ProjectFile, ProjectReport,
+    Diagnostic, ENABLED_OPTION_KEY, Engine, EngineCache, EngineSources, ProjectEnvironment, ProjectFile, ProjectReport,
     ProjectRequest, WireSelection,
 };
 use crate::engine_guard::guard_engine_panic;
@@ -55,36 +55,13 @@ use crate::registry::engines_for;
 use crate::resolve::ConfigSet;
 use merge::{fold, merge_findings};
 
-/// Engines a test registered on top of the compiled-in registry; see
-/// [`with_extra_project_engines`].
-static EXTRA_ENGINES: Mutex<Vec<Arc<dyn Engine>>> = Mutex::new(Vec::new());
-
-/// Serialises callers of [`with_extra_project_engines`], whose registration is process-global.
-static EXTRA_ENGINES_SERIAL: Mutex<()> = Mutex::new(());
-
-/// Run `run` with `engines` registered as additional project-check engines.
-///
-/// A test seam: no compiled-in engine declares the `project` capability yet, and the registry is
-/// a static `match`, so a synthetic engine has no other way into a run. Registration is
-/// process-global, so concurrent callers are serialised and the registrations are removed again
-/// when `run` returns or unwinds. Not part of the supported API.
-#[doc(hidden)]
-pub fn with_extra_project_engines<R>(engines: Vec<Arc<dyn Engine>>, run: impl FnOnce() -> R) -> R {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            EXTRA_ENGINES.lock().unwrap_or_else(PoisonError::into_inner).clear();
-        }
-    }
-    let _serial = EXTRA_ENGINES_SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
-    *EXTRA_ENGINES.lock().unwrap_or_else(PoisonError::into_inner) = engines;
-    let _reset = Reset;
-    run()
-}
-
 /// One project-check engine, resolved for one config scope.
 struct ProjectPlan {
     engine: Arc<dyn Engine>,
+    /// The identity of the [`EngineSources`] entry that supplied the engine, when one did. Folded
+    /// into the cache key, because two sources may return an engine of the same name and version
+    /// with different behaviour (ADR 0104).
+    source: Option<String>,
     config_id: usize,
     config: EngineConfig,
     /// The language the config was resolved against, which resolves the same engine config for any
@@ -215,7 +192,8 @@ pub(crate) fn ancestor_pairs(
 
 /// The project engines that apply to this run: those that declare the capability, are not
 /// switched off with `enabled = false`, and survive `--only` / `--skip`. They are the compiled-in
-/// ones and the downloadable components' (`components`).
+/// ones, the downloadable components' (`components`) and the engines this run's host supplied
+/// through its [`EngineSources`].
 ///
 /// One plan per `(config, engine)`. The engine's config is resolved against the first language
 /// (by id) it serves in that config scope, which is the same table the per-file planner reads.
@@ -228,12 +206,12 @@ fn plan_project_engines(
     components: &ResolvedComponents,
     paths: &[PathBuf],
     index: &ComponentIndex,
+    sources: Option<&EngineSources>,
 ) -> (Vec<ProjectPlan>, Vec<LintError>, Vec<SkippedFile>) {
     let owned: FxHashSet<(usize, Language)> = files.iter().map(|f| (f.config_id, f.language.clone())).collect();
     let mut scopes: Vec<(usize, Language)> = owned.iter().cloned().collect();
     scopes.extend(ancestor_pairs(&ancestor_configs(configs, paths), files, &owned));
     scopes.sort_by(|a, b| (a.0, a.1.id()).cmp(&(b.0, b.1.id())));
-    let extras: Vec<Arc<dyn Engine>> = EXTRA_ENGINES.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let mut seen: FxHashSet<(usize, &'static str)> = FxHashSet::default();
     let mut plans = Vec::new();
     let mut errors = Vec::new();
@@ -245,22 +223,28 @@ fn plan_project_engines(
         let registered = engines_for(language)
             .into_iter()
             .filter(|engine| engine.capabilities().project)
-            .map(Arc::<dyn Engine>::from);
+            .map(|engine| (Arc::<dyn Engine>::from(engine), None));
         let from_components = components
             .engines(*config_id, language)
             .iter()
             .filter(|engine| engine.capabilities().project)
-            .map(|engine| Arc::new(engine.clone()) as Arc<dyn Engine>);
-        let injected = extras
-            .iter()
-            .filter(|engine| {
+            .map(|engine| (Arc::new(engine.clone()) as Arc<dyn Engine>, None));
+        // A cross-cutting engine (one claiming no languages) applies to every scope; a language
+        // engine only to the scopes serving one of its languages. Planning it under a scope it does
+        // not serve would let it claim the `(config, engine)` pair and hide it from its own scope.
+        let injected = sources
+            .into_iter()
+            .flat_map(|sources| sources.engines_for(language))
+            .filter_map(|(source, engine)| {
                 let served = engine.languages();
-                served.is_empty() || served.contains(language)
-            })
-            .cloned();
-        let candidates: Vec<Arc<dyn Engine>> = registered.chain(from_components).chain(injected).collect();
-        let declared_here: Vec<WireSelection> = candidates.iter().filter_map(|engine| engine.selection()).collect();
-        for engine in candidates {
+                let serves = served.is_empty() || served.contains(language);
+                (serves && engine.capabilities().project).then(|| (engine, Some(source.identity().to_owned())))
+            });
+        let candidates: Vec<(Arc<dyn Engine>, Option<String>)> =
+            registered.chain(from_components).chain(injected).collect();
+        let declared_here: Vec<WireSelection> =
+            candidates.iter().filter_map(|(engine, _)| engine.selection()).collect();
+        for (engine, source) in candidates {
             let declared = engine.selection();
             let table = declared.as_ref().map_or_else(|| engine.name(), |s| s.table.as_str());
             if !selection.selects_declared(engine.name(), Some(table))
@@ -295,6 +279,7 @@ fn plan_project_engines(
             }
             plans.push(ProjectPlan {
                 engine,
+                source,
                 config_id: *config_id,
                 config,
                 language: language.clone(),
@@ -604,10 +589,16 @@ fn cache_key(
             .zip(files)
             .map(|(name, file)| (&**name, file.content.as_bytes())),
     );
+    // A host-supplied engine's source identity joins its version, so two sources that return an
+    // engine of one name and version but judge a project differently never share a cached verdict.
+    let version = match &plan.source {
+        Some(source) => format!("{}+source:{source}", plan.engine.version()),
+        None => plan.engine.version().to_owned(),
+    };
     ResultCache::key(
         Namespace::Lint,
         &format!("project:{}", plan.engine.name()),
-        plan.engine.version(),
+        &version,
         &args,
         &digest,
     )
@@ -626,6 +617,8 @@ pub(super) struct RunInputs<'a> {
     pub(super) ignore_bases: &'a [Vec<PathBuf>],
     /// The component index the run resolved its engines against.
     pub(super) index: &'a ComponentIndex,
+    /// The engines this run's host supplied through its [`EngineSources`] (ADR 0104).
+    pub(super) sources: Option<&'a EngineSources>,
 }
 
 impl<'a> RunInputs<'a> {
@@ -644,6 +637,10 @@ impl<'a> RunInputs<'a> {
             ignores: filters.0,
             ignore_bases: filters.1,
             index: crate::components::run_index(opts),
+            sources: opts
+                .context
+                .as_deref()
+                .and_then(|context| context.service::<EngineSources>()),
         }
     }
 }
@@ -818,8 +815,15 @@ pub(super) fn run_project_phase(
     components: &ResolvedComponents,
     only: Option<&FxHashSet<&'static str>>,
 ) -> ProjectOutcome {
-    let (plans, unavailable, skips) =
-        plan_project_engines(files, run.configs, selection, components, run.paths, run.index);
+    let (plans, unavailable, skips) = plan_project_engines(
+        files,
+        run.configs,
+        selection,
+        components,
+        run.paths,
+        run.index,
+        run.sources,
+    );
     let mut outcome = ProjectOutcome {
         errors: unavailable,
         skips,

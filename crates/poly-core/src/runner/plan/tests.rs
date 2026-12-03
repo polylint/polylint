@@ -917,12 +917,23 @@ fn the_r_component_replaces_the_styler_fallback_in_a_format_plan() {
         Kind::Format,
         unrestricted(),
         &components,
+        None,
         &mut None,
-    );
+    )
+    .expect("no engine sources");
     let names: Vec<&str> = plan.iter().map(|each| each.engine.name()).collect();
     assert_eq!(names, ["air"], "styler is not enabled, so only air formats R");
 
-    let without = plan_engines_with(&Language::R, &config, Kind::Format, unrestricted(), &[], &mut None);
+    let without = plan_engines_with(
+        &Language::R,
+        &config,
+        Kind::Format,
+        unrestricted(),
+        &[],
+        None,
+        &mut None,
+    )
+    .expect("no engine sources");
     let names: Vec<&str> = without.iter().map(|each| each.engine.name()).collect();
     assert_eq!(
         names,

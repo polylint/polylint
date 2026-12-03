@@ -11,7 +11,13 @@
 //! run ([`pin`]); a caller that loads a config for the run enters it on its own thread
 //! ([`RunContext::enter`]). Where nothing is pinned every reader answers the process statics, so a
 //! run without a context behaves exactly as before.
+//!
+//! The context also carries **services** the embedding host attaches by type
+//! ([`RunContextBuilder::service`] / [`RunContext::service`]). They are how a crate above this one
+//! injects run state without a process-wide static: `poly-engine-api`'s `EngineSources` is one,
+//! and it is the supported path for adding engines to a run (ADR 0104).
 
+use std::any::Any;
 use std::cell::RefCell;
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -48,6 +54,35 @@ pub struct RunContext {
     trust: TrustMode,
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
+    /// Per-run services the host attached, addressed by their concrete type.
+    services: Services,
+}
+
+/// The per-run services a host attached, stored type-erased.
+///
+/// `poly-config` sits below the crates that define a service (the engine contract, the cache
+/// store), so it cannot name one. A service is therefore stored as [`Any`] and read back by the
+/// type that put it there: `poly-engine-api`'s `EngineSources` is the one such service today.
+/// One slot per type, so attaching a second service of a type replaces the first.
+#[derive(Clone, Default)]
+struct Services(Vec<Arc<dyn Any + Send + Sync>>);
+
+impl std::fmt::Debug for Services {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A service is opaque here: its name would say more than its contents ever could.
+        f.debug_struct("Services").field("attached", &self.0.len()).finish()
+    }
+}
+
+impl Services {
+    fn get<T: Any>(&self) -> Option<&T> {
+        self.0.iter().find_map(|service| service.downcast_ref::<T>())
+    }
+
+    fn set<T: Any + Send + Sync>(&mut self, service: Arc<T>) {
+        self.0.retain(|existing| !(**existing).is::<T>());
+        self.0.push(service);
+    }
 }
 
 impl RunContext {
@@ -60,6 +95,7 @@ impl RunContext {
             trust,
             offline: false,
             layers: Vec::new(),
+            services: Services::default(),
         }
     }
 
@@ -72,6 +108,7 @@ impl RunContext {
             trust: crate::trust::process_mode(),
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
+            services: Services::default(),
         }
     }
 
@@ -95,6 +132,16 @@ impl RunContext {
 
     pub(crate) fn overrides_shared(&self) -> Option<Arc<toml::Table>> {
         self.overrides.clone()
+    }
+
+    /// The per-run service of type `T` the host attached, if any.
+    ///
+    /// Services are how a crate above this one injects run state without a process-wide static:
+    /// the crate defines the service type, attaches it with [`RunContextBuilder::service`], and
+    /// reads it back here.
+    #[must_use]
+    pub fn service<T: Any>(&self) -> Option<&T> {
+        self.services.get()
     }
 
     /// Pin this context on the calling thread until the returned guard is dropped, so a config
@@ -124,6 +171,7 @@ pub struct RunContextBuilder {
     trust: TrustMode,
     offline: bool,
     layers: Vec<toml::Table>,
+    services: Services,
 }
 
 impl RunContextBuilder {
@@ -142,6 +190,26 @@ impl RunContextBuilder {
         self
     }
 
+    /// Attach a per-run service of type `T`, replacing any service of that type attached before.
+    ///
+    /// The run reads it back with [`RunContext::service`]. A crate above this one defines the
+    /// service and, where a host should not have to name the type, an extension trait that builds
+    /// it (see `poly_engine_api::EngineSourceBuilder`).
+    #[must_use]
+    pub fn service<T: Any + Send + Sync>(mut self, service: Arc<T>) -> Self {
+        self.services.set(service);
+        self
+    }
+
+    /// The service of type `T` attached to this builder so far, if any.
+    ///
+    /// Lets an extension trait add to a service that accumulates (a list of engine sources) rather
+    /// than replace it.
+    #[must_use]
+    pub fn attached<T: Any>(&self) -> Option<&T> {
+        self.services.get()
+    }
+
     /// The finished context.
     #[must_use]
     pub fn build(self) -> RunContext {
@@ -153,6 +221,7 @@ impl RunContextBuilder {
             trust: self.trust,
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
+            services: self.services,
         }
     }
 }
