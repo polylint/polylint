@@ -30,6 +30,8 @@ use poly_hooks::in_process::{Call, FMT, LINT, Outcome};
 use crate::component_notes::component_lines;
 use crate::config_sources::{RemoteExtendsResolver, repo_root, repo_root_from};
 use crate::missing_paths::missing_paths_message;
+use poly_host_services::run::Gate;
+
 use crate::{CommonArgs, EXIT_NOT_VERIFIED, FmtArgs, LintArgs, OutputFormat, WorkspaceMode};
 
 /// `poly lint`'s argument grammar.
@@ -84,7 +86,7 @@ pub(super) fn run(call: &Call<'_>) -> Option<Result<Outcome>> {
     match call.name {
         LINT => {
             let args = LintCommand::try_parse_from(super::argv(LINT, call)).ok()?.args;
-            if args.workspace != WorkspaceMode::Never || !reproducible(&args.common) {
+            if args.workspace != WorkspaceMode::Never || !reproducible(&args.common) || args.gate() != Gate::default() {
                 return None;
             }
             lint(&args.common, root.as_deref()).map(Ok)
@@ -151,7 +153,7 @@ fn lint(common: &CommonArgs, root: Option<&Path>) -> Option<Outcome> {
     let (text, _) = report::render_lint_pretty_run(&run, Verbosity::from_flags(false, false, false));
     streams.stdout.push_str(&text);
     components(&run.components, &mut streams);
-    let code = poly_host_services::run::Verdict::of_lint(&run, None).exit_code();
+    let code = poly_host_services::run::Verdict::of_lint(&run, None, &Gate::default()).exit_code();
     Some(streams.finish(code))
 }
 
@@ -314,6 +316,15 @@ mod tests {
         ] {
             let argv: Vec<&str> = ["--workspace", "never"].iter().chain(extra).copied().collect();
             assert!(!reproducible(&lint_args(&argv).common), "{extra:?}");
+        }
+    }
+
+    #[test]
+    fn a_widened_severity_gate_is_declined() {
+        assert_eq!(lint_args(&["--workspace", "never", "a.py"]).gate(), Gate::default());
+        for extra in [&["--fail-on", "warning"][..], &["--max-warnings", "0"]] {
+            let argv: Vec<&str> = ["--workspace", "never"].iter().chain(extra).copied().collect();
+            assert_ne!(lint_args(&argv).gate(), Gate::default(), "{extra:?}");
         }
     }
 
