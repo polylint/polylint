@@ -462,34 +462,25 @@ fn map_oxlint_message(msg: Message, index: &LineIndex) -> Diagnostic {
     let span = Some(index.span(start, end));
 
     let fix: Vec<Edit> = match msg.fixes {
-        PossibleFixes::Single(f) => vec![Edit {
-            start_byte: f.span.start as usize,
-            end_byte: f.span.end as usize,
-            replacement: f.content.into_owned(),
-        }],
+        PossibleFixes::Single(f) => vec![Edit::new(
+            f.span.start as usize,
+            f.span.end as usize,
+            f.content.into_owned(),
+        )],
         PossibleFixes::Multiple(fixes) => fixes
             .into_iter()
             .take(1)
-            .map(|f| Edit {
-                start_byte: f.span.start as usize,
-                end_byte: f.span.end as usize,
-                replacement: f.content.into_owned(),
-            })
+            .map(|f| Edit::new(f.span.start as usize, f.span.end as usize, f.content.into_owned()))
             .collect(),
         PossibleFixes::None => vec![],
     };
 
-    Diagnostic {
-        engine: "oxc".to_owned(),
-        code,
-        title: message_text,
-        description,
-        severity,
-        span,
-        url,
-        fix,
-        metadata: Default::default(),
-    }
+    Diagnostic::new("oxc", severity, message_text)
+        .with_code(code)
+        .with_description(description)
+        .with_span(span)
+        .with_url(url)
+        .with_fix(fix)
 }
 
 #[cfg(test)]

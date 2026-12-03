@@ -16,7 +16,7 @@ import (
 // Enums stay externally tagged by variant name. The decoder reads an array
 // into a Go struct field by field, so every request struct below declares
 // every field of its Rust counterpart, in order. `describe` keeps named fields.
-const protocolVersion = 3
+const protocolVersion = 4
 
 // Wire error kinds (WireErrorKind).
 const (

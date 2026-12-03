@@ -14,13 +14,14 @@ description = "Host side of poly engine components: lazy loading, the component 
 name = "poly_component_host"
 path = "src/lib.rs"
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(unix)'.dev-dependencies]
 rustix = { workspace = true }
 
 [dependencies]
 alef-component-abi.workspace = true
 alef-component-runtime.workspace = true
 anyhow.workspace = true
+poly-cache.workspace = true
 poly-component-protocol.workspace = true
 poly-config.workspace = true
 poly-engine-api.workspace = true

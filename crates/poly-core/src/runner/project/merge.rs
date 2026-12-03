@@ -62,7 +62,7 @@ pub(super) fn merge_findings(
                 // Edits are offsets into the content their engine read; a different read cannot share a commit.
                 if entry.loaded != loaded {
                     for diagnostic in &mut diagnostics {
-                        diagnostic.fix.clear();
+                        diagnostic.clear_fixes();
                     }
                 }
                 entry.diagnostics.append(&mut diagnostics);

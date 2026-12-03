@@ -65,7 +65,7 @@ pub struct RumdlEngine;
 /// [`contains_go_template_markdown`]), and the MD020 guard ([`GuardedMd020`]). Bump the
 /// suffix whenever any of these change so stale cached diagnostics are
 /// invalidated.
-const RUMDL_VERSION: &str = "0.3.6+polylint-rumdl-oxc159+defaults5-mdx-rules-tmplskip-codeaware-md020guard-md038fmt-structfix+ruleparams1+extendsel2+oxc_formatter_markdown-7053128+md-embed-1+oxfmtrc-scope-1+links1+fmt-err-2";
+const RUMDL_VERSION: &str = "0.3.10+polylint-rumdl-oxc161+defaults5-mdx-rules-tmplskip-codeaware-md020guard-md038fmt-structfix+ruleparams1+extendsel2+oxc_formatter_markdown-0601085+md-embed-1+oxfmtrc-scope-1+links1+fmt-err-2";
 
 /// rumdl-proprietary stylistic rules disabled by default.
 ///
@@ -570,29 +570,18 @@ fn map_warning(w: &LintWarning, engine: &str) -> Diagnostic {
         .fix
         .as_ref()
         .filter(|_| w.rule_name.as_deref() != Some(MD038))
-        .map(|f| Edit {
-            start_byte: f.range.start,
-            end_byte: f.range.end,
-            replacement: f.replacement.clone(),
-        })
+        .map(|f| Edit::new(f.range.start, f.range.end, f.replacement.clone()))
         .into_iter()
         .collect();
-    Diagnostic {
-        engine: engine.to_owned(),
-        code: w.rule_name.clone(),
-        severity,
-        title: w.message.clone(),
-        description: None,
-        url: None,
-        span: Some(Span {
+    Diagnostic::new(engine.to_owned(), severity, w.message.clone())
+        .with_code(w.rule_name.clone())
+        .with_span(Span {
             start_line: w.line as u32,
             start_col: w.column as u32,
             end_line: w.end_line as u32,
             end_col: w.end_column as u32,
-        }),
-        fix,
-        metadata: Default::default(),
-    }
+        })
+        .with_fix(fix)
 }
 
 #[cfg(test)]
