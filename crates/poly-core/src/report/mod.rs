@@ -49,11 +49,15 @@ mod document;
 mod format;
 mod layout;
 mod lint;
+#[cfg(feature = "engine-quality")]
+mod metrics;
 mod notes;
 mod render;
+mod schema;
 mod shared;
 mod structured;
 pub mod theme;
+mod verdict;
 
 pub use document::{FormatDocument, LintDocument, RunSummary};
 pub use format::{
@@ -65,12 +69,21 @@ pub use lint::{
     eprint_lint_errors, render_lint_errors, render_lint_pretty, render_lint_pretty_run, report_lint_pretty,
     report_lint_pretty_run,
 };
+#[cfg(feature = "engine-quality")]
+pub use metrics::{METRICS_DOCUMENT_SCHEMA, METRICS_SCHEMA_VERSION, MetricsDocument, metrics_document_schema};
 pub use notes::{
     eprint_degraded_note, eprint_discovery_note, eprint_skip_note, render_discovery_note, render_skip_note,
 };
 pub use render::{RenderError, render_json, render_toon};
+#[cfg(feature = "schemars")]
+pub use schema::generated_schema;
+pub use schema::{
+    FORMAT_DOCUMENT_SCHEMA, LINT_DOCUMENT_SCHEMA, POLY_VERSION, SCHEMA_VERSION, format_document_schema,
+    lint_document_schema,
+};
 pub use shared::{Verbosity, strip_ansi};
 pub use structured::{
     report_format_json, report_format_json_run, report_format_toon, report_format_toon_run, report_lint_json,
     report_lint_json_run, report_lint_toon, report_lint_toon_run,
 };
+pub use verdict::{RunVerdict, VerdictReason, VerdictReasonKind, VerdictStatus, over_budget};

@@ -143,6 +143,8 @@ pub struct Definition {
     /// `None` for type-like definitions and for a function-like definition
     /// whose signature carries no locatable parameter list.
     pub param_count: Option<usize>,
+    /// Byte range of the declared name, `None` when the construct is anonymous.
+    pub name: Option<(usize, usize)>,
 }
 
 /// What a [`Definition`] represents.
@@ -209,6 +211,7 @@ fn run(grammar: &str, query: &Query, cursor: &mut QueryCursor, root: Node, sourc
                 start_byte: span.start_byte,
                 end_byte: span.end_byte,
                 param_count,
+                name: super::symbol::name_range(node),
             });
         }
     }

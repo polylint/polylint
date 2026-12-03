@@ -504,11 +504,12 @@ pub(super) fn plan_engines_with(
         .map(|engine| {
             let cfg = config.engine_config(language, engine.name(), kind);
             let mut args = cache_args(&cfg);
-            if kind == Kind::Lint {
-                let context = engine.run_context(&cfg);
-                if !context.is_empty() {
-                    args.insert("__run_context".to_string(), toml::Value::String(context));
-                }
+            // Part of every cache key, not just lint: a formatter's run context can differ per
+            // run too (a native tool probed through a different executor), and a key that left it
+            // out could serve one run's formatted output to another.
+            let context = engine.run_context(&cfg);
+            if !context.is_empty() {
+                args.insert("__run_context".to_string(), toml::Value::String(context));
             }
             let serialized_args = ResultCache::serialize_args(&args);
             let severity_remap = build_severity_remap(&cfg);
@@ -758,12 +759,21 @@ fn takes_by_default(tool: &poly_catalog::Tool, config: &poly_config::ToolConfig,
 /// downloads or `dlopen`s a grammar under contention. Only grammars for files
 /// routed to the `treesitter` engine are prefetched (tier-1 languages handled by
 /// a native backend never touch the pack). A failure is non-fatal: the per-file
-/// path still lazily loads each grammar on first use.
+/// path still lazily loads each grammar on first use. Under `--offline` nothing
+/// is prefetched: the pack would fetch a manifest from the network, and the
+/// per-file path already reports an uncached grammar as not cached.
 ///
 /// A language the pack has no grammar for (`text`, `csv`) is left out: the
 /// generic tier only normalizes whitespace there, and asking the pack for it
 /// failed the whole prefetch with a warning on every run that saw such a file.
 pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
+    if poly_config::network::offline() {
+        return;
+    }
+    if let Err(error) = poly_grammar::prepare() {
+        tracing::warn!(%error, "tier-2 grammar prefetch skipped");
+        return;
+    }
     let grammars: FxHashSet<&str> = plans
         .iter()
         .filter(|(_, engine_plans)| engine_plans.iter().any(|plan| plan.engine.name() == "treesitter"))

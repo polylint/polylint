@@ -1,4 +1,5 @@
-//! Offline mode must make zero network attempts when a grammar is not cached.
+//! Offline mode must make zero network attempts when a grammar is not cached,
+//! whether looked up lazily or prefetched by the lint and format planning pass.
 //!
 //! Env mutation and the process-wide offline switch live in this binary alone
 //! (one `#[test]`) so no other test observes them. HTTP(S) proxies point at a
@@ -9,6 +10,11 @@
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+use poly_core::{Config, RunOptions};
+
+/// Files whose languages are served by the tier-2 (tree-sitter pack) backend.
+const TIER2_FILES: [&str; 3] = ["a.hs", "a.ml", "a.ex"];
 
 /// Accept connections on a loopback port, counting each one.
 fn counting_proxy() -> (String, Arc<AtomicUsize>) {
@@ -29,6 +35,7 @@ fn counting_proxy() -> (String, Arc<AtomicUsize>) {
 #[test]
 fn offline_never_downloads_an_uncached_grammar() {
     let (proxy, hits) = counting_proxy();
+    let cache = tempfile::tempdir().expect("empty grammar cache");
     // SAFETY: this binary has a single test and no other thread reads the
     // environment while it is mutated.
     unsafe {
@@ -42,6 +49,7 @@ fn offline_never_downloads_an_uncached_grammar() {
         ] {
             std::env::set_var(name, &proxy);
         }
+        std::env::set_var("POLY_GRAMMAR_CACHE", cache.path());
         std::env::remove_var("NO_PROXY");
         std::env::remove_var("no_proxy");
     }
@@ -54,4 +62,21 @@ fn offline_never_downloads_an_uncached_grammar() {
         "offline lookup must not wait on a socket"
     );
     assert_eq!(hits.load(Ordering::SeqCst), 0, "offline mode attempted a connection");
+
+    // The planning pass prefetches tier-2 grammars once, before the per-file loop.
+    let repository = tempfile::tempdir().expect("temporary repository");
+    for name in TIER2_FILES {
+        std::fs::write(repository.path().join(name), "x\n").expect("write fixture");
+    }
+    let paths = [repository.path().to_path_buf()];
+    let opts = RunOptions {
+        no_cache: true,
+        jobs: Some(1),
+        explicit_config: true,
+        ..RunOptions::default()
+    };
+    poly_core::lint_run(&paths, &Config::default(), &opts, false, false).expect("offline lint run");
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "offline lint attempted a connection");
+    poly_core::format_run(&paths, &Config::default(), &opts, false, false).expect("offline format run");
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "offline format attempted a connection");
 }

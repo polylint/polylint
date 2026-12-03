@@ -1,14 +1,11 @@
 //! Choosing and vetting the directory components are cached and loaded from.
 //!
 //! A cached library is verified and later opened by path, and alef's verified stamp trusts a
-//! library whose file identity (device, inode, times) is unchanged. Anyone who can write the
-//! directory can forge a library together with a matching stamp, so every root, default or
-//! overridden, is refused when it belongs to someone else and tightened to 0700 when it is the
-//! user's own; a root that cannot be tightened is refused too.
+//! library whose file identity (device, inode, times) is unchanged. Every root, default or
+//! overridden, passes [`poly_cache::private_root::vet_private_root`]; only an override also drops
+//! the stamp.
 
-use std::path::{Path, PathBuf};
-
-use anyhow::Context;
+use std::path::PathBuf;
 
 /// The cache root a host uses and whether alef's verified stamp may be trusted under it.
 pub(crate) struct CacheRoot {
@@ -28,99 +25,15 @@ pub(crate) fn resolve(default_root: PathBuf, override_root: Option<PathBuf>) -> 
         Some(path) => (path, false),
         None => (default_root, true),
     };
-    create_private(&path).with_context(|| format!("creating the component cache {}", path.display()))?;
-    // A symlinked root is resolved once, so the directory vetted here is the one used.
-    let path = path
-        .canonicalize()
-        .with_context(|| format!("resolving the component cache {}", path.display()))?;
-    require_private(&path)?;
+    let path = poly_cache::private_root::vet_private_root(&path, "component cache", "a cached component")?;
     Ok(CacheRoot { path, stamp })
-}
-
-#[cfg(unix)]
-fn create_private(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(path)
-}
-
-#[cfg(not(unix))]
-fn create_private(path: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(path)
-}
-
-/// Why a component cache directory is not private to the current user.
-#[cfg(unix)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Violation {
-    ForeignOwner,
-    SharedWrite,
-}
-
-#[cfg(unix)]
-impl Violation {
-    fn describe(self) -> &'static str {
-        match self {
-            Self::ForeignOwner => "is not owned by the current user",
-            Self::SharedWrite => "is writable by group or others",
-        }
-    }
-}
-
-/// Why a directory with this `mode` and `owner` is not private to `user`, if it is not.
-#[cfg(unix)]
-fn violation(mode: u32, owner: u32, user: u32) -> Option<Violation> {
-    if owner != user {
-        Some(Violation::ForeignOwner)
-    } else if mode & 0o022 != 0 {
-        Some(Violation::SharedWrite)
-    } else {
-        None
-    }
-}
-
-#[cfg(unix)]
-fn check(path: &Path) -> anyhow::Result<Option<Violation>> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = std::fs::metadata(path).with_context(|| format!("inspecting the component cache {}", path.display()))?;
-    Ok(violation(meta.mode(), meta.uid(), rustix::process::geteuid().as_raw()))
-}
-
-#[cfg(unix)]
-fn require_private(path: &Path) -> anyhow::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let refuse = |reason: &str| {
-        anyhow::anyhow!(
-            "refusing the component cache {}: it {reason}, so another user could replace a cached component. \
-             Use a directory only you can write (`chmod 700 {}`)",
-            path.display(),
-            path.display()
-        )
-    };
-    match check(path)? {
-        None => Ok(()),
-        Some(Violation::ForeignOwner) => Err(refuse(Violation::ForeignOwner.describe())),
-        Some(Violation::SharedWrite) => {
-            // Our own directory that is merely shared (a 0775 CI mount): tighten it, and refuse it if
-            // that fails, since a component cached there could be replaced by another user.
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).map_err(|error| {
-                refuse(Violation::SharedWrite.describe()).context(format!("tightening failed: {error}"))
-            })?;
-            match check(path)? {
-                None => Ok(()),
-                Some(left) => Err(refuse(left.describe())),
-            }
-        }
-    }
-}
-
-#[cfg(not(unix))]
-fn require_private(_path: &Path) -> anyhow::Result<()> {
-    Ok(())
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
+
+    use std::path::Path;
 
     use super::*;
 
@@ -128,15 +41,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
         dir
-    }
-
-    #[test]
-    fn violation_names_foreign_owner_and_shared_write() {
-        assert_eq!(violation(0o700, 1000, 1000), None);
-        assert_eq!(violation(0o755, 1000, 1000), None);
-        assert_eq!(violation(0o700, 0, 1000), Some(Violation::ForeignOwner));
-        assert_eq!(violation(0o770, 1000, 1000), Some(Violation::SharedWrite));
-        assert_eq!(violation(0o707, 1000, 1000), Some(Violation::SharedWrite));
     }
 
     #[test]
