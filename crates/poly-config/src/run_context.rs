@@ -4,13 +4,21 @@
 //! makes one run per process. A process that starts many runs (`poly mcp`, an editor integration,
 //! concurrent hook runs) needs each run to carry its own. A [`RunContext`] is that carrier: build
 //! one with [`RunContext::builder`], hand it to the run, and every read below the runner answers
-//! it instead of the statics.
+//! it instead of the statics. The context also carries the worker budget its pools share
+//! ([`RunContextBuilder::workers`], ADR 0103).
 //!
 //! The context travels as a thread-local, like the run root (ADR 0073), because the engine
 //! methods carry no run context. The runner pins it on every worker of a pool it dedicates to the
 //! run ([`pin`]); a caller that loads a config for the run enters it on its own thread
 //! ([`RunContext::enter`]). Where nothing is pinned every reader answers the process statics, so a
 //! run without a context behaves exactly as before.
+//!
+//! The context also carries per-run state a layer above this one attaches by type, one value per
+//! type: an **extension**, composed with [`RunContextBuilder::extension_with`] and read back with
+//! [`RunContext::extension`], or a **service** attached whole with [`RunContextBuilder::service`]
+//! and read back with [`RunContext::service`]. Both are how a crate above this one injects run
+//! state without a process-wide static: `poly-engine-api`'s `EngineSources` is one, and it is the
+//! supported path for adding engines to a run (ADR 0104).
 
 use std::any::{Any, TypeId};
 use std::cell::RefCell;
@@ -23,6 +31,7 @@ use crate::merge::merge_tables;
 use crate::rule_packs::{RulePack, RulePackSource};
 use crate::run_control::{RunControl, Stopped};
 use crate::trust::TrustMode;
+use crate::worker_budget::WorkerBudget;
 
 thread_local! {
     static PINNED: RefCell<Option<Arc<RunContext>>> = const { RefCell::new(None) };
@@ -57,6 +66,7 @@ pub struct RunContext {
     // error is stored as text because a context is cloneable and `anyhow::Error`
     // is not.
     rule_packs: Arc<OnceLock<Result<Vec<RulePack>, String>>>,
+    worker_budget: Option<Arc<WorkerBudget>>,
     control: RunControl,
     extensions: Extensions,
 }
@@ -64,8 +74,9 @@ pub struct RunContext {
 /// Typed values that crates above `poly-config` attach to a [`RunContext`], one per type.
 ///
 /// `poly-config` is the lowest crate that every layer reads, so a seam whose type lives higher up
-/// (the tool executor of `poly-engine-api`) cannot be a named field here. It is stored by its
-/// `TypeId` instead and read back with [`RunContext::extension`].
+/// (the tool executor of `poly-engine-api`, a host's engine sources) cannot be a named field here.
+/// It is stored by its `TypeId` instead and read back with [`RunContext::extension`] or
+/// [`RunContext::service`].
 #[derive(Clone, Default)]
 struct Extensions(HashMap<TypeId, Arc<dyn Any + Send + Sync>>);
 
@@ -79,12 +90,18 @@ impl Extensions {
     fn get<T: Any>(&self) -> Option<&T> {
         self.0.get(&TypeId::of::<T>())?.downcast_ref()
     }
+
+    fn insert<T: Any + Send + Sync>(&mut self, value: Arc<T>) {
+        self.0.insert(TypeId::of::<T>(), value);
+    }
 }
 
 impl RunContext {
     /// A context for a library caller. `trust` is required so the caller always states whether a
     /// repository's exec-capable keys are honoured. Offline mode is off and no overrides apply
-    /// until the builder says otherwise; the process flags and environment are not consulted.
+    /// until the builder says otherwise; the process flags are not consulted. The environment is
+    /// not either, with one exception: `POLY_JOBS` caps the worker budget of a builder that never
+    /// calls [`RunContextBuilder::workers`], so a host can bound every run without touching code.
     #[must_use]
     pub fn builder(trust: TrustMode) -> RunContextBuilder {
         RunContextBuilder {
@@ -92,6 +109,7 @@ impl RunContext {
             offline: false,
             layers: Vec::new(),
             rule_pack_source: None,
+            workers: None,
             control: RunControl::default(),
             extensions: Extensions::default(),
         }
@@ -99,7 +117,8 @@ impl RunContext {
 
     /// A snapshot of the process-level state as it is now: the trust mode set by
     /// [`trust::set_mode`](crate::trust::set_mode), offline mode from `--offline` and
-    /// `POLY_OFFLINE`, and the `--set` overrides. What the CLI runs with.
+    /// `POLY_OFFLINE`, the `--set` overrides, and the budget `POLY_JOBS` asks for. What the CLI
+    /// runs with.
     #[must_use]
     pub fn from_process() -> Self {
         Self {
@@ -108,6 +127,7 @@ impl RunContext {
             overrides: crate::overrides::process_overrides(),
             rule_pack_source: None,
             rule_packs: Arc::new(OnceLock::new()),
+            worker_budget: crate::worker_budget::env_budget(),
             control: RunControl::default(),
             extensions: Extensions::default(),
         }
@@ -181,6 +201,25 @@ impl RunContext {
         }
     }
 
+    /// The process-wide worker budget this run's pools share, if the context (or `POLY_JOBS`)
+    /// asked for one.
+    #[must_use]
+    pub fn worker_budget(&self) -> Option<Arc<WorkerBudget>> {
+        self.worker_budget.clone()
+    }
+
+    /// The per-run service of type `T` the host attached, if any.
+    ///
+    /// Services are how a crate above this one injects run state without a process-wide static:
+    /// the crate defines the service type, attaches it with [`RunContextBuilder::service`], and
+    /// reads it back here. A service lives in the same one-per-type slot as an extension, so
+    /// `poly-engine-api`'s `EngineSources` can be read either way; [`RunContext::extension`] is the
+    /// composing form a layer uses when it owns the type.
+    #[must_use]
+    pub fn service<T: Any>(&self) -> Option<&T> {
+        self.extensions.get()
+    }
+
     /// Pin this context on the calling thread until the returned guard is dropped, so a config
     /// loaded or a run started there reads this context. Restores the previous one on drop.
     pub fn enter(self: &Arc<Self>) -> Entered {
@@ -209,6 +248,7 @@ pub struct RunContextBuilder {
     offline: bool,
     layers: Vec<toml::Table>,
     rule_pack_source: Option<Arc<dyn RulePackSource>>,
+    workers: Option<usize>,
     control: RunControl,
     extensions: Extensions,
 }
@@ -238,6 +278,19 @@ impl RunContextBuilder {
         self
     }
 
+    /// Bound the worker pools of the runs carrying this context with a process-wide budget of
+    /// `workers` slots. A run reserves the slots its pool will use before building it, so
+    /// concurrent pools together never exceed the budget, and a run that cannot get them waits.
+    /// `POLY_JOBS` caps the budget, and zero asks for no budget.
+    ///
+    /// The process has one budget, created by the first context (or run) that asks for workers; a
+    /// later, smaller request lowers it for every run after that.
+    #[must_use]
+    pub fn workers(mut self, workers: usize) -> Self {
+        self.workers = Some(workers);
+        self
+    }
+
     /// Let the host stop the run through `control` (and give it a deadline); see [`RunControl`].
     #[must_use]
     pub fn control(mut self, control: RunControl) -> Self {
@@ -252,8 +305,28 @@ impl RunContextBuilder {
     pub fn extension_with<T: Any + Clone + Default + Send + Sync>(mut self, change: impl FnOnce(&mut T)) -> Self {
         let mut value = self.extensions.get::<T>().cloned().unwrap_or_default();
         change(&mut value);
-        self.extensions.0.insert(TypeId::of::<T>(), Arc::new(value));
+        self.extensions.insert(Arc::new(value));
         self
+    }
+
+    /// Attach a per-run service of type `T`, replacing any service of that type attached before.
+    ///
+    /// The run reads it back with [`RunContext::service`]. A crate above this one defines the
+    /// service and, where a host should not have to name the type, an extension trait that builds
+    /// it (see `poly_engine_api::EngineSourceBuilder`).
+    #[must_use]
+    pub fn service<T: Any + Send + Sync>(mut self, service: Arc<T>) -> Self {
+        self.extensions.insert(service);
+        self
+    }
+
+    /// The service of type `T` attached to this builder so far, if any.
+    ///
+    /// Lets an extension trait add to a service that accumulates (a list of engine sources) rather
+    /// than replace it.
+    #[must_use]
+    pub fn attached<T: Any>(&self) -> Option<&T> {
+        self.extensions.get()
     }
 
     /// The finished context.
@@ -269,6 +342,8 @@ impl RunContextBuilder {
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
             rule_pack_source: self.rule_pack_source,
             rule_packs: Arc::new(OnceLock::new()),
+            worker_budget: crate::worker_budget::effective_capacity(self.workers)
+                .map(crate::worker_budget::process_budget),
             control: self.control,
             extensions: self.extensions,
         }

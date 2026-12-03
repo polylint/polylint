@@ -23,6 +23,26 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A process-wide worker budget for concurrent runs (ADR 0103).** `RunContext::builder(trust).workers(n)` bounds
+  the sum of the worker pools that runs carrying the context build, reserving slots before a rooted run builds its
+  pool and releasing them when it ends, so concurrent rooted runs never exceed the budget together. The new
+  `POLY_JOBS` environment variable caps that budget and an unrooted run's `-j`, so the CLI honours one operator
+  limit with no config change; a host can also lend an `Arc<rayon::ThreadPool>` through `RunOptions::pool`, and a
+  later unrooted run's differing `jobs` now gets a pool of its own instead of being silently ignored. With no budget
+  and one run, the global pool and its thread count are unchanged. `RunOptions` gains the `pool` field, which breaks
+  exhaustive struct literals.
+- **Per-run engine sources: a host can add engines to one run (ADR 0104).** `poly_engine_api::EngineSource`
+  (`identity`, `engines_for`) is a per-run supply of `Engine`s that carries whatever state the host needs, attached
+  with `RunContext::builder(..).engine_source(Arc::new(MyEngines))` through the `EngineSourceBuilder` extension trait
+  and layered over the built-in registry for that run only. Two runs in one process, or two overlapping `lint_run`
+  calls, keep their own engines. A name a built-in engine (or another source) already plans for the same language is
+  refused at plan time with `EngineSourceError` instead of silently overriding it. Each engine's cache key folds in
+  the source's `identity()` alongside the engine name and `Engine::version()`, so two sources returning an engine of
+  the same name with different behaviour never share entries. Engines run in-process with the host's own access and
+  are reachable only from the host's code, never from `poly.toml` (ADR 0059). `register_engine_provider` stays for a
+  bundled binary and is resolved as one such source; the `#[doc(hidden)]` project-engine test seam
+  (`with_extra_project_engines`) is removed, and the `Engine` trait documents the supported subset a host may
+  implement: `name`, `version`, `capabilities`, `lint` and `format`, with the planner facets left internal.
 - **A `suppressed` entry names the finding and the evidence of the suppression.** Inline and `[per-file-ignores]`
   entries now carry the diagnostic the run found (`engine`, `severity`, `title`, `span`, ...), flattened into the entry,
   so each matches one finding in what `results` would have held. An inline entry adds `justification`, the directive's

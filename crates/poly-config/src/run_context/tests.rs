@@ -27,6 +27,12 @@ fn the_builder_defaults_offline_off_and_no_overrides() {
 }
 
 #[test]
+fn a_context_built_with_workers_carries_a_process_worker_budget() {
+    let context = RunContext::builder(TrustMode::Enforce).workers(2).build();
+    assert!(context.worker_budget().is_some(), "`.workers(2)` asks for a budget");
+}
+
+#[test]
 fn later_override_layers_win_over_earlier_ones() {
     let context = RunContext::builder(TrustMode::Unenforced)
         .overrides([layer("commit.preset=a"), layer("discovery.force_exclude=true")])
@@ -218,6 +224,26 @@ fn a_failing_source_reports_its_error_and_caches_it() {
     assert!(error.to_string().contains("does not know this language"), "{error}");
     let _ = context.rule_packs();
     assert_eq!(source.0.load(Ordering::SeqCst), 1, "a failure is cached too");
+}
+
+/// A per-run service is stored by type: two runs do not see each other's, and a second of the same
+/// type replaces the first rather than piling up.
+#[test]
+fn a_service_is_read_back_by_its_type_and_replaced_not_duplicated() {
+    let context = RunContext::builder(TrustMode::Enforce)
+        .service(Arc::new("first".to_owned()))
+        .build();
+    assert_eq!(context.service::<String>(), Some(&"first".to_owned()));
+    assert!(context.service::<u32>().is_none(), "another type is a different slot");
+
+    let replaced = RunContext::builder(TrustMode::Enforce)
+        .service(Arc::new("first".to_owned()))
+        .service(Arc::new("second".to_owned()))
+        .build();
+    assert_eq!(replaced.service::<String>(), Some(&"second".to_owned()));
+
+    let other = RunContext::builder(TrustMode::Enforce).build();
+    assert!(other.service::<String>().is_none());
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

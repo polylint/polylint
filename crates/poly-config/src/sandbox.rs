@@ -20,7 +20,7 @@ pub const SANDBOX_ENV: &str = "POLY_SANDBOX";
 /// Environment variable capping `[discovery] max_file_size`, in bytes.
 pub const MAX_FILE_SIZE_ENV: &str = "POLY_MAX_FILE_SIZE";
 /// Environment variable capping the worker threads of a run.
-pub const JOBS_ENV: &str = "POLY_JOBS";
+pub use crate::worker_budget::JOBS_ENV;
 
 /// Reason recorded for a file whose tool engine did not run because sandbox mode starts no subprocess.
 pub const SANDBOX_SKIP: &str = "sandbox";
@@ -83,10 +83,7 @@ pub fn effective_max_file_size(configured: u64) -> u64 {
 /// Without the variable the request stands.
 #[must_use]
 pub fn effective_jobs(requested: Option<usize>) -> Option<usize> {
-    let Some(cap) = env_cap(JOBS_ENV).and_then(|cap| usize::try_from(cap).ok()) else {
-        return requested;
-    };
-    Some(requested.filter(|&jobs| jobs > 0).map_or(cap, |jobs| jobs.min(cap)))
+    crate::worker_budget::effective_jobs(requested)
 }
 
 #[cfg(test)]
@@ -95,8 +92,7 @@ mod tests {
 
     /// Run `body` with `vars` set, serialised because the environment is process-wide.
     fn with_env<R>(vars: &[(&str, Option<&str>)], body: impl FnOnce() -> R) -> R {
-        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = crate::worker_budget::env_test_lock();
         let saved: Vec<_> = vars.iter().map(|(name, _)| (*name, std::env::var(name).ok())).collect();
         for (name, value) in vars {
             // SAFETY: the lock above serialises every test that touches these variables.

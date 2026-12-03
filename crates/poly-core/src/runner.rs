@@ -56,8 +56,6 @@ use lint_file::lint_one;
 #[cfg(feature = "engine-quality")]
 pub use metrics::{FileMetrics, MetricsRun, metrics_run};
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
-#[doc(hidden)]
-pub use project::with_extra_project_engines;
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
 pub use skips::{
@@ -170,7 +168,7 @@ fn lint_run_here(
         opts,
         &project::ancestor_configs(&configs, paths),
         run_timings,
-    );
+    )?;
     prefetch_tier2_grammars(&plan);
     drop(phase);
     checkpoint(|| 0)?;
@@ -700,7 +698,7 @@ fn format_run_here(
     drop(phase);
     checkpoint(|| 0)?;
     let phase = timings::phase_in(run_timings, "planning");
-    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[], run_timings);
+    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[], run_timings)?;
     prefetch_tier2_grammars(&plan);
     drop(phase);
     checkpoint(|| 0)?;
@@ -946,6 +944,9 @@ where
 const WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 
 static POOL_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Whether this process installed its own global pool. `build_global` fails when a host already
+/// did, and that pool's size is not ours to claim.
+static POOL_OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The result store of the run: the one the caller supplied in [`RunOptions::cache_store`], unless
 /// the cache is off (`--no-cache`, `[cache] enabled = false`); else the local directory cache,
@@ -971,27 +972,34 @@ fn open_cache(config: &Config, opts: &RunOptions) -> anyhow::Result<Arc<dyn Cach
 /// Size the global pool once. A rooted run brings a pool of its own ([`rooted`]).
 fn configure_pool(opts: &RunOptions) {
     if !rooted::owns_pool(opts) {
-        configure_global_pool(opts.jobs);
+        ensure_global_pool(poly_config::sandbox::effective_jobs(opts.jobs));
     }
 }
 
-fn configure_global_pool(jobs: Option<usize>) {
-    let jobs = poly_config::sandbox::effective_jobs(jobs);
+/// Size the global pool once, for `jobs`, and say whether a run that asked for `jobs` may use it.
+///
+/// The first unrooted run sizes the process's global pool. A later run with a different `jobs`
+/// cannot resize it, so it gets a pool of its own ([`rooted`]) rather than having its request
+/// silently ignored. `POLY_JOBS` has already been applied to `jobs` by the caller.
+pub(super) fn ensure_global_pool(jobs: Option<usize>) -> bool {
     static INIT: Once = Once::new();
     static WARNED: Once = Once::new();
-    if INIT.is_completed() && jobs.unwrap_or(0) != POOL_JOBS.load(std::sync::atomic::Ordering::Relaxed) {
+    if INIT.is_completed() && jobs.unwrap_or(0) != POOL_JOBS.load(Ordering::Relaxed) {
         WARNED.call_once(|| tracing::debug!(?jobs, "the worker pool is already sized; `jobs` is ignored"));
     }
     INIT.call_once(|| {
-        POOL_JOBS.store(jobs.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        POOL_JOBS.store(jobs.unwrap_or(0), Ordering::Release);
         let mut builder = rayon::ThreadPoolBuilder::new().stack_size(WORKER_STACK_SIZE);
         if let Some(n) = jobs
             && n > 0
         {
             builder = builder.num_threads(n);
         }
-        let _ = builder.build_global();
+        // A host that already built the process pool makes this fail; its size is whatever the host
+        // chose, so the request cannot be honoured and the run gets a pool of its own.
+        POOL_OURS.store(builder.build_global().is_ok(), Ordering::Release);
     });
+    POOL_OURS.load(Ordering::Acquire) && POOL_JOBS.load(Ordering::Acquire) == jobs.unwrap_or(0)
 }
 
 // These tests lint real Python/JS/... sources, so they need every engine family.

@@ -24,6 +24,18 @@ fn poly(root: &Path, args: &[&str]) -> Output {
         .expect("run poly")
 }
 
+/// A `poly` invocation prepared but not run, so a test can add its own environment.
+fn poly_command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(POLY);
+    command.args(args).env_remove("POLY_OFFLINE").current_dir(root);
+    command
+}
+
+/// Run `command` with the result cache in `cache`.
+fn run_with_cache(mut command: Command, cache: &Path) -> Output {
+    command.env("POLY_CACHE_HOME", cache).output().expect("run poly")
+}
+
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
@@ -266,12 +278,14 @@ fn log_format_json_emits_one_object_per_log_line() {
         "--log-format",
         "json",
         "lint",
-        "--no-cache",
         "--workspace",
         "never",
         "ok.py",
     ];
-    let output = poly(dir.path(), &args);
+    // The cache stays on: a stat-index debug line is the log this test reads, and it only exists
+    // when the fast path does. The cache directory is per test.
+    let cache = tempfile::tempdir().expect("tempdir");
+    let output = run_with_cache(poly_command(dir.path(), &args), cache.path());
     let logs: Vec<String> = stderr(&output)
         .lines()
         .filter(|line| line.starts_with('{'))
@@ -284,9 +298,9 @@ fn log_format_json_emits_one_object_per_log_line() {
         assert!(line.contains("\"target\""), "the target is a field: {line}");
     }
 
-    let text = poly(
-        dir.path(),
-        &["--debug", "lint", "--no-cache", "--workspace", "never", "ok.py"],
+    let text = run_with_cache(
+        poly_command(dir.path(), &["--debug", "lint", "--workspace", "never", "ok.py"]),
+        cache.path(),
     );
     assert!(
         !stderr(&text).lines().any(|line| line.starts_with('{')),
