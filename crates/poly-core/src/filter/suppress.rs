@@ -310,7 +310,7 @@ impl Directive {
             return Some(Self {
                 scope,
                 rules: RuleSet::parse(list),
-                reason: reason_text(reason, opens_block_comment(prefix)).to_owned(),
+                reason: reason_text(reason, block_terminator(prefix)).to_owned(),
                 column: prefix.chars().count() as u32 + 1,
                 comment_only: is_comment_only_prefix(prefix),
             });
@@ -319,28 +319,51 @@ impl Directive {
     }
 }
 
-/// Whether the comment opener ending `prefix` starts a block comment, whose
-/// reason ends at the closing delimiter even when code follows it on the line.
-fn opens_block_comment(prefix: &str) -> bool {
+/// The closing delimiter of the block comment the marker sits in, or `None` for
+/// a line comment: `-->` closes `<!--`, `*/` closes `/*`.
+///
+/// The prefix is one line, so an opener seen later never rescues an earlier
+/// one: a `//` opener shadows everything after it. A `*` after anything else
+/// decorates a line comment (`code(); // *`), where every byte to the end of
+/// the line belongs to the reason, so only a prefix that is nothing but `*` and
+/// whitespace counts as a block-comment continuation.
+fn block_terminator(prefix: &str) -> Option<&'static str> {
     let prefix = prefix.trim_end();
-    ["/*", "<!--"].iter().any(|opener| prefix.ends_with(opener)) || prefix.ends_with('*')
+    if !prefix.is_empty() && prefix.chars().all(|c| c == '*' || c.is_whitespace()) {
+        return Some("*/");
+    }
+    let mut rest = prefix;
+    loop {
+        let (at, opener) = ["<!--", "/*", "//"]
+            .iter()
+            .filter_map(|opener| rest.find(opener).map(|at| (at, *opener)))
+            .min_by_key(|(at, _)| *at)?;
+        let after = &rest[at + opener.len()..];
+        match opener {
+            "//" => return None,
+            "<!--" => match after.find("-->") {
+                Some(end) => rest = &after[end + 3..],
+                None => return Some("-->"),
+            },
+            _ => match after.find("*/") {
+                Some(end) => rest = &after[end + 2..],
+                None => return Some("*/"),
+            },
+        }
+    }
 }
 
 /// The prose of a directive's reason.
 ///
-/// A block comment ends at its closing delimiter, so the reason of
+/// A block comment ends at its own closing delimiter, so the reason of
 /// `/* poly: allow[X] why */` is `why`; when code follows the comment on the
 /// same line (`… why */ run();`), the reason is still `why`. A line comment
 /// runs to the end of the line, so only a trailing terminator is stripped.
-fn reason_text(reason: &str, block_comment: bool) -> &str {
-    if block_comment {
-        if let Some(end) = TERMINATORS
-            .iter()
-            .filter_map(|terminator| reason.find(terminator))
-            .min()
-        {
-            return reason[..end].trim();
-        }
+fn reason_text<'a>(reason: &'a str, terminator: Option<&str>) -> &'a str {
+    if let Some(terminator) = terminator
+        && let Some(end) = reason.find(terminator)
+    {
+        return reason[..end].trim();
     }
     let mut reason = reason.trim();
     for terminator in TERMINATORS {
@@ -836,5 +859,52 @@ mod tests {
         let mut suppressed = Vec::new();
         suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
         assert_eq!(suppressed[0].justification.as_deref(), Some("debug shim"));
+    }
+
+    #[test]
+    fn a_line_comment_decorated_with_a_star_keeps_its_whole_reason() {
+        let source = "code(); // * poly: allow[X] preserve */ in generated output\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(1))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert!(diagnostics.is_empty(), "a real reason justifies the directive");
+        assert_eq!(
+            suppressed[0].justification.as_deref(),
+            Some("preserve */ in generated output")
+        );
+    }
+
+    #[test]
+    fn a_block_comment_continuation_still_ends_at_its_terminator() {
+        let source = " * poly: allow[X] why */ run();\ncode();\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(2))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(suppressed[0].justification.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn an_html_comment_reason_ends_at_its_own_terminator() {
+        let source = "<!-- poly: allow[X] required by assets/*/manifest.json -->\ncode();\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(2))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(
+            suppressed[0].justification.as_deref(),
+            Some("required by assets/*/manifest.json")
+        );
+    }
+
+    #[test]
+    fn a_c_style_reason_keeps_an_html_terminator_as_text() {
+        let source = "x = 1 /* poly: allow[X] a --> b */\n";
+        let suppressions = Suppressions::parse(source);
+        let mut diagnostics = vec![diag(Some("X"), Some(1))];
+        let mut suppressed = Vec::new();
+        suppressions.apply(test_path(), &mut diagnostics, &mut suppressed);
+        assert_eq!(suppressed[0].justification.as_deref(), Some("a --> b"));
     }
 }
