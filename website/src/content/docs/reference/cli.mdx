@@ -159,7 +159,7 @@ of the named paths and of `[discovery] exclude`, and the run says so on stderr.
 
 | Flag | Effect |
 | --- | --- |
-| `--format <pretty\|json\|toon>` | Output format. Default: `pretty`. |
+| `--format <pretty\|json\|toon\|sarif>` | Output format. Default: `pretty`. `sarif` is for `poly lint` only; `poly fmt`, `poly cache`, `poly components` and `poly rules list` reject it. |
 
 `--color`, `-q`, `-v` and `--debug` are [global flags](#global-flags).
 
@@ -167,6 +167,30 @@ The levels are a ladder — quiet &lt; normal &lt; verbose &lt; debug — each a
 below. `--quiet` drops the per-file discovery and skip detail printed beneath the findings; every
 count and reason stays in the summary, so nothing is hidden, only un-itemised. Findings still print
 and exit codes are unchanged. It has no effect on `--format json` / `toon`.
+
+#### The `sarif` log (`poly lint` only)
+
+`poly lint --format sarif` writes one [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+log to stdout and nothing else, the interchange format that GitHub code scanning and IDE viewers read:
+
+```sh
+poly lint --format sarif . > poly.sarif
+```
+
+- `ruleId` is the engine and its code (`ruff:F401`), or `<engine>/unknown` for a finding without a code; each rule
+  appears once in `tool.driver.rules` and every result carries its `ruleIndex`.
+- `level` maps `error` to `error`, `warning` to `warning`, and `info` and `hint` to `note`; the original severity stays
+  in `properties.severity`. A finding without a span starts on line 1.
+- Paths are relative `uri` values with no base, so the same input gives the same bytes on any machine. Columns are
+  Unicode code points (`columnKind: "unicodeCodePoints"`).
+- Findings dropped by an inline directive appear as results carrying `suppressions` (`inSource`); findings dropped by a
+  per-file ignore or a default exclusion carry `external`. They are never unsuppressed results.
+- `invocations[0].executionSuccessful` is `false` when the exit code is `2` (the run verified less than it claims);
+  run errors, skipped files and degraded tools are `toolExecutionNotifications`.
+- A run over GitHub's limits (25,000 results, 20,000 rules) keeps the most severe findings, then the first by path and
+  position, and records a warning notification saying it truncated.
+
+`partialFingerprints`, `fixes` and a suppression `justification` are not written yet.
 
 #### The `json` / `toon` document
 

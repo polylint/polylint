@@ -130,6 +130,27 @@ pub enum OutputFormat {
     Json,
     /// TOON (Token-Oriented Object Notation).
     Toon,
+    /// SARIF 2.1.0, for `poly lint` only.
+    Sarif,
+}
+
+impl OutputFormat {
+    /// The error for a command that does not write SARIF, or `Ok` for any other format.
+    ///
+    /// `OutputFormat` is shared by every command with a `--format` flag, but a SARIF log describes
+    /// lint findings only; the other commands call this before they render.
+    ///
+    /// # Errors
+    ///
+    /// When the format is [`OutputFormat::Sarif`].
+    pub fn reject_sarif(self, command: &str) -> anyhow::Result<()> {
+        match self {
+            Self::Sarif => anyhow::bail!(
+                "`--format sarif` is only supported by `poly lint`, not `poly {command}`; use pretty, json or toon"
+            ),
+            Self::Pretty | Self::Json | Self::Toon => Ok(()),
+        }
+    }
 }
 
 /// Flags shared by `lint` and `fmt`.
@@ -456,6 +477,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // A run over a large repository prints nothing for ten seconds or more,
     // which reads as a hang. The indicator is transient, stderr-only, and never
     // reaches the worker threads — see `progress`.
+    let mut phase_error: Option<String> = None;
     let mut workspace_plan = workspace_plan;
     let (run, mut overlapped_phase) = workspace_phase::overlapped(
         workspace_config.filter(|_| overlap_phase),
@@ -477,6 +499,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         }
     };
     let results = &run.results;
+    let mut sarif_deferred = false;
 
     // A structured document must hold the phase's result, so the phase finishes
     // before the document is written; the human report keeps its order (per-file
@@ -525,6 +548,12 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             report::eprint_skip_note(&run.skipped, verbosity);
             report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
             report::eprint_lint_errors(&run.errors);
+            results.iter().map(|r| r.diagnostics.len()).sum()
+        }
+        OutputFormat::Sarif => {
+            // Deferred until the whole-project phase has run: its failure belongs in the
+            // invocation, and on `--fix` the phase runs after the per-file tier reports.
+            sarif_deferred = true;
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
     };
@@ -581,11 +610,41 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
                 Ok(ok) => ok,
                 Err(e) => {
                     eprintln!("error: whole-project lint phase failed: {e:#}");
-                    return ExitCode::from(2);
+                    phase_error = Some(format!("{e:#}"));
+                    false
                 }
             }
         }
     };
+
+    if sarif_deferred {
+        let root = match std::env::current_dir() {
+            Ok(root) => root,
+            Err(error) => {
+                eprintln!("error: cannot resolve the working directory for SARIF paths: {error}");
+                return ExitCode::from(EXIT_NOT_VERIFIED);
+            }
+        };
+        let context = report::SarifContext {
+            tool_version: env!("CARGO_PKG_VERSION"),
+            root: &root,
+            execution_successful: !matches!(
+                Verdict::of_lint(&run, run_request(&common).max_skips),
+                Verdict::NotVerified(_)
+            ),
+            phase_error: phase_error.as_deref(),
+        };
+        if let Err(code) = emit_structured(report::report_lint_sarif_run(&run, &context)) {
+            return ExitCode::from(code);
+        }
+        report::eprint_discovery_note(&run.discovery, verbosity);
+        report::eprint_skip_note(&run.skipped, verbosity);
+        report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
+        report::eprint_lint_errors(&run.errors);
+    }
+    if phase_error.is_some() {
+        return ExitCode::from(2);
+    }
 
     timings::print(&common);
 
@@ -643,6 +702,10 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_VERIFIED);
     }
     let common = &args.common;
+    if let Err(error) = common.format.reject_sarif("fmt") {
+        eprintln!("error: {error}");
+        return ExitCode::from(2);
+    }
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
@@ -664,6 +727,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
+                OutputFormat::Sarif => unreachable!("rejected before the run"),
                 OutputFormat::Pretty => report::report_format_pretty_run(&run, !write, verbosity),
                 OutputFormat::Json => {
                     if let Err(code) = emit_structured(report::render_json(

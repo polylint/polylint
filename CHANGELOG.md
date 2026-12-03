@@ -23,6 +23,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **`poly lint --format sarif` writes a SARIF 2.1.0 log.** One document on stdout, for GitHub code scanning and IDE
+  viewers, validated against the official schema. Each finding is a result with a rule index, a mapped level
+  (`info` and `hint` are both `note`) and a relative location; suppressed findings carry `suppressions`; skipped
+  files, run errors and degraded tools are invocation notifications, and `executionSuccessful` is false when the run
+  exits 2. `poly fmt`, `poly cache`, `poly components` and `poly rules list` reject `--format sarif` with an error.
 - **A pluggable artifact source for component installs.** A program embedding `poly-component-host` can set
   `HostOptions::artifact_source` to an `ArtifactSource` that supplies a component archive's bytes from somewhere other
   than an HTTP origin; `DirSource` (a directory of archives) and `OfflineSource` ship with it. Size, SHA-256 and

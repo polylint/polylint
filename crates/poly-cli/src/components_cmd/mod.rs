@@ -171,6 +171,7 @@ fn needed_with(
 
 fn run(args: ComponentsArgs) -> anyhow::Result<ExitCode> {
     let format = args.format;
+    format.reject_sarif("components")?;
     let offline = crate::offline();
     let read_only = matches!(
         args.command,

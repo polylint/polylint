@@ -150,6 +150,7 @@ fn run_test(dirs: Vec<String>) -> Result<ExitCode> {
 }
 
 fn run_list(args: RulesListArgs) -> Result<ExitCode> {
+    args.format.reject_sarif("rules list")?;
     if args.all {
         return run_list_all(&args);
     }
@@ -167,6 +168,7 @@ fn run_list(args: RulesListArgs) -> Result<ExitCode> {
         }
         OutputFormat::Json => report::render_json(&document),
         OutputFormat::Toon => report::render_toon(&document),
+        OutputFormat::Sarif => unreachable!("rejected above"),
     };
     match crate::emit_structured(rendered) {
         Ok(()) => Ok(ExitCode::SUCCESS),
@@ -187,6 +189,7 @@ fn run_list_all(args: &RulesListArgs) -> Result<ExitCode> {
         }
         OutputFormat::Json => report::render_json(&document),
         OutputFormat::Toon => report::render_toon(&document),
+        OutputFormat::Sarif => unreachable!("rejected above"),
     };
     match crate::emit_structured(rendered) {
         Ok(()) => Ok(ExitCode::SUCCESS),

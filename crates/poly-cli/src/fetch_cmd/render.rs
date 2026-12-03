@@ -13,6 +13,8 @@ pub fn emit(format: OutputFormat, document: &Document) -> anyhow::Result<()> {
         OutputFormat::Pretty => print_pretty(document),
         OutputFormat::Json => println!("{}", poly_core::report::render_json(document)?),
         OutputFormat::Toon => println!("{}", poly_core::report::render_toon(document)?),
+        // The caller rejects it before a fetch; keep the match total rather than defaulting it.
+        OutputFormat::Sarif => anyhow::bail!("`--format sarif` is only supported by `poly lint`"),
     }
     Ok(())
 }
