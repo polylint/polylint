@@ -397,6 +397,7 @@ fn assemble_lint_run(
     for result in &mut linted {
         crate::filter::sort_diagnostics(&mut result.diagnostics);
     }
+    crate::finding_ids::stamp(&mut linted, env.opts.root.as_deref());
     // Taken before the filter below, which keeps only files with something to
     // report: a skipped file has nothing to report and would be dropped, which
     // is how it became invisible in the first place.

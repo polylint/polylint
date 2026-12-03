@@ -1078,7 +1078,7 @@
       ]
     },
     "WireDiagnostic": {
-      "description": "A normalized lint finding. Every field is always present on the wire.",
+      "description": "A normalized lint finding. Every field is always present on the wire, except the last two,\nwhich a component built before they existed leaves off the end of the array and which then\nread as absent.",
       "type": "object",
       "properties": {
         "engine": {
@@ -1129,6 +1129,16 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "rule_id": {
+          "description": "Stable rule id; absent, the host derives it from the engine and code.",
+          "type": ["string", "null"],
+          "default": null
+        },
+        "fingerprint": {
+          "description": "Finding fingerprint; the host computes its own whatever a component sends.",
+          "type": ["string", "null"],
+          "default": null
         }
       },
       "required": ["severity", "title", "fix", "metadata"]

@@ -14,12 +14,23 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   LintDocument, FormatDocument}` can no longer be built with a struct literal or matched exhaustively outside their
   crate, so a field added later is not a breaking change. Build them with the new constructors:
   `Diagnostic::new(engine, severity, title)` with `with_code`, `with_description`, `with_span`, `with_url`, `with_fix`
+  and `with_metadata`; `Edit::new(start, end, replacement)`; and `new` on the others. Replace
   and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored, missing_components)`;
   and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
   `Diagnostic { engine, code, severity, title, description, span, url, fix, metadata }` with
   `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
   `Span` stays a plain struct.
 
+### Added
+
+- **Stable rule ids and finding fingerprints (#268).** Every finding of a lint run carries `rule_id`
+  (`<engine>/<code>`, `<engine>:<language>/<code>` for an engine registered for several languages such as `biome`,
+  `<engine>/unknown` without a code) and `fingerprint` (`poly1:` plus a blake3 digest of the rule id, the
+  run-root-relative path, the whitespace-normalised first span line and an occurrence index), computed by the runner for
+  every engine. The fingerprint is the same on every machine and when the finding moves to another line, and changes when
+  its line text changes. Both are optional additive fields on `Diagnostic` (`with_rule_id`, `with_fingerprint`), in the
+  JSON and TOON documents and, as trailing optional fields, on the component wire; components that send neither keep
+  working. See ADR 0087.
 ### Added
 
 - **The `--format json` documents are versioned and have published schemas.** `poly lint` and `poly fmt` JSON

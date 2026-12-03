@@ -125,6 +125,8 @@ fn diagnostic(full: bool) -> WireDiagnostic {
         } else {
             BTreeMap::new()
         },
+        rule_id: full.then(|| "ruff-sub/E501".to_string()),
+        fingerprint: full.then(|| "poly1:00".to_string()),
     }
 }
 
@@ -711,6 +713,40 @@ fn a_response_carries_no_field_names() {
     }
     assert!(text.contains("line too long"), "the values still travel: {text:?}");
     assert_eq!(decode_response(&bytes).unwrap(), response);
+}
+
+/// A finding written before `rule_id` and `fingerprint` existed (nine fields) still decodes, the two
+/// reading as absent.
+#[test]
+fn a_diagnostic_without_the_identity_fields_decodes() {
+    #[derive(serde::Serialize)]
+    struct Legacy {
+        engine: Option<String>,
+        code: Option<String>,
+        severity: WireSeverity,
+        title: String,
+        description: Option<String>,
+        span: Option<WireSpan>,
+        url: Option<String>,
+        fix: Vec<WireEdit>,
+        metadata: BTreeMap<String, String>,
+    }
+    let legacy = Legacy {
+        engine: None,
+        code: Some("E501".into()),
+        severity: WireSeverity::Warning,
+        title: "line too long".into(),
+        description: None,
+        span: None,
+        url: None,
+        fix: vec![],
+        metadata: BTreeMap::new(),
+    };
+    let bytes = rmp_serde::to_vec(&legacy).unwrap();
+    let decoded: WireDiagnostic = rmp_serde::from_slice(&bytes).unwrap();
+    assert_eq!(decoded.code.as_deref(), Some("E501"));
+    assert_eq!(decoded.rule_id, None);
+    assert_eq!(decoded.fingerprint, None);
 }
 
 /// The engine id is repeated per finding only when it is not the requested engine.

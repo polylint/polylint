@@ -167,6 +167,8 @@ impl FakeComponent {
                         url: None,
                         fix: Vec::new(),
                         metadata: Default::default(),
+                        rule_id: None,
+                        fingerprint: None,
                     }])
                 } else {
                     Payload::Formatted(format_body(body))

@@ -105,6 +105,8 @@ pub fn wire_diagnostic(d: &Diagnostic, engine: &str) -> WireDiagnostic {
         url: d.url.clone(),
         fix: d.fix.iter().map(WireEdit::from).collect(),
         metadata: d.metadata.clone(),
+        rule_id: d.rule_id.clone(),
+        fingerprint: d.fingerprint.clone(),
     }
 }
 
@@ -125,5 +127,7 @@ pub fn diagnostic_from_wire(d: WireDiagnostic, engine: &str) -> Result<Diagnosti
         url: d.url,
         fix: d.fix.into_iter().map(Edit::try_from).collect::<Result<_, _>>()?,
         metadata: d.metadata,
+        rule_id: d.rule_id,
+        fingerprint: d.fingerprint,
     })
 }
