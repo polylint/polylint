@@ -31,13 +31,14 @@ mod oxlint_native;
 pub mod run_context;
 pub mod run_control;
 pub mod sandbox;
+mod source;
 pub mod tool_lock;
 mod tools;
 pub mod trust;
 mod typos_native;
 pub mod v2;
 
-use merge::{merge_layer, merge_tables};
+use merge::merge_tables;
 
 pub use cache::{CacheConfig, HookCacheMode, ResultsCacheConfig, SccacheConfig};
 pub use commit::{CleanupRule, CommitConfig, CommitRules, ExcludeRule, MessageRule};
@@ -589,23 +590,11 @@ fn read_config_table(
     visited: &mut Vec<PathBuf>,
 ) -> anyhow::Result<toml::Table> {
     let mut memo = BTreeMap::new();
-    let mut table = resolve_config_with_extends(path, resolver, visited, &mut memo)?;
-    if let Some(parent) = path.parent() {
-        let override_path = parent.join(LOCAL_OVERRIDE_NAME);
-        if override_path.is_file() {
-            let mut override_table = parse_config_file(&override_path)?;
-            let local_extends = extends::take_extends(&mut override_table)
-                .with_context(|| format!("parsing `extends` in {}", override_path.display()))?;
-            if !local_extends.is_empty() {
-                bail!(
-                    "{} must not declare `extends` (it is a machine-local override)",
-                    override_path.display()
-                );
-            }
-            merge_layer(&mut table, override_table);
-        }
+    let table = resolve_config_with_extends(path, resolver, visited, &mut memo)?;
+    match path.parent() {
+        Some(parent) => source::apply_local_override(table, parent),
+        None => Ok(table),
     }
-    Ok(table)
 }
 
 /// Parse `path` and deep-merge every `extends` base beneath it (recursively),
@@ -649,39 +638,9 @@ fn build_extends_table(
     visited: &mut Vec<PathBuf>,
     memo: &mut BTreeMap<PathBuf, toml::Table>,
 ) -> anyhow::Result<toml::Table> {
-    let mut table = parse_config_file(path)?;
-    let sources =
-        extends::take_extends(&mut table).with_context(|| format!("parsing `extends` in {}", path.display()))?;
-    if sources.is_empty() {
-        return Ok(table);
-    }
+    let table = parse_config_file(path)?;
     let base_dir = path.parent().unwrap_or(path);
-    let mut merged = toml::Table::new();
-    for source in &sources {
-        if sandbox::enabled() && source.git.is_some() {
-            bail!(
-                "sandbox mode: refusing remote `extends` base {:?} of {}",
-                source.display_id(),
-                path.display()
-            );
-        }
-        let base_path = resolver.resolve(source, base_dir).with_context(|| {
-            format!(
-                "resolving `extends` base {:?} of {}",
-                source.display_id(),
-                path.display()
-            )
-        })?;
-        if source.path.is_some() && !trust::admit_local_base(&base_path, base_dir) {
-            continue;
-        }
-        let base_table = resolve_config_with_extends(&base_path, resolver, visited, memo)?;
-        merge_layer(&mut merged, base_table);
-    }
-    // The declaring file overrides its bases — adding to, not replacing, their
-    // `exclude` lists (see [`merge`]).
-    merge_layer(&mut merged, table);
-    Ok(merged)
+    source::merge_extends(table, base_dir, &path.display().to_string(), resolver, visited, memo)
 }
 
 /// Resolve relative `[rules] dirs` entries in a raw config table against `dir`
@@ -713,13 +672,28 @@ fn resolve_rules_dirs_in_table(table: &mut toml::Table, dir: &Path) {
 /// `[hooks.builtin]` hooks first (see [`merge::inherit_discovery_excludes`]), and
 /// the merge directives that drove all of it are stripped — they are not part of
 /// the typed schema.
-fn finalize(mut table: toml::Table, typos_dir: &Path, cache_anchor: &Path) -> anyhow::Result<PolyConfig> {
+fn finalize(table: toml::Table, typos_dir: &Path, cache_anchor: &Path) -> anyhow::Result<PolyConfig> {
+    // A `--set`-supplied relative path is anchored at the working directory: the
+    // user typed it there.
+    finalize_with(table, typos_dir, cache_anchor, std::env::current_dir().ok().as_deref())
+}
+
+/// [`finalize`] with an explicit anchor for a relative `[cache] dir` that only a run override
+/// supplies. `None` skips that anchoring, which is what an in-memory config wants: its base
+/// directory is the one place relative paths mean anything, so it anchors there and never reads
+/// the process working directory.
+fn finalize_with(
+    mut table: toml::Table,
+    typos_dir: &Path,
+    cache_anchor: &Path,
+    overrides_anchor: Option<&Path>,
+) -> anyhow::Result<PolyConfig> {
     // Before the `--set` layer: the user's own command line is not gated.
     let trust = trust::gate(&mut table, typos_dir);
     cache::anchor_dir_in_table(&mut table, cache_anchor);
     overrides::apply_run_overrides(&mut table);
-    if let Ok(cwd) = std::env::current_dir() {
-        cache::anchor_dir_in_table(&mut table, &cwd);
+    if let Some(anchor) = overrides_anchor {
+        cache::anchor_dir_in_table(&mut table, anchor);
     }
     normalize_effective_table(&mut table);
     let raw: RawPolyConfig = table.try_into()?;

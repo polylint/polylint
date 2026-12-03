@@ -168,6 +168,28 @@ impl Config {
         Ok(poly_config::PolyConfig::load_file_with(path, resolver)?.into())
     }
 
+    /// Build a config from an already-parsed `poly.toml` table, taking the table's relative paths
+    /// and `extends` bases against `base_dir` (ADR 0020).
+    ///
+    /// Runs the same validation, v1/v2 detection and `extends` resolution as
+    /// [`load_file`](Config::load_file); see [`poly_config::PolyConfig::from_table`].
+    pub fn from_table(
+        table: toml::Table,
+        base_dir: &Path,
+        resolver: &dyn poly_config::BaseConfigResolver,
+    ) -> anyhow::Result<Config> {
+        Ok(poly_config::PolyConfig::from_table(table, base_dir, resolver)?.into())
+    }
+
+    /// [`from_table`](Config::from_table) for a TOML document string.
+    pub fn from_toml_str(
+        src: &str,
+        base_dir: &Path,
+        resolver: &dyn poly_config::BaseConfigResolver,
+    ) -> anyhow::Result<Config> {
+        Ok(poly_config::PolyConfig::from_toml_str(src, base_dir, resolver)?.into())
+    }
+
     /// Build the [`EngineConfig`] slice for a given language + engine + phase.
     ///
     /// With v2 `[engines.*]` tables present the options come from

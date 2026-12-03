@@ -1641,3 +1641,121 @@ fn a_workspace_root_config_below_the_repository_root_keeps_its_cache() {
     let expected = project.join("own-cache").to_string_lossy().into_owned();
     assert_eq!(config.cache.dir.as_deref(), Some(expected.as_str()));
 }
+
+/// A file and the same document in memory must produce one config, not two
+/// interpretations of it. `Debug` is the comparison because the typed config has
+/// no `PartialEq`, and it covers every field, including the resolved native
+/// side-configs.
+fn assert_configs_match(from_file: &PolyConfig, from_str: &PolyConfig, from_table: &PolyConfig) {
+    assert_eq!(
+        format!("{from_file:?}"),
+        format!("{from_str:?}"),
+        "the string form must resolve like the file it mirrors"
+    );
+    assert_eq!(
+        format!("{from_file:?}"),
+        format!("{from_table:?}"),
+        "the table form must resolve like the file it mirrors"
+    );
+}
+
+#[test]
+fn from_toml_str_and_from_table_match_load_file() {
+    let dir = tempdir().unwrap();
+    let src = r#"
+[defaults]
+line_length = 97
+
+[lint.python.ruff]
+select = ["E", "F"]
+
+[rules]
+dirs = ["rules"]
+
+[cache]
+dir = "cache"
+"#;
+    let path = dir.path().join("poly.toml");
+    fs::write(&path, src).unwrap();
+    fs::write(dir.path().join("poly.local.toml"), "[defaults]\nline_length = 93\n").unwrap();
+    fs::create_dir(dir.path().join("rules")).unwrap();
+
+    let from_file = PolyConfig::load_file(&path).unwrap();
+    let from_str = PolyConfig::from_toml_str(src, dir.path(), &LocalPathResolver).unwrap();
+    let from_table = PolyConfig::from_table(toml::from_str(src).unwrap(), dir.path(), &LocalPathResolver).unwrap();
+
+    assert_configs_match(&from_file, &from_str, &from_table);
+    assert_eq!(
+        from_str.defaults.line_length, 93,
+        "the sibling local override applies to both"
+    );
+}
+
+#[test]
+fn from_table_rejects_the_errors_load_file_rejects() {
+    let cases = [
+        // A value of the wrong type.
+        "[defaults]\nline_length = \"wide\"\n",
+        // An unknown key where serde denies them: an `extends` entry.
+        "extends = [{ path = \"./base.toml\", nonsense = true }]\n",
+        // v1 engine tables mixed with v2 `[engines.*]`.
+        "[engines.ruff]\n[lint.python.ruff]\nselect = [\"E\"]\n",
+        // A `required_version` the running binary cannot satisfy.
+        "required_version = \">=9999\"\n",
+    ];
+    for (index, src) in cases.iter().enumerate() {
+        let dir = tempdir().unwrap();
+        fs::write(dir.path().join("base.toml"), "").unwrap();
+        let path = dir.path().join("poly.toml");
+        fs::write(&path, src).unwrap();
+
+        let file_error = PolyConfig::load_file(&path).expect_err(&format!("case {index} must fail for a file"));
+        let str_error = PolyConfig::from_toml_str(src, dir.path(), &LocalPathResolver)
+            .expect_err(&format!("case {index} must fail for a string"));
+        let table_error = PolyConfig::from_table(toml::from_str(src).unwrap(), dir.path(), &LocalPathResolver)
+            .expect_err(&format!("case {index} must fail for a table"));
+
+        assert_eq!(
+            file_error.root_cause().to_string(),
+            table_error.root_cause().to_string(),
+            "case {index}: a table is rejected for the same reason a file is"
+        );
+        assert_eq!(
+            file_error.root_cause().to_string(),
+            str_error.root_cause().to_string(),
+            "case {index}: a string is rejected for the same reason a file is"
+        );
+    }
+}
+
+#[test]
+fn a_relative_extends_base_resolves_against_the_supplied_base_dir() {
+    let base = tempdir().unwrap();
+    fs::write(base.path().join("shared.toml"), "[defaults]\nline_length = 77\n").unwrap();
+
+    let config = PolyConfig::from_toml_str("extends = [\"./shared.toml\"]\n", base.path(), &LocalPathResolver).unwrap();
+    assert_eq!(config.defaults.line_length, 77);
+}
+
+#[test]
+fn relative_paths_anchor_at_base_dir() {
+    let base = tempdir().unwrap();
+    fs::create_dir(base.path().join("my-rules")).unwrap();
+    let src = "[rules]\ndirs = [\"my-rules\"]\n[cache]\ndir = \"my-cache\"\n";
+
+    let config = PolyConfig::from_toml_str(src, base.path(), &LocalPathResolver).unwrap();
+    let rules = base.path().join("my-rules").to_string_lossy().into_owned();
+    let cache = base.path().join("my-cache").to_string_lossy().into_owned();
+    assert_eq!(config.rules.dirs, vec![rules]);
+    assert_eq!(config.cache.dir.as_deref(), Some(cache.as_str()));
+}
+
+#[test]
+fn an_extends_cycle_through_an_in_memory_config_is_rejected() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.toml"), "extends = [\"./b.toml\"]\n").unwrap();
+    fs::write(dir.path().join("b.toml"), "extends = [\"./a.toml\"]\n").unwrap();
+
+    let error = PolyConfig::from_toml_str("extends = [\"./a.toml\"]\n", dir.path(), &LocalPathResolver).unwrap_err();
+    assert!(format!("{error:#}").contains("cycle"), "{error:#}");
+}

@@ -129,6 +129,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **A configuration can be loaded from a TOML table or string, not only a file.** `PolyConfig::from_table` /
+  `PolyConfig::from_toml_str` (and the `Config::from_table` / `Config::from_toml_str` wrappers) run the same
+  validation, v1/v2 detection and `extends` resolution as `load_file`, with every relative path anchored at a
+  supplied base directory instead of the process working directory, so a caller holding configuration in memory
+  gets the same `Config` and `ConfigFingerprint` as the identical document on disk (ADR 0020).
 - **A host can cancel a run or give it a deadline.** `poly_config::RunControl` (re-exported from `poly_engine_api`) is
   passed with `RunContext::builder(trust).control(control)`. `cancel()` stops the run from any thread and
   `with_deadline(instant)` stops it once the instant passes; the run checks between files and phases, before every
