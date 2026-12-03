@@ -70,6 +70,7 @@ const COVERAGE: &[(&str, Coverage)] = &[
         Excluded("an exit-code gate: over MCP a finding is a result, never `isError`"),
     ),
     ("timings", Excluded("stderr presentation only")),
+    ("log-format", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
     ("quiet", Excluded("presentation only")),
     ("verbose", Excluded("presentation only")),

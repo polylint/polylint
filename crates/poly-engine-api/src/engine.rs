@@ -869,6 +869,19 @@ pub trait Engine: Send + Sync {
         None
     }
 
+    /// Whether this backend needs a real filesystem path — to start a subprocess in, to rewrite a
+    /// file in place, or to answer a whole-project question about siblings (ADR 0102).
+    ///
+    /// A run over a source tree that is not the filesystem drops such an engine from the plan
+    /// before any file is read, and reports each file it alone would have covered as skipped with
+    /// `needs_filesystem` — never as clean. The in-process backends that receive
+    /// [`SourceFile`](crate::engine::SourceFile) answer `false` and run unchanged.
+    ///
+    /// Defaults to `false`: an engine that reads only the content it was given works over any tree.
+    fn needs_filesystem(&self) -> bool {
+        false
+    }
+
     /// Extra input this engine's *lint* result depends on besides the file's path and bytes, folded
     /// into the cache key. A backend whose config can differ per directory (oxlint's nearest
     /// `.oxlintrc.json`) returns a digest of the config governing `path`; `None` means the

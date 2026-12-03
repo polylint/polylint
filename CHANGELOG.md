@@ -30,6 +30,22 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   exclusions keep the compact `path`/`code`/`reason` form unless the run passes `--show-suppressed` (MCP
   `show_suppressed`). A run that suppressed nothing serializes as before. Library users: `SuppressedDiagnostic::code`
   is now the `code()` accessor, and the type is no longer `PartialEq`/`Eq`.
+- **A `SourceTree` abstraction lets a run lint sources held in memory.** `poly_core::SourceTree` abstracts the
+  three things the runner needs from the world — enumerate, read, stat — with `FsTree` as the unchanged default
+  and `MemTree` backed by a `BTreeMap<PathBuf, Arc<[u8]>>`. Pass one as `RunOptions::source_tree` and discovery,
+  the config cascade (`poly.toml`, `poly.local.toml`, `extends` bases) and every in-process engine read it
+  together. An engine that needs a real path declares `Engine::needs_filesystem`; a mem-tree run drops it from the
+  plan and reports each file it alone covered as `needs_filesystem` (charged to `--deny-skips`) instead of passing
+  it off as clean. A tree with no stat identity disables the stat fast path, and a writing run over one is refused
+  (ADR 0102).
+- **A run reports its own timings and streams its progress.** `RunOptions::timings` now collects per run: the report is
+  returned on `LintRun::timings` / `FormatRun::timings` and serialized under `timings` in the `--format json` document
+  only when the run asked for it, so every other document is byte-identical. Two runs in one process no longer share a
+  collector. `RunOptions::events` takes a `RunEvents` sink: one start/finish pair per phase, one outcome per discovered
+  file (checked, cached, skipped with its reason, errored), the findings each file kept after suppression, and each
+  degraded tool. The sink observes and never participates — a run without one behaves exactly as before. Each
+  per-file engine call is also its own `tracing` span (`engine`, `path`, `language`), and `--log-format json` renders
+  stderr log lines as one JSON object each for a log collector.
 - **`poly lint --fail-on <error|warning|info>` and `--max-warnings <N>` gate on severity.** Only error-severity findings
   failed a run, so a team adopting the quality and style rules (which report as warnings) could not make them blocking
   without rewriting every rule's severity. `--fail-on warning` exits 1 on any finding at or above warning, and

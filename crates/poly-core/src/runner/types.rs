@@ -17,13 +17,23 @@ use crate::discover::DiscoveryReport;
 use crate::engine::Diagnostic;
 use crate::language::Language;
 use crate::runner::{DegradedTool, SkippedFile, SuppressedDiagnostic};
+use crate::timings::TimingsReport;
+
+use super::events::RunEvents;
 
 /// Options controlling a lint/format run.
 #[derive(Debug, Clone, Default)]
 pub struct RunOptions {
-    /// Collect per-phase and per-engine timings (`--timings`); read them back
-    /// with [`crate::timings::take`]. Does not change what the run does.
+    /// Collect per-phase and per-engine timings, returned on
+    /// [`LintRun::timings`] / [`FormatRun::timings`] (`--timings`). Does not change
+    /// what the run does.
     pub timings: bool,
+    /// An observer of this run's progress: phases, per-file outcomes, the findings
+    /// each file kept, and degraded tools.
+    ///
+    /// `None` — the default — reports nothing and costs one `Option` test per
+    /// event. The sink runs on the run's worker threads; see [`RunEvents`].
+    pub events: Option<Arc<dyn RunEvents>>,
     /// Bypass the content-hash result cache.
     pub no_cache: bool,
     /// Number of worker threads; `None` => all logical cores.
@@ -145,6 +155,15 @@ pub struct RunOptions {
     /// loads the run's [`Config`](crate::Config) should do so with the context entered
     /// ([`RunContext::enter`](poly_config::RunContext::enter)), so the load reads it too.
     pub context: Option<Arc<poly_config::RunContext>>,
+    /// The sources the run reads, when they are not the filesystem (ADR 0102).
+    ///
+    /// `None` — the default — is [`FsTree`](crate::source_tree::FsTree), which is exactly the
+    /// behaviour every run had before. `Some(_)` carries a tree such as
+    /// [`MemTree`](crate::source_tree::MemTree): discovery, config resolution and every in-process
+    /// engine read through it, and a run over it executes on a worker pool of its own with the tree
+    /// pinned. Files an engine would need a real path for are reported as skipped with
+    /// [`NEEDS_FILESYSTEM_SKIP`](crate::runner::NEEDS_FILESYSTEM_SKIP), never silently dropped.
+    pub source_tree: Option<Arc<dyn crate::source_tree::SourceTree>>,
     /// A host and index standing in for the embedded ones. Test seam; not part of the supported
     /// API.
     #[doc(hidden)]
@@ -364,6 +383,14 @@ pub struct LintRun {
     /// The downloadable engine components the run needed: which it used, which it installed, and
     /// which it could not use. Empty for a run that needed none.
     pub components: ComponentsReport,
+    /// What [`RunOptions::timings`] collected for this run, or `None` when the
+    /// caller did not ask.
+    ///
+    /// Per run rather than per process, so overlapping runs report only their own
+    /// (ADR 0084). The process collector ([`crate::timings::enable`] /
+    /// [`crate::timings::take`]) stays for a caller that times phases outside any
+    /// run, as the CLI does.
+    pub timings: Option<TimingsReport>,
 }
 
 /// A complete format run: the per-file results plus what discovery pruned.
@@ -408,6 +435,8 @@ pub struct FormatRun {
     /// The downloadable engine components the run needed: which it used, which it installed, and
     /// which it could not use. Empty for a run that needed none.
     pub components: ComponentsReport,
+    /// What [`RunOptions::timings`] collected for this run; see [`LintRun::timings`].
+    pub timings: Option<TimingsReport>,
 }
 
 /// One file the formatter could not process, and why.

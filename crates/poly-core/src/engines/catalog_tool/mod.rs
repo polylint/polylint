@@ -483,6 +483,11 @@ impl Engine for CatalogToolEngine {
         &self.tool.name
     }
 
+    /// A catalog tool runs a binary over a real file or directory (ADR 0102).
+    fn needs_filesystem(&self) -> bool {
+        true
+    }
+
     fn languages(&self) -> &'static [Language] {
         &[]
     }

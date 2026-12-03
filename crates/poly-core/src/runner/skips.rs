@@ -151,6 +151,13 @@ pub const NO_LINT_RULES_SKIP_PREFIX: &str = "no lint rules for";
 /// checked for correctness.
 pub const QUALITY_ONLY_SKIP_SUFFIX: &str = "(quality metrics only)";
 
+/// Reason recorded for a file that only an engine needing a real path would have checked, in a run
+/// over an in-memory [`SourceTree`](crate::source_tree::SourceTree) (ADR 0102).
+///
+/// A limit of the run, not an instruction, so it is charged to `--deny-skips`: a mem-tree run must
+/// not look more complete than it was.
+pub const NEEDS_FILESYSTEM_SKIP: &str = "needs a real filesystem path (in-memory source tree)";
+
 /// Reason recorded for a machine-generated file that `[discovery] generated =
 /// false` kept out of the run — the same words from `poly lint` and `poly fmt`,
 /// because it is the same decision.
@@ -348,9 +355,12 @@ pub(super) fn unmatched_explicit_paths(
     already_skipped: &[SkippedFile],
 ) -> Vec<SkippedFile> {
     // The overwhelmingly common invocation is `poly lint .` — no file arguments
-    // at all, so nothing to reconcile at all. One `is_file` stat per argument,
+    // at all, so nothing to reconcile at all. One `is_file` test per argument,
     // never per discovered file.
-    let explicit: Vec<&PathBuf> = paths.iter().filter(|path| path.is_file()).collect();
+    let explicit: Vec<&PathBuf> = paths
+        .iter()
+        .filter(|path| crate::source_tree::with_current(|tree| tree.is_file(path)))
+        .collect();
     if explicit.is_empty() {
         return Vec::new();
     }
@@ -413,8 +423,10 @@ pub(super) fn entryless_explicit_paths(
 /// no engine covers it.
 fn excluded_rather_than_unmatched(path: &Path, configs: &ConfigSet, exclude: &[String], force_exclude: bool) -> bool {
     // Without `force_exclude` an explicitly named file is never dropped by the
-    // exclude set, so absence can only mean "unidentified".
-    if !force_exclude {
+    // exclude set, so absence can only mean "unidentified". A run over a tree
+    // with no filesystem has no walk to re-run, and its exclude set is applied
+    // by its own listing, so the path is reported as unmatched.
+    if !force_exclude || !crate::source_tree::has_filesystem() {
         return false;
     }
     let single = [path.to_path_buf()];

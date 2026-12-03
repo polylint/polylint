@@ -37,6 +37,7 @@ fn run() -> LintRun {
         errors: vec![LintError::new("b.py", "boom")],
         checked: 2,
         discovery: DiscoveryReport::default(),
+        timings: None,
     }
 }
 

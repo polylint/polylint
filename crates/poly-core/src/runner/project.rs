@@ -836,6 +836,33 @@ pub(super) fn run_project_phase(
     outcome
 }
 
+/// The skips a run over an in-memory tree records for the project phase, which does not run there
+/// (ADR 0102): every file a planned project check would have covered is reported as needing a real
+/// filesystem path, so the run cannot look more complete than it was.
+pub(super) fn skipped_without_filesystem(
+    files: &[DiscoveredFile],
+    run: &RunInputs<'_>,
+    selection: EngineSelection<'_>,
+    components: &ResolvedComponents,
+) -> Vec<SkippedFile> {
+    let (plans, _, mut skips) = plan_project_engines(files, run.configs, selection, components, run.paths, run.index);
+    for plan in &plans {
+        for file in files
+            .iter()
+            .filter(|file| file.config_id == plan.config_id && file.language == plan.language)
+        {
+            if skips.iter().any(|skip| skip.path == file.path) {
+                continue;
+            }
+            skips.push(SkippedFile {
+                path: file.path.clone(),
+                reason: super::skips::NEEDS_FILESYSTEM_SKIP.to_owned(),
+            });
+        }
+    }
+    skips
+}
+
 /// Run the project phase and fold its findings into `linted`, returning the checks that failed and the
 /// selections that left nothing to run.
 ///

@@ -644,7 +644,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         return ExitCode::from(2);
     }
 
-    timings::print(&common);
+    timings::print(&common, run.timings.as_ref());
 
     // A file whose engine failed was not checked, so it belongs with the other
     // coverage failures in 2 — never in 1, which callers treat as "findings to
@@ -738,7 +738,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
     let spinner = progress::Progress::start("formatting", animations_enabled(common));
     let formatted = poly_core::format_run(&paths, &config, &opts, write, flags.debug);
     spinner.finish();
-    let verdict = match formatted {
+    let (verdict, run_timings) = match formatted {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
@@ -771,7 +771,8 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             };
             trust_cmd::eprint_untrusted_note();
             report_skip_budget(common, &run.skipped);
-            Verdict::of_format(&run, run_request(common).max_skips)
+            let verdict = Verdict::of_format(&run, run_request(common).max_skips);
+            (verdict, run.timings)
         }
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -779,7 +780,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         }
     };
 
-    timings::print(common);
+    timings::print(common, run_timings.as_ref());
 
     // `poly fmt` is a pure formatter: it runs only the per-file formatting tier
     // above and never the whole-project lint phase (`cargo clippy`/`-sort`/
