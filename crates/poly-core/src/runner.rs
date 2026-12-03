@@ -56,8 +56,6 @@ use lint_file::lint_one;
 #[cfg(feature = "engine-quality")]
 pub use metrics::{FileMetrics, MetricsRun, metrics_run};
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
-#[doc(hidden)]
-pub use project::with_extra_project_engines;
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
 pub use skips::{
@@ -166,7 +164,7 @@ fn lint_run_here(
         opts,
         &project::ancestor_configs(&configs, paths),
         run_timings,
-    );
+    )?;
     prefetch_tier2_grammars(&plan);
     drop(phase);
     checkpoint(|| 0)?;
@@ -678,7 +676,7 @@ fn format_run_here(
     drop(phase);
     checkpoint(|| 0)?;
     let phase = timings::phase_in(run_timings, "planning");
-    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[], run_timings);
+    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[], run_timings)?;
     prefetch_tier2_grammars(&plan);
     drop(phase);
     checkpoint(|| 0)?;
