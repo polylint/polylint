@@ -1,4 +1,4 @@
-# 0083 — Fix Applicability and Alternative Fixes
+# 0088 — Fix Applicability and Alternative Fixes
 
 - Status: Accepted
 - Date: 2026-12-02
