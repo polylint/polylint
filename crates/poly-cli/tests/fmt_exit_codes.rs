@@ -78,6 +78,8 @@ fn clean_tree_exits_zero_in_every_mode() {
     }
 }
 
+// Needs engine components a lockless core test build cannot fetch; the full build covers it.
+#[cfg(feature = "all-engines")]
 #[test]
 fn a_file_the_formatter_cannot_parse_is_skipped_not_failed() {
     let dir = repo();

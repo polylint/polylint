@@ -23,7 +23,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
   formatter failures that are not parse errors still fail the run.
   A decline after another formatter already changed the file fails that file and writes nothing.
-
 - **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
   files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
   and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target

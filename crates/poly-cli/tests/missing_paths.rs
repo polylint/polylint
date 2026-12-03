@@ -102,6 +102,8 @@ fn resolvable_paths_are_unaffected() {
 /// template under a `.py` name must not make the whole tree unformattable. The
 /// `--deny-skips` gate still charges it, so a run that wants the coverage does
 /// not pass on a file no formatter read.
+// Needs engine components a lockless core test build cannot fetch; the full build covers it.
+#[cfg(feature = "all-engines")]
 #[test]
 fn unparseable_file_is_skipped_and_named() {
     let dir = repo();
