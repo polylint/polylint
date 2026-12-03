@@ -21,7 +21,10 @@ expression: diags
         ),
         url: None,
         fix: [],
+        fixes: [],
         metadata: {},
+        rule_id: None,
+        fingerprint: None,
     },
     Diagnostic {
         engine: "sqruff",
@@ -41,6 +44,9 @@ expression: diags
         ),
         url: None,
         fix: [],
+        fixes: [],
         metadata: {},
+        rule_id: None,
+        fingerprint: None,
     },
 ]
