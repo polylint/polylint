@@ -76,11 +76,8 @@ fn arb_diagnostic() -> impl Strategy<Value = Diagnostic> {
             end_col: d,
         }),
     );
-    let edit = (any::<u32>(), any::<u32>(), any::<String>()).prop_map(|(s, e, replacement)| Edit {
-        start_byte: s as usize,
-        end_byte: e as usize,
-        replacement,
-    });
+    let edit = (any::<u32>(), any::<u32>(), any::<String>())
+        .prop_map(|(s, e, replacement)| Edit::new(s as usize, e as usize, replacement));
     (
         any::<String>(),
         arb_opt_string(),
@@ -91,18 +88,20 @@ fn arb_diagnostic() -> impl Strategy<Value = Diagnostic> {
         arb_opt_string(),
         prop::collection::vec(edit, 0..4),
         prop::collection::btree_map(any::<String>(), any::<String>(), 0..4),
+        arb_opt_string(),
+        arb_opt_string(),
     )
         .prop_map(
-            |(engine, code, severity, title, description, span, url, fix, metadata)| Diagnostic {
-                engine,
-                code,
-                severity,
-                title,
-                description,
-                span,
-                url,
-                fix,
-                metadata,
+            |(engine, code, severity, title, description, span, url, fix, metadata, rule_id, fingerprint)| {
+                Diagnostic::new(engine, severity, title)
+                    .with_code(code)
+                    .with_description(description)
+                    .with_span(span)
+                    .with_url(url)
+                    .with_fix(fix)
+                    .with_metadata(metadata)
+                    .with_rule_id(rule_id)
+                    .with_fingerprint(fingerprint)
             },
         )
 }
@@ -121,6 +120,8 @@ proptest! {
         prop_assert_eq!(back.metadata, d.metadata);
         prop_assert_eq!(back.span, d.span);
         prop_assert_eq!(back.code, d.code);
+        prop_assert_eq!(back.rule_id, d.rule_id);
+        prop_assert_eq!(back.fingerprint, d.fingerprint);
     }
 }
 
@@ -128,23 +129,13 @@ proptest! {
 /// an unset optional is a `nil` in its slot, never a missing element that would shift the rest.
 #[test]
 fn unset_optionals_stay_present_on_the_wire() {
-    let d = Diagnostic {
-        engine: "e".into(),
-        code: None,
-        severity: Severity::Hint,
-        title: "t".into(),
-        description: None,
-        span: None,
-        url: None,
-        fix: vec![],
-        metadata: Default::default(),
-    };
+    let d = Diagnostic::new("e", Severity::Hint, "t");
     let wire = wire_diagnostic(&d, "e");
     assert_eq!(wire.engine, None);
     let bytes = encoded_diagnostic(&wire);
-    // `fixarray(9)`: engine, code, severity, title, description, span, url, fix, metadata.
+    // `fixarray(11)`: engine, code, severity, title, description, span, url, fix, metadata, rule_id, fingerprint.
     let slots = [
-        0x99, 0xc0, 0xc0, 0xa4, b'H', b'i', b'n', b't', 0xa1, b't', 0xc0, 0xc0, 0xc0, 0x90, 0x80,
+        0x9b, 0xc0, 0xc0, 0xa4, b'H', b'i', b'n', b't', 0xa1, b't', 0xc0, 0xc0, 0xc0, 0x90, 0x80, 0xc0, 0xc0,
     ];
     assert_eq!(bytes, slots);
 }

@@ -182,22 +182,19 @@ fn is_justified(rest: &str, policy: ReasonPolicy) -> bool {
 fn diagnostic(line_no: usize, col: usize, marker_len: usize) -> Diagnostic {
     let line = (line_no as u32) + 1;
     let col = (col as u32) + 1;
-    Diagnostic {
-        engine: "quality".to_owned(),
-        code: Some("lazy-ignore".to_owned()),
-        severity: Severity::Warning,
-        title: "suppression directive has no justification".to_owned(),
-        description: Some("add a short reason so a future reader knows why this warning is suppressed".to_owned()),
-        span: Some(Span {
-            start_line: line,
-            start_col: col,
-            end_line: line,
-            end_col: col + marker_len as u32,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    }
+    Diagnostic::new(
+        "quality",
+        Severity::Warning,
+        "suppression directive has no justification",
+    )
+    .with_code("lazy-ignore".to_owned())
+    .with_description("add a short reason so a future reader knows why this warning is suppressed".to_owned())
+    .with_span(Span {
+        start_line: line,
+        start_col: col,
+        end_line: line,
+        end_col: col + marker_len as u32,
+    })
 }
 
 #[cfg(test)]

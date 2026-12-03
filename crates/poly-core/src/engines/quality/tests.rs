@@ -370,3 +370,97 @@ fn deep_operator_chain_runs_through_the_engine_on_a_small_stack() {
         }
     });
 }
+
+fn options(pairs: &[(&str, i64)]) -> EngineConfig {
+    let mut table = toml::Table::new();
+    for (key, value) in pairs {
+        table.insert((*key).to_owned(), toml::Value::Integer(*value));
+    }
+    cfg(table)
+}
+
+fn finding<'a>(diags: &'a [crate::engine::Diagnostic], code: &str) -> &'a crate::engine::Diagnostic {
+    diags
+        .iter()
+        .find(|d| d.code.as_deref() == Some(code))
+        .unwrap_or_else(|| panic!("no {code} finding in {:?}", codes(diags)))
+}
+
+fn assert_measured(d: &crate::engine::Diagnostic, value: &str, threshold: &str, unit: &str, symbol: Option<&str>) {
+    let get = |key: &str| d.metadata.get(key).map(String::as_str);
+    assert_eq!(get("value"), Some(value), "{d:?}");
+    assert_eq!(get("threshold"), Some(threshold), "{d:?}");
+    assert_eq!(get("unit"), Some(unit), "{d:?}");
+    assert_eq!(get("symbol"), symbol, "{d:?}");
+    assert!(
+        d.title.contains(&format!("{value} ")) && d.title.contains(&format!("(max {threshold})")),
+        "metadata must match the title: {}",
+        d.title
+    );
+}
+
+#[test]
+fn file_too_long_reports_value_without_symbol() {
+    let file = src("notes.txt", Language::Other("rs".to_owned()), &"x\n".repeat(7));
+    let diags = QualityEngine
+        .lint(&file, &options(&[("file_too_long_lines", 5)]))
+        .unwrap();
+    assert_measured(finding(&diags, "file-too-long"), "7", "5", "lines", None);
+}
+
+#[test]
+fn go_function_and_parameter_findings_carry_measured_values() {
+    let source = "package main\n\nfunc wide(a, b, c, d int) int {\n\ta++\n\tb++\n\tc++\n\treturn a + b + c + d\n}\n";
+    let file = src("f.go", Language::Go, source);
+    let diags = QualityEngine
+        .lint(
+            &file,
+            &options(&[("function_too_long_lines", 3), ("too_many_parameters_count", 2)]),
+        )
+        .unwrap();
+    assert_measured(finding(&diags, "function-too-long"), "6", "3", "lines", Some("wide"));
+    assert_measured(finding(&diags, "too-many-parameters"), "4", "2", "params", Some("wide"));
+}
+
+#[test]
+fn go_type_finding_carries_the_type_name() {
+    let source = "package main\n\ntype Wide struct {\n\ta int\n\tb int\n\tc int\n}\n";
+    let file = src("f.go", Language::Go, source);
+    let diags = QualityEngine
+        .lint(&file, &options(&[("type_too_long_lines", 3)]))
+        .unwrap();
+    assert_measured(finding(&diags, "type-too-long"), "5", "3", "lines", Some("Wide"));
+}
+
+#[test]
+fn go_nesting_and_complexity_findings_name_the_enclosing_function() {
+    let source = "package main\n\nfunc deep(item int) {\n\tif item > 0 {\n\t\tfor item > 1 {\n\t\t\tif item > 2 {\n\t\t\t\tif item > 3 {\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n";
+    let file = src("f.go", Language::Go, source);
+    let diags = QualityEngine
+        .lint(
+            &file,
+            &options(&[("nesting_too_deep_depth", 3), ("cyclomatic_complexity_max", 3)]),
+        )
+        .unwrap();
+    assert_measured(finding(&diags, "nesting-too-deep"), "4", "3", "depth", Some("deep"));
+    let complexity = finding(&diags, "cyclomatic-complexity");
+    assert_eq!(complexity.metadata.get("unit").map(String::as_str), Some("complexity"));
+    assert_eq!(complexity.metadata.get("symbol").map(String::as_str), Some("deep"));
+    assert_eq!(complexity.metadata.get("threshold").map(String::as_str), Some("3"));
+    assert_eq!(complexity.metadata.get("value").map(String::as_str), Some("5"));
+}
+
+#[test]
+fn c_function_symbol_comes_from_the_declarator() {
+    let source = "int *wide(int a, int b, int c) {\n  a++;\n  b++;\n  return a + b + c;\n}\n";
+    let file = src("f.c", Language::C, source);
+    let diags = QualityEngine
+        .lint(&file, &options(&[("function_too_long_lines", 3)]))
+        .unwrap();
+    assert_measured(finding(&diags, "function-too-long"), "5", "3", "lines", Some("wide"));
+}
+
+#[test]
+fn quality_version_changes_when_findings_gain_metadata() {
+    assert!(QualityEngine.version().contains("measured-metadata"));
+}

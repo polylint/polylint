@@ -31,7 +31,7 @@ pub(super) use inputs::served_files;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use poly_cache::{Namespace, ResultCache};
+use poly_cache::{CacheStore, Namespace, ResultCache};
 use poly_component_index::ComponentIndex;
 use poly_engine_api::options::OptionsExt;
 use rayon::prelude::*;
@@ -39,7 +39,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::plan::build_severity_remap;
 use super::selection::EngineSelection;
-use super::skips::{SkippedFile, is_lock_file};
+use super::skips::{ONLY_SELECTS_NOTHING_SKIP_PREFIX, SkippedFile, is_lock_file};
 use super::types::{LintError, LintResult};
 use crate::components::ResolvedComponents;
 use crate::config::{EngineConfig, Kind};
@@ -113,6 +113,7 @@ pub(super) struct ProjectFinding {
 pub(super) struct FixMode {
     pub(super) apply: bool,
     pub(super) generated: bool,
+    pub(super) unsafe_fixes: bool,
 }
 
 /// What the phase produced.
@@ -376,7 +377,9 @@ fn only_selects_nothing(
     let current = value.map_or_else(|| "unset".to_owned(), |v| format!("\"{v}\""));
     Some(SkippedFile {
         path: root_for(configs, config_id),
-        reason: format!("`--only {asked}` selects nothing here: `[{table}] {key}` is {current}"),
+        reason: format!(
+            "{ONLY_SELECTS_NOTHING_SKIP_PREFIX}{asked}` selects nothing here: `[{table}] {key}` is {current}"
+        ),
     })
 }
 
@@ -491,22 +494,10 @@ fn ignored_options_note(plans: &[ProjectPlan], roots: &[PathBuf], at: usize, out
         return None;
     }
     let engine = plans[at].engine.name();
-    let diagnostic = Diagnostic {
-        engine: engine.to_owned(),
-        code: Some(NESTED_OPTIONS_CODE.to_owned()),
-        severity: crate::engine::Severity::Warning,
-        title: format!(
+    let diagnostic = Diagnostic::new(engine.to_owned(), crate::engine::Severity::Warning, format!(
             "`{engine}` options set here are ignored: the check runs once over the tree of {}, with that config's options",
             roots[outer].display()
-        ),
-        description: Some(
-            "Only `enabled` and the per-rule levels of a nested config apply to its own files.".to_owned(),
-        ),
-        span: None,
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    };
+        )).with_code(NESTED_OPTIONS_CODE.to_owned()).with_description("Only `enabled` and the per-rule levels of a nested config apply to its own files.".to_owned(),);
     Some(ProjectFinding {
         path: roots[at].join(poly_config::CONFIG_FILE_NAMES[0]),
         config_id: plans[at].config_id,
@@ -671,7 +662,7 @@ fn report_for(
     loaded: &[ProjectFile],
     targets: Option<&[PathBuf]>,
     environment: &ProjectEnvironment,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
 ) -> Result<ProjectReport, LintError> {
     let key = cache
         .enabled()
@@ -688,8 +679,9 @@ fn report_for(
         return Ok(ProjectReport::Checked(reported));
     }
     // The engine's own cache lives in this run's cache, so `--no-cache` and `[cache] dir` reach it too (ADR 0080).
-    let engine_cache = cache.enabled().then(|| EngineCache {
-        dir: std::path::absolute(cache.root()).unwrap_or_else(|_| cache.root().to_path_buf()),
+    // A store without a local directory gives the engine none: it simply runs uncached.
+    let engine_cache = cache.local().filter(|_| cache.enabled()).map(|local| EngineCache {
+        dir: std::path::absolute(local.root()).unwrap_or_else(|_| local.root().to_path_buf()),
         salt: poly_cache::engine_data_salt(),
     });
     let request = ProjectRequest {
@@ -826,7 +818,7 @@ pub(super) fn run_project_phase(
     files: &[DiscoveredFile],
     run: &RunInputs<'_>,
     selection: EngineSelection<'_>,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     components: &ResolvedComponents,
     only: Option<&FxHashSet<&'static str>>,
 ) -> ProjectOutcome {
@@ -860,7 +852,7 @@ pub(super) fn run_and_merge(
     files: &[DiscoveredFile],
     run: &RunInputs<'_>,
     selection: EngineSelection<'_>,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     components: &ResolvedComponents,
     fix: FixMode,
 ) -> (Vec<LintError>, Vec<SkippedFile>) {
@@ -909,7 +901,7 @@ pub(super) fn run_and_merge(
     again.findings.extend(carried.map(|mut finding| {
         // Their edits were offered to the first pass; none of them is applied by the second.
         for diagnostic in &mut finding.diagnostics {
-            diagnostic.fix.clear();
+            diagnostic.clear_fixes();
         }
         finding
     }));

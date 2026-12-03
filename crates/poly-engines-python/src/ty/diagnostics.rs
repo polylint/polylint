@@ -38,16 +38,13 @@ pub(super) fn convert(db: &dyn SourceDb, diagnostic: &TyDiagnostic) -> Option<(F
     });
     Some((
         file,
-        Diagnostic {
-            engine: ENGINE_NAME.to_string(),
-            code: Some(diagnostic.id().as_str().to_string()),
-            severity: severity(diagnostic.severity()),
-            title: diagnostic.concise_message().to_string(),
-            description: diagnostic.first_help_text().map(str::to_string),
-            span,
-            url: None,
-            fix: Vec::new(),
-            metadata: Default::default(),
-        },
+        Diagnostic::new(
+            ENGINE_NAME.to_string(),
+            severity(diagnostic.severity()),
+            diagnostic.concise_message().to_string(),
+        )
+        .with_code(diagnostic.id().as_str().to_string())
+        .with_description(diagnostic.first_help_text().map(str::to_string))
+        .with_span(span),
     ))
 }

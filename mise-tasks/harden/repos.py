@@ -6,6 +6,7 @@ Usage (flags go after ``--`` so mise does not swallow them)::
 
     mise run harden:repos -- --poly target/release/poly
     mise run harden:repos -- --poly target/release/poly --only xberg,alef --timeout 600
+    mise run harden:repos -- --poly components/target/release/poly --on-missing skip
 
 Every repository is copied from ``HEAD`` (``git archive``), re-initialised as a
 git repository, and only the copy is ever linted or rewritten. Uncommitted work
@@ -268,8 +269,13 @@ def check_skips(res: RepoResult, doc: dict) -> None:
         res.flag("skip-outlier", f"{generated}/{total} files skipped as generated ({generated / total:.0%})")
 
 
+def poly_argv(ctx: dict, subcommand: str, *args: str) -> list[str]:
+    """The poly command line for one phase, carrying the run-wide ``--on-missing`` choice."""
+    return [ctx["poly"], subcommand, "--on-missing", ctx["on_missing"], *args]
+
+
 def lint_phase(res: RepoResult, ctx: dict) -> None:
-    base = [ctx["poly"], "lint", "--workspace", "never", "--format", "json"]
+    base = poly_argv(ctx, "lint", "--workspace", "never", "--format", "json")
     timings = ["--timings"] if ctx["timings"] else []
     runs = {
         "lint-cold": [*base, "--no-cache", *timings, "."],
@@ -327,10 +333,10 @@ def after_drift(run: Run) -> list[str]:
 
 
 def fmt_phase(res: RepoResult, ctx: dict) -> None:
-    poly, copy = ctx["poly"], ctx["copy"]
+    copy = ctx["copy"]
 
     def go(name: str, *args: str) -> Run:
-        run = execute(name, [poly, "fmt", *args, "."], copy, ctx["env"], ctx["timeout"], ctx["scratch"])
+        run = execute(name, poly_argv(ctx, "fmt", *args, "."), copy, ctx["env"], ctx["timeout"], ctx["scratch"])
         res.runs[name] = run
         scan_logs(res, run)
         return run
@@ -390,7 +396,15 @@ def process_repo(
     env["POLY_CACHE_HOME"] = str(work / label / "cache")
     env.setdefault("RUST_LOG", "warn,poly_core::runner::engine_clock=info")
     env["NO_COLOR"] = "1"
-    ctx = {"poly": args.poly, "copy": copy, "env": env, "timeout": args.timeout, "scratch": scratch, "timings": timings}
+    ctx = {
+        "poly": args.poly,
+        "on_missing": args.on_missing,
+        "copy": copy,
+        "env": env,
+        "timeout": args.timeout,
+        "scratch": scratch,
+        "timings": timings,
+    }
     print(f"[{label}] lint", flush=True)
     lint_phase(res, ctx)
     print(f"[{label}] fmt", flush=True)
@@ -492,6 +506,13 @@ def main() -> int:
     parser.add_argument("--out", help="output directory (default <polyrepo root>/reports/polylint-harden/<timestamp>)")
     parser.add_argument("--only", default="", help="comma-separated repo names")
     parser.add_argument("--skip", default="", help="comma-separated repo names")
+    parser.add_argument(
+        "--on-missing",
+        choices=("fail", "skip"),
+        default="fail",
+        help="what poly does for a file whose engine component is not installed; use skip for a bundled "
+        "binary, which can never contain the r or sh components",
+    )
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT, help="seconds per poly invocation")
     parser.add_argument("--parallel", type=int, default=1, help="repos in flight (1 keeps timings meaningful)")
     parser.add_argument("--keep-copies", action="store_true", help="leave the working copies behind")

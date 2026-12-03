@@ -203,22 +203,16 @@ fn to_diagnostic(index: &LineIndex<'_>, finding: &Finding, start: usize, end: us
     let (start_line, start_col) = index.line_col(start);
     let (end_line, end_col) = index.line_col(end);
     let suggestions: Vec<String> = finding.lint.suggestions.iter().map(ToString::to_string).collect();
-    Diagnostic {
-        engine: "harper".to_owned(),
-        code: Some(finding.rule.clone()),
-        severity: Severity::Warning,
-        title: finding.lint.message.clone(),
-        description: (!suggestions.is_empty()).then(|| suggestions.join("; ")),
-        span: Some(Span {
+    Diagnostic::new("harper", Severity::Warning, finding.lint.message.clone())
+        .with_code(finding.rule.clone())
+        .with_description((!suggestions.is_empty()).then(|| suggestions.join("; ")))
+        .with_span(Span {
             start_line,
             start_col,
             end_line,
             end_col,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata: [("kind".to_owned(), finding.lint.lint_kind.to_string())].into(),
-    }
+        })
+        .with_metadata([("kind".to_owned(), finding.lint.lint_kind.to_string())].into())
 }
 
 fn build_group(cfg: &EngineConfig) -> Group {

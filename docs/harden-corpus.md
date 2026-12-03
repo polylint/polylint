@@ -235,7 +235,10 @@ r`, exported as `POLY_COMPONENT_DEV_LOCK` so the corpus steps reuse it; the buil
 tree is deleted afterwards, only the packaged archives are read), then runs, in
 order: corpus B, corpus C, and the release-gate pass
 (`harden:repos`) over the B and C clones plus shallow clones of the public
-polylint org repositories (`adrlint`, `skif`, `uncomment`, `rumdl`).
+polylint org repositories (`adrlint`, `skif`, `uncomment`, `rumdl`). The bundled
+binary never links the `r` and `sh` components and the pass has no component lock,
+so it runs `harden:repos --on-missing skip`: those files are skipped with a
+warning instead of failing the pass as `component-lock` errors.
 
 Corpus A is not run: it is the maintainer's local sibling trees, and
 `mise run harden --corpus a` refuses to run under CI. The org clones in the

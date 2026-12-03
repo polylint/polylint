@@ -117,20 +117,14 @@ impl Engine for JarlEngine {
         };
         let mut diagnostics: Vec<Diagnostic> = syntax_errors
             .into_iter()
-            .map(|error| Diagnostic {
-                engine: JARL_NAME.to_owned(),
-                code: Some("syntax-error".to_owned()),
-                severity: Severity::Error,
-                title: error.message,
-                description: None,
-                span: Some(span(
-                    &index,
-                    usize::from(error.range.start()),
-                    usize::from(error.range.end()),
-                )),
-                url: None,
-                fix: Vec::new(),
-                metadata: BTreeMap::new(),
+            .map(|error| {
+                Diagnostic::new(JARL_NAME.to_owned(), Severity::Error, error.message)
+                    .with_code("syntax-error".to_owned())
+                    .with_span(span(
+                        &index,
+                        usize::from(error.range.start()),
+                        usize::from(error.range.end()),
+                    ))
             })
             .collect();
         diagnostics.extend(findings.iter().map(|finding| {
@@ -169,11 +163,7 @@ fn convert(finding: &JarlDiagnostic, index: &LineIndex<'_>, level: Option<Severi
             .fix
             .edits
             .iter()
-            .map(|edit| Edit {
-                start_byte: edit.start(),
-                end_byte: edit.end(),
-                replacement: edit.content.clone(),
-            })
+            .map(|edit| Edit::new(edit.start(), edit.end(), edit.content.clone()))
             .collect()
     } else {
         if finding.has_unsafe_fix() {
@@ -181,19 +171,19 @@ fn convert(finding: &JarlDiagnostic, index: &LineIndex<'_>, level: Option<Severi
         }
         Vec::new()
     };
-    Diagnostic {
-        engine: JARL_NAME.to_owned(),
-        code: Some(rule.name().to_owned()),
-        severity: level.unwrap_or(default_level),
-        title: finding.message.body.clone(),
-        description: finding.message.suggestion.clone(),
-        span: Some(span(
-            index,
-            usize::from(finding.range.start()),
-            usize::from(finding.range.end()),
-        )),
-        url: Some(format!("{RULE_DOCS}{}", rule.name())),
-        fix,
-        metadata,
-    }
+    Diagnostic::new(
+        JARL_NAME.to_owned(),
+        level.unwrap_or(default_level),
+        finding.message.body.clone(),
+    )
+    .with_code(rule.name().to_owned())
+    .with_description(finding.message.suggestion.clone())
+    .with_span(span(
+        index,
+        usize::from(finding.range.start()),
+        usize::from(finding.range.end()),
+    ))
+    .with_url(format!("{RULE_DOCS}{}", rule.name()))
+    .with_fix(fix)
+    .with_metadata(metadata)
 }
