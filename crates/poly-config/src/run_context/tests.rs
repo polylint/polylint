@@ -118,6 +118,24 @@ fn from_process_snapshots_the_process_state_and_default_matches_it() {
 }
 
 #[test]
+fn with_control_replaces_the_stop_handle_and_keeps_the_snapshot() {
+    let snapshot = RunContext::from_process();
+    let control = RunControl::default();
+    let context = snapshot.with_control(control.clone());
+    assert_eq!(context.trust(), snapshot.trust());
+    assert_eq!(context.offline(), snapshot.offline());
+    assert_eq!(context.overrides(), snapshot.overrides());
+    assert_eq!(context.control().check(), Ok(()));
+    control.cancel();
+    assert_eq!(context.control().check(), Err(Stopped::Cancelled));
+    assert_eq!(
+        snapshot.control().check(),
+        Ok(()),
+        "the context it was cloned from keeps its own handle"
+    );
+}
+
+#[test]
 fn overlapping_runs_each_read_their_own_context() {
     let barrier = Arc::new(Barrier::new(2));
     let runs = [

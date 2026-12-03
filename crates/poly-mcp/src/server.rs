@@ -40,9 +40,11 @@
 //! the client declared the tasks capability (via [`rmcp::task_manager`]); otherwise the call
 //! blocks and returns the result.
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use poly_config::{RunContext, RunControl};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, GetTaskParams, GetTaskResult,
     Implementation, JsonObject, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
@@ -127,12 +129,53 @@ where
     F: FnOnce() -> Result<T, ErrorData> + Send + 'static,
     T: Send + 'static,
 {
-    match tokio::task::spawn_blocking(operation).await {
+    join_blocking(tokio::task::spawn_blocking(operation).await)
+}
+
+/// A blocking join's outcome. Only a panic is an MCP error here: what the operation reports is
+/// the caller's to turn into a result.
+fn join_blocking<T>(joined: Result<Result<T, ErrorData>, tokio::task::JoinError>) -> Result<T, ErrorData> {
+    match joined {
         Ok(result) => result,
         Err(join_error) => Err(ErrorData::internal_error(
             format!("engine task panicked: {join_error}"),
             None,
         )),
+    }
+}
+
+/// A run context carrying the process snapshot the CLI would run with (trust, offline mode,
+/// overrides, worker budget) and the stop handle the caller cancels.
+fn run_context() -> (Arc<RunContext>, RunControl) {
+    let control = RunControl::default();
+    let context = Arc::new(RunContext::from_process().with_control(control.clone()));
+    (context, control)
+}
+
+/// Run a synchronous operation on a blocking task with a [`RunControl`] the caller can cancel.
+///
+/// The context is entered on the blocking thread, so the host services (`poly-host-services`)
+/// attach it to the run. When `cancelled` resolves the control is cancelled; a run that carries
+/// it stops, kills its own tool children and writes nothing more (ADR 0100). The blocking
+/// operation is awaited even then: returning while it still ran would let a `fix` write after the
+/// caller was told it had stopped.
+async fn run_controlled<F, T>(operation: F, cancelled: impl Future<Output = ()>) -> Result<T, ErrorData>
+where
+    F: FnOnce() -> Result<T, ErrorData> + Send + 'static,
+    T: Send + 'static,
+{
+    let (context, control) = run_context();
+    let mut handle = tokio::task::spawn_blocking(move || {
+        let _entered = context.enter();
+        operation()
+    });
+    tokio::pin!(cancelled);
+    tokio::select! {
+        joined = &mut handle => join_blocking(joined),
+        () = &mut cancelled => {
+            control.cancel();
+            join_blocking(handle.await)
+        }
     }
 }
 
@@ -194,20 +237,40 @@ impl PolyMcpServer {
 
     /// Run `work` as an async Task with an unlimited TTL — the whole-project phase can
     /// legitimately run for minutes, past the default TTL that would otherwise mark it failed.
+    ///
+    /// `tasks/cancel` only records the intent (rmcp acknowledges it immediately and aborts
+    /// nothing), so the body bridges the task's cancellation to the run's stop handle and settles
+    /// as `cancelled` instead of finishing the work anyway (SEP-2663).
     fn spawn_task<F>(&self, status: String, work: F) -> CallToolResponse
     where
         F: FnOnce() -> Result<CallToolResult, ErrorData> + Send + 'static,
     {
         let task = self.task_manager.spawn(
             TaskOptions::new().with_ttl_ms(None).with_status_message(status),
-            move |_ctx| {
+            move |ctx| {
                 Box::pin(async move {
-                    tokio::task::spawn_blocking(work)
-                        .await
-                        .map_err(|error| {
-                            TaskExit::Error(ErrorData::internal_error(format!("task panicked: {error}"), None))
-                        })?
-                        .map_err(TaskExit::Error)
+                    let (context, control) = run_context();
+                    let mut handle = tokio::task::spawn_blocking(move || {
+                        let _entered = context.enter();
+                        work()
+                    });
+                    tokio::select! {
+                        joined = &mut handle => joined
+                            .map_err(|error| {
+                                TaskExit::Error(ErrorData::internal_error(
+                                    format!("task panicked: {error}"),
+                                    None,
+                                ))
+                            })?
+                            .map_err(TaskExit::Error),
+                        () = ctx.cancelled() => {
+                            control.cancel();
+                            // Let the run observe the stop before the task settles: a `fix` still
+                            // running would write after the client was told it stopped.
+                            let _ = handle.await;
+                            Err(TaskExit::Cancelled)
+                        }
+                    }
                 })
             },
         );
