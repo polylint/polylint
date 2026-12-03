@@ -357,6 +357,25 @@ pub(super) fn unmatched_explicit_paths(
     unmatched
 }
 
+/// The explicitly named files a metrics run discovered nothing for: no language was identified, and
+/// the exclude set did not drop them. Reported as `no_engine` skips so the document names a file it
+/// silently left out, exactly as `poly lint` does.
+pub(super) fn entryless_explicit_paths(
+    paths: &[PathBuf],
+    files: &[DiscoveredFile],
+    configs: &ConfigSet,
+    exclude: &[String],
+    force_exclude: bool,
+) -> Vec<SkippedFile> {
+    paths
+        .iter()
+        .filter(|path| path.is_file())
+        .filter(|path| !files.iter().any(|file| file.path == **path))
+        .filter(|path| !excluded_rather_than_unmatched(path, configs, exclude, force_exclude))
+        .map(|path| SkippedFile::no_engine(path))
+        .collect()
+}
+
 /// Whether an explicitly named path is missing from the run because the exclude
 /// set dropped it (already reported by the discovery note) rather than because
 /// no engine covers it.

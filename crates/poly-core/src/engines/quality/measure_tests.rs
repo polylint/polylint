@@ -224,3 +224,44 @@ fn a_measurement_round_trips_through_the_cache_encoding() {
     let bytes = serde_json::to_vec(&measured).unwrap();
     assert_eq!(serde_json::from_slice::<Measured>(&bytes).unwrap(), measured);
 }
+
+/// A Go closure's bare result type is not its name: `var f = func() int` must not report `int`.
+#[test]
+fn a_go_closure_is_not_named_by_its_result_type() {
+    let measured = measured(&file(
+        "f.go",
+        Language::Go,
+        "package p\n\nvar f = func() int { return 1 }\nvar g = func() {}\n",
+    ));
+    let names: Vec<&str> = measured
+        .symbols
+        .as_ref()
+        .expect("go has a structural model")
+        .iter()
+        .map(|symbol| symbol.name.as_str())
+        .collect();
+    assert!(!names.contains(&"int"), "the result type is not a name: {names:?}");
+    assert_eq!(names.len(), 2, "both closures are listed: {names:?}");
+}
+
+/// Ruby's `each do |x| … end` block owns its body's complexity even though no definition names it.
+#[test]
+fn a_ruby_block_is_measured_as_a_scope() {
+    let measured = measured(&file(
+        "f.rb",
+        Language::Ruby,
+        "def f\n  xs.each do |x|\n    puts x if x\n  end\nend\n",
+    ));
+    let names: Vec<&str> = measured
+        .symbols
+        .as_ref()
+        .expect("ruby has a structural model")
+        .iter()
+        .map(|symbol| symbol.name.as_str())
+        .collect();
+    assert!(names.contains(&"f"), "{names:?}");
+    assert!(
+        names.len() > 1,
+        "the block is a scope of its own, not folded into `f`: {names:?}"
+    );
+}

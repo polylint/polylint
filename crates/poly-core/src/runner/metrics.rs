@@ -73,6 +73,13 @@ fn metrics_run_here(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> an
     let cache = open_cache(config, !opts.no_cache)?;
     let configs = build_config_set(paths, config, opts)?;
     let (files, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
+    // The same path named twice, or a file inside a named directory, is one file: measuring it
+    // twice would put two records for one path in the document.
+    let mut seen = rustc_hash::FxHashSet::default();
+    let files: Vec<_> = files
+        .into_iter()
+        .filter(|file| seen.insert(file.path.clone()))
+        .collect();
     let env = Env {
         cache: &cache,
         configs: &configs,
@@ -87,6 +94,13 @@ fn metrics_run_here(paths: &[PathBuf], config: &Config, opts: &RunOptions) -> an
     for (path, message) in discovery.walk_errors {
         run.errors.push(LintError { path, message });
     }
+    run.skipped.extend(super::skips::entryless_explicit_paths(
+        paths,
+        &files,
+        &configs,
+        &opts.exclude,
+        opts.force_exclude,
+    ));
     for outcome in outcomes {
         match outcome {
             Outcome::Measured(file) => run.files.push(file),

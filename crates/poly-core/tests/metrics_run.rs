@@ -184,3 +184,57 @@ fn the_schema_rejects_a_document_that_breaks_the_shape() {
         assert!(!validator.is_valid(&broken), "{broken}");
     }
 }
+
+/// The same path named twice is one file with one record, not two identical entries.
+#[test]
+fn naming_a_file_twice_measures_it_once() {
+    let project = project();
+    let named = [project.dir.join("main.go"), project.dir.join("main.go")];
+    let run = metrics_run(&named, &project.config, &options()).expect("run");
+    let main: Vec<_> = run
+        .files
+        .iter()
+        .filter(|entry| entry.path.ends_with("main.go"))
+        .collect();
+    assert_eq!(main.len(), 1, "one record per file: {:?}", run.files);
+}
+
+/// An explicitly named file discovery cannot identify is reported as a skip, not silently dropped.
+#[test]
+fn an_unidentified_explicit_file_is_a_skip() {
+    let project = project();
+    let odd = project.dir.join("notes.unknownext");
+    std::fs::write(&odd, "not a language\n").expect("write odd");
+    let run = metrics_run(std::slice::from_ref(&odd), &project.config, &options()).expect("run");
+    assert!(
+        run.skipped.iter().any(|skip| skip.path == odd),
+        "the named file must be accounted for: {:?}",
+        run.skipped
+    );
+}
+
+/// A directory the walk cannot read leaves files unmeasured, so the run reports it instead of a
+/// document that looks complete. The config scan's snapshot replays its walk errors too.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_directory_fails_the_run() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = project();
+    let locked = project.dir.join("locked");
+    std::fs::create_dir(&locked).expect("mkdir");
+    std::fs::write(locked.join("a.go"), GO).expect("write nested go");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+
+    let run = metrics_run(std::slice::from_ref(&project.dir), &project.config, &options());
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("restore chmod");
+
+    let run = run.expect("the run itself returns");
+    assert!(
+        run.errors
+            .iter()
+            .any(|error| locked.starts_with(&error.path) || error.path.starts_with(&locked)),
+        "the unreadable directory must be reported: {:?}",
+        run.errors
+    );
+}

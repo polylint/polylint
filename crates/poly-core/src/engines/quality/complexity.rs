@@ -98,7 +98,7 @@ impl ComplexityWalk {
                 start_byte: node.start_byte(),
                 end_byte: node.end_byte(),
                 symbol: super::symbol::name_range(node),
-                function_like: super::kinds::is_function_scope(node.kind()),
+                function_like: info.function_scope,
             });
         }
         if info.construct.decision {

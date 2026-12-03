@@ -65,17 +65,17 @@ fn is_declaration(node: Node) -> bool {
     let kind = node.kind();
     // A function or lambda *expression* declares no name of its own: `const f = () => {}` takes
     // the binding's name, which `bound_name` resolves. Treating it as a declaration returned its
-    // first parameter or body identifier instead.
+    // first parameter, body identifier, or (for a Go closure) its bare result type instead.
     if matches!(
         kind,
-        "arrow_function" | "function_expression" | "generator_function" | "lambda"
+        "arrow_function" | "function_expression" | "generator_function" | "lambda" | "func_literal"
     ) {
         return false;
     }
     NAMED_KIND_PARTS.iter().any(|part| kind.contains(part))
         || matches!(
             kind,
-            "type_spec" | "type_declaration" | "type_alias_declaration" | "type_definition" | "func_literal"
+            "type_spec" | "type_declaration" | "type_alias_declaration" | "type_definition"
         )
 }
 

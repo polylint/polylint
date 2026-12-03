@@ -808,6 +808,9 @@ fn replay_snapshot(
     for path in &snapshot.pruned {
         pruner.record_pruned(path);
     }
+    // The scan walked the tree, not this replay, so an unreadable directory it met is reported
+    // here or nowhere.
+    report.walk_errors.extend(snapshot.errors);
     let mut memo = ParentConfigMemo::default();
     let mut skipped: Option<PathBuf> = None;
     for entry in snapshot.entries {
