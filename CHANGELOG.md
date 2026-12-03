@@ -207,6 +207,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
+  as a run error (exit 2), so a tree holding a Jinja template named `.py` or a deliberately broken fixture could
+  never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
+  formatter failures that are not parse errors still fail the run.
+  A decline after another formatter already changed the file fails that file and writes nothing.
 - **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
   tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
   `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.

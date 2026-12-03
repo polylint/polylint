@@ -46,6 +46,7 @@ use std::path::Path;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use poly_engine_api::declined::Declined;
 use poly_engine_api::host_hooks::{ruff_context, ruff_target};
 use poly_engine_api::options::OptionsExt;
 use ruff_db::diagnostic::Severity as RuffSeverity;
@@ -661,6 +662,9 @@ impl Engine for RuffEngine {
                     Ok(FormatOutput::Formatted(formatted))
                 }
             }
+            Err(ruff_python_formatter::FormatModuleError::ParseError(_)) => Err(anyhow::Error::new(Declined(
+                "source does not parse as Python".to_owned(),
+            ))),
             Err(err) => Err(anyhow::anyhow!("ruff format error: {err}")),
         }
     }

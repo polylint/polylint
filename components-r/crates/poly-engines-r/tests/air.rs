@@ -8,6 +8,7 @@
 use std::path::Path;
 
 use poly_engine_api::config::{EngineConfig, GlobalDefaults};
+use poly_engine_api::declined::Declined;
 use poly_engine_api::engine::{Engine, FormatOutput, SourceFile};
 use poly_engine_api::language::Language;
 use poly_engines_r::AirEngine;
@@ -132,16 +133,20 @@ fn engine_options_override_the_project_config_and_the_defaults() {
 }
 
 #[test]
-fn a_file_that_does_not_parse_is_an_error_not_a_clean_file() {
+fn a_file_that_does_not_parse_is_declined_not_a_clean_file() {
     let dir = tempfile::tempdir().unwrap();
-    let src = source(&dir.path().join("bad.R"), "f <- function( {\n");
-    let chain = format!("{:#}", AirEngine.format(&src, &config("")).unwrap_err());
-    assert!(chain.contains("bad.R"), "{chain}");
-    assert!(chain.contains("air could not parse the file"), "{chain}");
-    assert!(
-        chain.contains("Expected a parameter name but instead found '{'"),
-        "{chain}"
-    );
+    for (name, content) in [
+        ("bad.R", "f <- function( {\n"),
+        ("list.R", "outcomes = [SUCCESS, FAILURE]\n"),
+    ] {
+        let src = source(&dir.path().join(name), content);
+        let error = AirEngine.format(&src, &config("")).unwrap_err();
+        assert_eq!(
+            Declined::reason(&error),
+            Some("source does not parse as R"),
+            "{name}: {error:#}"
+        );
+    }
 }
 
 #[test]
