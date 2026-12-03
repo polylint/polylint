@@ -1,4 +1,4 @@
-# 0083 — The Result Cache Is a Store a Host Can Replace
+# 0084 — The Result Cache Is a Store a Host Can Replace
 
 - Status: Accepted
 - Date: 2026-12-02

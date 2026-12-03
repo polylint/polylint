@@ -14,7 +14,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   stays as an alias) is the default with an unchanged layout, so existing caches stay valid; `MemoryStore` is a bounded
   in-process store that writes nothing to disk. A failed write is logged once and the run goes on without a cache. A
   shared store is a trust boundary the host owns. `poly cache` still operates on the local directory only, and says so
-  (ADR 0083).
+  (ADR 0084).
 
 ### Fixed
 
