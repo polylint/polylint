@@ -20,6 +20,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   and their version and presence probes then go through the executor, a budget replaces the default of its kind
   without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
   executor. `RunContext` gains `extension::<T>()` (ADR 0099).
+- **A run can be given its component host and component index instead of building them.** A library caller sets
+  `RunContextComponentsExt::component_host` and `component_index` on the `RunContext` builder and passes that context
+  as `RunOptions::context`; the host is then used as given, so consecutive runs over one host load each component
+  once, and the index may be supplied without a host (and the other way round). With neither, a run builds a host from
+  the embedded lock per run, as the CLI does. The test-only `RunOptions::component_injection` field and its
+  `ComponentInjection` type are gone; `RunOptions` loses that field, which only breaks code that set it (ADR 0103).
 
 ### Fixed
 
