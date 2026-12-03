@@ -15,7 +15,13 @@ fn engine_trait_methods() -> BTreeSet<String> {
         ("engine.rs", &["Engine"]),
         (
             "engine/facets.rs",
-            &["Batching", "ProjectAnalysis", "PlanPolicy", "CatalogTakeover"],
+            &[
+                "Batching",
+                "ProjectAnalysis",
+                "PlanPolicy",
+                "CatalogTakeover",
+                "RuleCatalog",
+            ],
         ),
     ];
     let mut methods = BTreeSet::new();
