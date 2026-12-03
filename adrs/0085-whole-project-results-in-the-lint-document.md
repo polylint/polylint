@@ -1,4 +1,4 @@
-# 0095 — Whole-Project Results in the Lint Document
+# 0085 — Whole-Project Results in the Lint Document
 
 - Status: Accepted
 - Date: 2026-12-02
