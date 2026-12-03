@@ -23,6 +23,24 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A documented embedding facade, `polylint-sdk` (ADR 0110).** A new `crates/polylint-sdk` crate is
+  the supported library surface over poly's lint and format pipeline: a long-lived, `Send + Sync`,
+  cheap-to-clone `Linter` that owns a cache store, component host and index, tool executor and
+  worker-budget size, and builds a fresh per-run context (ADR 0083) and its own worker pool per
+  `lint`/`format` call, clearing the per-run memos when the call returns so sequential and
+  concurrent calls on one handle behave like separate `poly` invocations. Requests take owned,
+  typed inputs (paths, root, explicit config, `--set`-style overrides, trust mode, a `RunControl`,
+  excludes, an engine selection); results are today's `LintRun`/`FormatRun`. `Error` is a documented
+  `#[non_exhaustive]` enum with `std::error::Error::source` and matchable `Config`, `Paths`,
+  `Component { id }`, `Engine { engine, path }`, `Io`, `Stopped` and `Run` variants, classified from
+  the source types below instead of message text (`anyhow` stays internal); a blocking component is
+  a failed call rather than a smaller report. The crate stays `publish = false` with the rest of the
+  workspace: publishing it needs its dependency chain published first, tracked as a follow-up.
+  `mise run check:semver-sdk` runs `cargo-semver-checks` against a named baseline and refuses to
+  report a pass until one exists, so it is not a CI gate.
+- **`poly_core::UnknownEngine`.** The engine-selection failure is a typed error naming the unknown
+  names and the recognized set, so a library caller can distinguish it from any other run failure;
+  its display text is unchanged.
 - **Read-only component stores for pre-seeded installs.** `POLY_COMPONENT_STORE=<dir>[:<dir>...]` (and
   `HostOptions::with_stores`) names roots searched before the writable cache, so an image that ran
   `poly components install all` as root serves a run as an unprivileged user with the store mounted read-only. A
