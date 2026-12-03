@@ -31,6 +31,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   degraded tool. The sink observes and never participates — a run without one behaves exactly as before. Each
   per-file engine call is also its own `tracing` span (`engine`, `path`, `language`), and `--log-format json` renders
   stderr log lines as one JSON object each for a log collector.
+- **`poly lint --fail-on <error|warning|info>` and `--max-warnings <N>` gate on severity.** Only error-severity findings
+  failed a run, so a team adopting the quality and style rules (which report as warnings) could not make them blocking
+  without rewriting every rule's severity. `--fail-on warning` exits 1 on any finding at or above warning, and
+  `--max-warnings 3` exits 1 when more than three warnings remain; the run names what crossed the gate on stderr. A run
+  that did not verify still exits 2 under any gate. The defaults are unchanged.
 - **`poly components status`, `sync` and `import` cover grammars.** `status` lists the tier-2 grammars the paths need
   and where each stands, `sync` downloads the missing ones (`--offline` only checks, exit 2), and `import` installs the
   pack's `parsers-<platform>.tar.zst` for air-gapped hosts, rejecting an archive whose digest is not the embedded one.
@@ -87,6 +92,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   The run is path-scoped (the whole-project phase is skipped unless `--workspace always`). An empty range exits 0 with a
   note; outside a git repository, with an unresolvable revision or in a shallow clone missing the revision or a merge base
   it exits 2. See ADR 0091.
+- **`poly lint --changed-since <rev> --report-scope files|hunks|lines [--hunk-context N]`.** Reports only the findings in or
+  near the lines the range changed. `lines` keeps findings whose span intersects an added or modified line; `hunks` keeps
+  those overlapping a changed hunk widened by `--hunk-context` lines on each side (default 0); `files` is the unchanged
+  default. Hunks come from a zero-context diff with rename detection, so a renamed, partially edited file maps to the right
+  lines. The JSON and TOON document gains a `scope` block (`report_scope`, `hunk_context`, `out_of_scope`) and each finding
+  `in_scope: true`; findings outside the scope are counted, never dropped silently, and a run with only out-of-scope findings
+  exits 0. A finding with no location is kept and marked `scope: "project"`. `--report-scope` requires `--changed-since` and
+  conflicts with `--fix`; `--hunk-context` requires `--report-scope hunks`. Output without `--report-scope` is unchanged.
+  See ADR 0092.
 - **A `verdict` object and typed reason kinds in the `--format json` / `toon` document.** `verdict` carries `status`
   (`clean`, `findings` or `not_verified`, the outcome the exit code reports), `findings` (true even when the run is
   not verified, so errors in some files and findings in others report both) and `reasons`, each with a closed `kind`

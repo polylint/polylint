@@ -105,6 +105,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0088](0088-fix-applicability-and-alternative-fixes.md) | Fix Applicability and Alternative Fixes | Accepted |
 | [0089](0089-run-verdict-and-reason-kinds-in-the-document.md) | Run Verdict and Reason Kinds in the Document | Accepted |
 | [0091](0091-changed-since-narrows-a-run-to-a-revision-range.md) | `--changed-since` Narrows a Run to a Revision Range | Accepted |
+| [0092](0092-report-scope-filters-findings-by-changed-lines.md) | `--report-scope` Filters Findings by Changed Lines | Accepted |
 | [0093](0093-poly-metrics-per-symbol-document.md) | `poly metrics`: A Per-Symbol Metrics Document | Accepted |
 | [0094](0094-sandbox-mode.md) | Sandbox Mode: No Subprocess, No Network | Accepted |
 | [0096](0096-pluggable-artifact-source-for-component-installs.md) | Pluggable Artifact Source for Component Installs | Accepted |

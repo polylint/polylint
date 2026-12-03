@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use tracing::instrument;
 
-use super::{Error, git_cmd, zsplit};
+use super::{Error, git_cmd, path_from_git_bytes, zsplit};
 use crate::process::Cmd;
 
 /// Reject a revision that git would misinterpret as an option.
@@ -30,9 +30,19 @@ fn validate_revision(rev: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// List files changed between `old` and `new` (merge-base or direct range).
+/// The files a revision range changed, including deletions, so a committed deletion still triggers
+/// a whole-project hook. [`changed_since`] uses the same range narrowed to paths that still exist,
+/// so a deleted file recreated as untracked is not handed to the linter.
 #[instrument(level = "trace")]
 pub fn get_changed_files(old: &str, new: &str, root: &Path) -> Result<Vec<PathBuf>, Error> {
+    changed_paths(old, new, root, "ACMRTD")
+}
+
+/// The paths a range changed, restricted to the status letters in `filter`.
+///
+/// `filter` is what keeps `changed_since` from treating a deletion as a file to lint, while
+/// [`get_changed_files`] keeps `D` so a deletion can still trigger a whole-project hook.
+fn changed_paths(old: &str, new: &str, root: &Path, filter: &str) -> Result<Vec<PathBuf>, Error> {
     if old.starts_with('-') || new.starts_with('-') {
         return Err(Error::InvalidRevision {
             old: old.to_string(),
@@ -45,7 +55,7 @@ pub fn get_changed_files(old: &str, new: &str, root: &Path) -> Result<Vec<PathBu
         cmd.current_dir(root)
             .arg("diff")
             .arg("--name-only")
-            .arg("--diff-filter=ACMRT")
+            .arg(format!("--diff-filter={filter}"))
             .arg("--no-ext-diff")
             // Repo-relative paths whatever the caller's `diff.relative` config says, so every
             // result can be joined to the repository top exactly once.
@@ -86,6 +96,42 @@ fn git_stdout(summary: &str, root: &Path, args: &[&str]) -> Result<Option<String
         .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string()))
 }
 
+/// The top-level directory of the repository `root` is in.
+///
+/// `git_stdout` trims its output, which would eat a leading or trailing space in the directory
+/// name; only the terminating newline is dropped here so the path is the one git named.
+pub(super) fn repository_top(root: &Path) -> Result<PathBuf, Error> {
+    let output = git_cmd("find the repository root")?
+        .current_dir(root)
+        .args(["rev-parse", "--show-toplevel"])
+        .check(false)
+        .output()?;
+    if !output.status.success() {
+        return Err(Error::ChangedSince(format!(
+            "{} is not inside a git repository, so --changed-since has nothing to compare",
+            root.display()
+        )));
+    }
+    let raw = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
+    let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+    Ok(path_from_git_bytes(raw)?)
+}
+
+/// Whether `rev` and `to` share a merge base.
+/// The merge base commit of `rev` and `to`.
+///
+/// # Errors
+///
+/// When the two histories share no merge base, or git cannot resolve one.
+pub(super) fn merge_base(rev: &str, to: &str, root: &Path) -> Result<String, Error> {
+    git_stdout("find the merge base", root, &["merge-base", rev, to])?
+        .ok_or_else(|| Error::ChangedSince(format!("no merge base between `{rev}` and `{to}`")))
+}
+
+pub(super) fn has_merge_base(rev: &str, to: &str, root: &Path) -> Result<bool, Error> {
+    Ok(git_stdout("find the merge base", root, &["merge-base", rev, to])?.is_some())
+}
+
 /// The files changed between `merge-base(rev, to)` and `to` that exist in the working tree.
 ///
 /// Fails, never falls back to "everything", when `root` is not in a git repository, when
@@ -96,12 +142,7 @@ fn git_stdout(summary: &str, root: &Path, args: &[&str]) -> Result<Option<String
 pub fn changed_since(rev: &str, to: &str, root: &Path) -> Result<ChangedFiles, Error> {
     validate_revision(rev)?;
     validate_revision(to)?;
-    let Some(top) = git_stdout("find the repository root", root, &["rev-parse", "--show-toplevel"])? else {
-        return Err(Error::ChangedSince(format!(
-            "{} is not inside a git repository, so --changed-since has nothing to compare",
-            root.display()
-        )));
-    };
+    let top = repository_top(root)?;
     for name in [rev, to] {
         let spec = format!("{name}^{{commit}}");
         let resolved = git_stdout("resolve a revision", root, &["rev-parse", "--verify", "--quiet", &spec])?;
@@ -123,7 +164,7 @@ pub fn changed_since(rev: &str, to: &str, root: &Path) -> Result<ChangedFiles, E
         }
     }
 
-    let has_merge_base = git_stdout("find the merge base", root, &["merge-base", rev, to])?.is_some();
+    let has_merge_base = has_merge_base(rev, to, root)?;
     if !has_merge_base
         && git_stdout(
             "detect a shallow clone",
@@ -138,8 +179,7 @@ pub fn changed_since(rev: &str, to: &str, root: &Path) -> Result<ChangedFiles, E
         )));
     }
 
-    let top = PathBuf::from(top);
-    let files = get_changed_files(rev, to, root)?
+    let files = changed_paths(rev, to, root, "ACMRT")?
         .into_iter()
         .map(|relative| top.join(relative))
         .filter(|path| path.is_file())
@@ -443,6 +483,27 @@ mod tests {
 
         assert_eq!(names(root, &changed), vec!["second.txt"]);
         assert!(changed.two_dot_fallback);
+    }
+
+    #[test]
+    fn a_space_in_the_repository_directory_name_survives_the_top_level_lookup() {
+        let dir = TempDir::new().expect("tempdir");
+        let root = dir.path().join(" repo ");
+        std::fs::create_dir(&root).expect("repo dir");
+        git_run(&root, &["init", "-q"]);
+        git_run(&root, &["config", "user.email", "test@example.com"]);
+        git_run(&root, &["config", "user.name", "Test"]);
+        git_run(&root, &["config", "commit.gpgsign", "false"]);
+        write_file(&root, "a.txt", "1");
+        let base = commit_all(&root, "base");
+        write_file(&root, "a.txt", "2");
+        commit_all(&root, "change");
+
+        let top = repository_top(&root).expect("repository top");
+        let changed = changed_since(&base, "HEAD", &root).expect("changed_since");
+
+        assert_eq!(top, root.canonicalize().expect("canonicalize"));
+        assert_eq!(changed.files, vec![top.join("a.txt")]);
     }
 
     #[test]

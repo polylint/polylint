@@ -14,7 +14,8 @@ use std::borrow::Cow;
 use crate::config::EngineConfig;
 use crate::engine::{
     BatchSupport, Batching, Capabilities, CatalogTakeover, Diagnostic, Engine, FormatOutput, OptionKeys, OptionTable,
-    PlanPolicy, ProjectAnalysis, ProjectInputs, ProjectReport, ProjectRequest, SourceFile, WireSelection,
+    PlanPolicy, ProjectAnalysis, ProjectInputs, ProjectReport, ProjectRequest, RuleCatalog, RuleDescriptor, SourceFile,
+    WireSelection,
 };
 use crate::language::Language;
 
@@ -149,6 +150,10 @@ impl Engine for FormatScope {
     fn catalog_takeover(&self) -> Option<&dyn CatalogTakeover> {
         self.inner.catalog_takeover().map(|_| self as &dyn CatalogTakeover)
     }
+
+    fn rule_catalog(&self) -> Option<&dyn RuleCatalog> {
+        self.inner.rule_catalog().map(|_| self as &dyn RuleCatalog)
+    }
 }
 
 impl Batching for FormatScope {
@@ -245,6 +250,12 @@ impl CatalogTakeover for FormatScope {
 
     fn supplements_tier_one(&self) -> bool {
         self.inner.supplements_tier_one()
+    }
+}
+
+impl RuleCatalog for FormatScope {
+    fn rules(&self) -> Vec<RuleDescriptor> {
+        self.inner.rule_catalog().map_or_else(Vec::new, RuleCatalog::rules)
     }
 }
 
@@ -469,6 +480,10 @@ mod tests {
             self.note("catalog_takeover");
             Some(self)
         }
+        fn rule_catalog(&self) -> Option<&dyn RuleCatalog> {
+            self.note("rule_catalog");
+            Some(self)
+        }
     }
 
     impl Batching for Recorder {
@@ -559,6 +574,13 @@ mod tests {
         fn supplements_tier_one(&self) -> bool {
             self.note("supplements_tier_one");
             false
+        }
+    }
+
+    impl RuleCatalog for Recorder {
+        fn rules(&self) -> Vec<RuleDescriptor> {
+            self.note("rules");
+            Vec::new()
         }
     }
 
@@ -702,6 +724,14 @@ mod tests {
             }
             "catalog_takeover" => {
                 let _ = engine.catalog_takeover();
+            }
+            "rule_catalog" => {
+                let _ = engine.rule_catalog();
+            }
+            "rules" => {
+                if let Some(catalog) = engine.rule_catalog() {
+                    let _ = catalog.rules();
+                }
             }
             other => panic!("Engine method `{other}` has no call in this test; add it here and to Recorder"),
         }
