@@ -1,4 +1,4 @@
-# 0084 — The Grammar Cache and Mirror Follow poly's Settings
+# 0097 — The Grammar Cache and Mirror Follow poly's Settings
 
 - Status: Accepted
 - Date: 2026-12-02

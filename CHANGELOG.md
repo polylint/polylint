@@ -14,7 +14,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
   `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
   `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
-  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0084.
+  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
 
 ### Fixed
 
