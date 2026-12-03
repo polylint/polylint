@@ -401,6 +401,7 @@ fn lint_json_run_reports_a_serialization_failure_instead_of_a_clean_document() {
         errors: Vec::new(),
         checked: 1,
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
     assert_render_failed(report::report_lint_json_run(&run), "json");
 }
@@ -417,6 +418,7 @@ fn format_json_run_reports_a_serialization_failure_instead_of_a_clean_document()
         skipped: Vec::new(),
         errors: Vec::new(),
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
     assert_render_failed(report::report_format_json_run(&run), "json");
 }
@@ -676,6 +678,7 @@ fn format_summary_reports_what_discovery_excluded() {
             debug: None,
         }],
         discovery: sample_discovery(),
+        timings: None,
     };
 
     let (text, changed) = report::render_format_pretty_run(&run, true, Verbosity::default());
@@ -704,6 +707,7 @@ fn format_summary_explains_a_run_that_checked_nothing() {
     let run = FormatRun {
         components: Default::default(),
         degraded: Vec::new(),
+        timings: None,
         checked: 0,
         configs: Vec::new(),
         skipped: Vec::new(),
@@ -752,6 +756,7 @@ fn format_summary_reports_exclusions_alongside_changed_files() {
         errors: Vec::new(),
         results: sample_format_results(),
         discovery: sample_discovery(),
+        timings: None,
     };
 
     let (text, changed) = report::render_format_pretty_run(&run, true, Verbosity::default());
@@ -777,6 +782,7 @@ fn lint_summary_reports_what_discovery_excluded() {
         results: Vec::new(),
         checked: 969,
         discovery: sample_discovery(),
+        timings: None,
     };
 
     let (text, total) = report::render_lint_pretty_run(&run, Verbosity::default());
@@ -806,6 +812,7 @@ fn lint_summary_explains_a_run_that_linted_nothing() {
         results: Vec::new(),
         checked: 0,
         discovery: sample_discovery(),
+        timings: None,
     };
 
     let (text, _) = report::render_lint_pretty_run(&run, Verbosity::default());
@@ -830,6 +837,7 @@ fn summaries_stay_quiet_when_nothing_was_excluded() {
         results: Vec::new(),
         checked: 12,
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
     let (text, _) = report::render_lint_pretty_run(&lint, Verbosity::default());
     assert!(text.contains("No issues found.\n  12 files linted"), "got: {text}");
@@ -844,6 +852,7 @@ fn summaries_stay_quiet_when_nothing_was_excluded() {
         errors: Vec::new(),
         results: sample_format_results(),
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
     let (text, _) = report::render_format_pretty_run(&format, true, Verbosity::default());
     assert!(!text.contains("excluded"), "got: {text}");
@@ -881,6 +890,7 @@ fn lint_summary_names_paths_that_matched_no_engine() {
             reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let (text, _) = report::render_lint_pretty_run(&run, Verbosity::default());
@@ -914,6 +924,7 @@ fn format_summary_reports_skips_alongside_changed_files() {
             reason: "hash-stamped generated file".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let (text, changed) = report::render_format_pretty_run(&run, true, Verbosity::default());
@@ -1047,6 +1058,7 @@ fn lint_json_run_appends_skipped_paths_as_entries() {
             reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let json = report::report_lint_json_run(&run).expect("report must render");
@@ -1096,6 +1108,7 @@ fn format_json_run_does_not_duplicate_declined_files() {
             },
         ],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let json = report::report_format_json_run(&run).expect("report must render");
@@ -1130,6 +1143,7 @@ fn a_run_whose_only_file_was_skipped_does_not_read_as_clean() {
         checked: 0,
         skipped: skipped.clone(),
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
     let (text, _) = report::render_lint_pretty_run(&lint, Verbosity::default());
     assert!(!text.contains("No issues found."), "got: {text}");
@@ -1144,6 +1158,7 @@ fn a_run_whose_only_file_was_skipped_does_not_read_as_clean() {
         results: Vec::new(),
         skipped,
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
     let (text, _) = report::render_format_pretty_run(&format, true, Verbosity::default());
     assert!(!text.contains("All formatted."), "got: {text}");
@@ -1170,6 +1185,7 @@ fn lint_summary_names_a_file_the_engine_could_not_process() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let (text, total) = report::render_lint_pretty_run(&run, Verbosity::default());
@@ -1210,6 +1226,7 @@ fn lint_summary_keeps_errors_and_skips_apart() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let (text, _) = report::render_lint_pretty_run(&run, Verbosity::default());
@@ -1256,6 +1273,7 @@ fn lint_summary_does_not_let_fixes_imply_success_when_a_file_errored() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let (text, _) = report::render_lint_pretty_run(&run, Verbosity::default());
@@ -1287,6 +1305,7 @@ fn lint_summary_without_errors_is_unchanged() {
         skipped: Vec::new(),
         errors: Vec::new(),
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let (text, _) = report::render_lint_pretty_run(&run, Verbosity::default());
@@ -1315,6 +1334,7 @@ fn lint_json_run_carries_errors_separately_from_skips() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let json = report::report_lint_json_run(&run).expect("report must render");
@@ -1403,6 +1423,7 @@ fn format_json_run_carries_errors_separately_from_skips() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let json = report::report_format_json_run(&run).expect("report must render");
@@ -1465,6 +1486,7 @@ fn format_json_run_never_downgrades_an_errored_file_to_a_skip() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let json = report::report_format_json_run(&run).expect("report must render");
@@ -1507,6 +1529,7 @@ fn format_json_run_does_not_duplicate_a_declined_file_when_a_file_also_errored()
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let json = report::report_format_json_run(&run).expect("report must render");
@@ -1541,6 +1564,7 @@ fn format_toon_run_carries_the_errored_file_too() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let toon = report::report_format_toon_run(&run).expect("report must render");
@@ -1571,6 +1595,7 @@ fn format_json_run_emits_the_document_shape() {
         skipped: Vec::new(),
         errors: Vec::new(),
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let rendered = report::report_format_json_run(&run).expect("report must render");
@@ -1618,6 +1643,7 @@ fn format_summary_names_a_file_the_engine_could_not_process() {
             message: "stream did not contain valid UTF-8".to_string(),
         }],
         discovery: DiscoveryReport::default(),
+        timings: None,
     };
 
     let (text, changed) = report::render_format_pretty_run(&run, true, Verbosity::default());
@@ -1668,6 +1694,7 @@ fn format_summary_names_directories_the_builtin_prune_set_skipped() {
         errors: Vec::new(),
         results: sample_format_results(),
         discovery: discovery.clone(),
+        timings: None,
     };
     let (text, _) = report::render_format_pretty_run(&format, true, Verbosity::default());
     assert!(
@@ -1687,6 +1714,7 @@ fn format_summary_names_directories_the_builtin_prune_set_skipped() {
         results: Vec::new(),
         checked: 12,
         discovery,
+        timings: None,
     };
     let (text, _) = report::render_lint_pretty_run(&lint, Verbosity::default());
     assert!(
@@ -1723,6 +1751,7 @@ fn a_builtin_prune_does_not_change_the_headline_when_files_were_checked() {
         results: Vec::new(),
         checked: 12,
         discovery,
+        timings: None,
     };
     let (text, _) = report::render_lint_pretty_run(&lint, Verbosity::default());
     assert!(text.contains("No issues found."), "got: {text}");

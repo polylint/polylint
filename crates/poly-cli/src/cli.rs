@@ -257,3 +257,21 @@ fn run_commit(args: crate::CommitArgs) -> ExitCode {
 /// Exit code when the message could not be checked (config, I/O or other failure), kept apart
 /// from `1`, which means the message was checked and rejected.
 const COMMIT_UNVERIFIED: u8 = 2;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::global::LogFormat;
+
+    /// `--log-format` is global, so it is accepted before the subcommand and after it.
+    #[test]
+    fn log_format_is_a_global_flag() {
+        let before = Cli::try_parse_from(["poly", "--log-format", "json", "lint", "."]).expect("parse");
+        assert_eq!(before.global.log_format, LogFormat::Json);
+        let after = Cli::try_parse_from(["poly", "lint", "--log-format", "json", "."]).expect("parse");
+        assert_eq!(after.global.log_format, LogFormat::Json);
+        let default = Cli::try_parse_from(["poly", "lint", "."]).expect("parse");
+        assert_eq!(default.global.log_format, LogFormat::Text);
+        assert!(Cli::try_parse_from(["poly", "--log-format", "yaml", "lint", "."]).is_err());
+    }
+}

@@ -12,6 +12,19 @@ use super::types::RunDebug;
 use crate::discover::DiscoveredFile;
 use crate::engine::{Diagnostic, SourceFile};
 use crate::engine_guard::guard_engine_panic;
+use crate::timings::RunTimings;
+
+/// What a lint pass needs from the run besides the file and the engines that judge it.
+pub(super) struct PassInputs<'a> {
+    /// Collect per-engine cache hit/miss and timing for the run's debug report.
+    pub(super) collect_debug: bool,
+    /// Return each engine's raw (pre-remap) output for the record.
+    pub(super) keep: bool,
+    /// A batch result that stands in for running an engine on this content.
+    pub(super) prefilled: &'a LintPrefill,
+    /// This run's timings, when it collects them.
+    pub(super) timings: Option<&'a RunTimings>,
+}
 
 /// What one lint pass over a file produced.
 #[derive(Debug)]
@@ -37,11 +50,15 @@ pub(super) fn lint_content(
     f: &DiscoveredFile,
     engine_plans: &[EnginePlan],
     content: &str,
-    collect_debug: bool,
     reuse: &[Option<&[u8]>],
-    keep: bool,
-    prefilled: &LintPrefill,
+    inputs: PassInputs<'_>,
 ) -> anyhow::Result<LintPass> {
+    let PassInputs {
+        collect_debug,
+        keep,
+        prefilled,
+        timings,
+    } = inputs;
     let _shared_parses = crate::engines::grammar::SharedParses::open();
     let src = SourceFile {
         path: f.path.clone(),
@@ -80,9 +97,18 @@ pub(super) fn lint_content(
             continue;
         }
         let clock = EngineClock::start();
+        // One span per engine call, so a subscriber attributes the time below it to the engine and
+        // the file. Disabled-level cost when no subscriber is installed.
+        let _engine = tracing::info_span!(
+            "engine",
+            engine = plan.engine.name(),
+            path = %f.path.display(),
+            language = %f.language.id()
+        )
+        .entered();
         let mut diags = guard_engine_panic(plan.engine.name(), &f.path, || plan.engine.lint(&src, &plan.config))?;
         let time = clock.stop();
-        note_slow_engine(&f.path, content.len(), plan.engine.name(), time);
+        note_slow_engine(&f.path, content.len(), plan.engine.name(), time, timings);
         push_engine_debug(debug.as_mut(), plan, DebugSource::Ran(clock.started()));
         // Record raw severities so a later config-only remap can be applied
         // identically on both reuse and recompute.

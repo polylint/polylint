@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use poly_cache::ResultCache;
 
 use super::batch::{BatchPrefill, LintPrefill};
+use super::events::RunEvents;
 use super::fast::FastPath;
 use super::plan::RunPlan;
 use super::selection::EngineSelection;
@@ -15,6 +16,7 @@ use crate::discover::DiscoveredFile;
 use crate::filter::PerFileIgnores;
 use crate::language::Language;
 use crate::resolve::ConfigSet;
+use crate::timings::RunTimings;
 
 /// What the run-level steps (planning, the project phase, result assembly) read.
 pub(super) struct RunEnv<'a> {
@@ -45,6 +47,10 @@ pub(super) struct LintCtx<'a, 'f> {
     pub(super) externally_linted: &'a [Language],
     pub(super) prefilled: &'a LintPrefill,
     pub(super) fast: Option<&'a FastPath<'f>>,
+    /// This run's timings, when it collects them.
+    pub(super) timings: Option<&'a RunTimings>,
+    /// The caller's event sink, when it installed one.
+    pub(super) events: Option<&'a dyn RunEvents>,
 }
 
 /// What `format_one` shares across files.
@@ -58,4 +64,8 @@ pub(super) struct FormatCtx<'a, 'f> {
     pub(super) limits: &'a SizeLimits,
     pub(super) prefilled: &'a BatchPrefill,
     pub(super) fast: Option<&'a FastPath<'f>>,
+    /// This run's timings, when it collects them.
+    pub(super) timings: Option<&'a RunTimings>,
+    /// The caller's event sink, when it installed one.
+    pub(super) events: Option<&'a dyn RunEvents>,
 }

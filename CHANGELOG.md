@@ -9,6 +9,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A run reports its own timings and streams its progress.** `RunOptions::timings` now collects per run: the report is
+  returned on `LintRun::timings` / `FormatRun::timings` and serialized under `timings` in the `--format json` document
+  only when the run asked for it, so every other document is byte-identical. Two runs in one process no longer share a
+  collector. `RunOptions::events` takes a `RunEvents` sink: one start/finish pair per phase, one outcome per discovered
+  file (checked, cached, skipped with its reason, errored), the findings each file kept after suppression, and each
+  degraded tool. The sink observes and never participates — a run without one behaves exactly as before. Each
+  per-file engine call is also its own `tracing` span (`engine`, `path`, `language`), and `--log-format json` renders
+  stderr log lines as one JSON object each for a log collector.
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots

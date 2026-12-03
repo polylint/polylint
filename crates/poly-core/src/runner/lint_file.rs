@@ -11,7 +11,7 @@ use super::ctx::LintCtx;
 use super::edits::apply_edits;
 use super::fast::{Outcome, Probe, Resolution, lint_skip_reason, replayed_lint_result};
 use super::generated::{invalid_utf8_result, lint_skip_result};
-use super::lint_pass::{LintPass, lint_content};
+use super::lint_pass::{LintPass, PassInputs, lint_content};
 use super::plan::EnginePlan;
 use super::skips::{BINARY_SKIP, GENERATED_SKIP, LOCKFILE_SKIP, is_lock_file};
 use super::types::LintResult;
@@ -243,10 +243,13 @@ fn run_engines(
         f,
         engine_plans,
         original,
-        ctx.collect_debug,
         &reuse,
-        probe.is_some(),
-        ctx.prefilled,
+        PassInputs {
+            collect_debug: ctx.collect_debug,
+            keep: probe.is_some(),
+            prefilled: ctx.prefilled,
+            timings: ctx.timings,
+        },
     )?;
     let mut suppressed: Vec<SuppressedDiagnostic> = Vec::new();
     let directives = Suppressions::parse(original);
@@ -286,7 +289,18 @@ fn apply_fixes(
             Some((next, applied)) if next != content => {
                 content = next;
                 fixed += applied;
-                let next = lint_content(f, engine_plans, &content, ctx.collect_debug, &[], false, ctx.prefilled)?;
+                let next = lint_content(
+                    f,
+                    engine_plans,
+                    &content,
+                    &[],
+                    PassInputs {
+                        collect_debug: ctx.collect_debug,
+                        keep: false,
+                        prefilled: ctx.prefilled,
+                        timings: ctx.timings,
+                    },
+                )?;
                 linted.pass.diagnostics = next.diagnostics;
                 filter.apply(
                     &Suppressions::parse(&content),

@@ -277,6 +277,8 @@ mod plans {
                 .map_or(Resolution::Unavailable, |fast| fast.resolve(&self.tree.file));
             let prefilled = BatchPrefill::default();
             let ctx = FormatCtx {
+                events: None,
+                timings: None,
                 plan: &plan,
                 cache: &cache,
                 write: false,
@@ -452,6 +454,8 @@ mod narrowed_lint {
                 .map_or(Resolution::Unavailable, |fast| fast.resolve(&self.tree.file));
             let prefilled = LintPrefill::default();
             let ctx = LintCtx {
+                events: None,
+                timings: None,
                 plan: &plan,
                 fix,
                 fix_generated: false,

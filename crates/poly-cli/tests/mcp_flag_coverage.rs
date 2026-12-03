@@ -50,6 +50,7 @@ const COVERAGE: &[(&str, Coverage)] = &[
     ),
     ("check", Excluded("removed flag, kept hidden for its error message")),
     ("timings", Excluded("stderr presentation only")),
+    ("log-format", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),
     ("quiet", Excluded("presentation only")),
     ("verbose", Excluded("presentation only")),

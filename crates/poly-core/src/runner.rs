@@ -9,7 +9,7 @@ use crate::config::{Config, Kind};
 use crate::discover::{DiscoveredFile, DiscoveryReport, discover_reporting};
 use crate::filter::{PerFileIgnores, is_generated_lockfile, match_bases};
 use crate::resolve::ConfigSet;
-use crate::timings;
+use crate::timings::{self, RunTimings, TimingsReport};
 use poly_cache::{Namespace, ResultCache};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -20,6 +20,7 @@ mod debug_record;
 mod degraded;
 mod edits;
 mod engine_clock;
+mod events;
 mod fast;
 mod fmt_entry;
 mod format_file;
@@ -41,6 +42,8 @@ use crate::fingerprint::run_fingerprints as config_fingerprints;
 use batch::{LintPrefill, PendingLint, prefill, prefill_lint};
 use ctx::{FormatCtx, LintCtx, LintSetup, RunEnv};
 pub use degraded::{DegradedTool, MISSING_TOOL_REASON};
+use events::EmitPhase;
+pub use events::{FileOutcome, Phase, PhaseEvent, RunEvents};
 use fast::{FastPath, Replay, Resolution, flush_stat_indexes, log_fast_path};
 use format_file::format_one;
 use generated::acts_on_generated;
@@ -129,18 +132,20 @@ fn lint_run_here(
     fix: bool,
     collect_debug: bool,
 ) -> anyhow::Result<LintRun> {
-    start_timings(opts);
+    let collected = opts.timings.then(RunTimings::new);
+    let run_timings = collected.as_ref();
     configure_pool(opts);
+    let planning = EmitPhase::start(opts, Phase::Planning);
     let cache = open_cache(config, !opts.no_cache)?;
-    let phase = timings::phase("config resolve");
+    let phase = timings::phase_in(run_timings, "config resolve");
     let configs = build_config_set(paths, config, opts)?;
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
-    let phase = timings::phase("discovery");
+    let phase = timings::phase_in(run_timings, "discovery");
     let (files, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     drop(phase);
-    let phase = timings::phase("planning");
+    let phase = timings::phase_in(run_timings, "planning");
     let plan = plan_by_config_language(
         &files,
         &configs,
@@ -148,9 +153,11 @@ fn lint_run_here(
         selection,
         opts,
         &project::ancestor_configs(&configs, paths),
+        run_timings,
     );
     prefetch_tier2_grammars(&plan);
     drop(phase);
+    drop(planning);
     let setup = lint_setup(&configs, paths, opts);
     // One relaxed increment per file, so the summary can state how many files
     // were genuinely linted rather than how many were handed to the pipeline.
@@ -160,7 +167,7 @@ fn lint_run_here(
         diagnostics: !fix && !collect_debug,
         verdicts: !collect_debug,
     };
-    let phase = timings::phase("stat index resolve");
+    let phase = timings::phase_in(run_timings, "stat index resolve");
     let fast = FastPath::new(
         &cache,
         Namespace::Lint,
@@ -171,7 +178,7 @@ fn lint_run_here(
     );
     let resolutions = resolve_all(fast.as_ref(), &files);
     drop(phase);
-    let phase = timings::phase("batch prefill");
+    let phase = timings::phase_in(run_timings, "batch prefill");
     let prefilled = lint_prefill(&files, &resolutions, &plan, &setup.size_limits);
     drop(phase);
     let ctx = LintCtx {
@@ -183,11 +190,15 @@ fn lint_run_here(
         externally_linted: &opts.externally_linted_languages,
         prefilled: &prefilled,
         fast: fast.as_ref(),
+        timings: run_timings,
+        events: opts.events.as_deref(),
     };
-    let phase = timings::phase("per-file loop");
+    let linting = EmitPhase::start(opts, Phase::Linting);
+    let phase = timings::phase_in(run_timings, "per-file loop");
     let (mut linted, errs) = lint_files(&ctx, &files, resolutions, &checked);
     drop(phase);
-    let phase = timings::phase("cache flush");
+    drop(linting);
+    let phase = timings::phase_in(run_timings, "cache flush");
     flush_stat_indexes(&cache);
     drop(phase);
     log_fast_path(fast.as_ref(), "lint");
@@ -200,25 +211,21 @@ fn lint_run_here(
         cache: &cache,
         selection,
     };
-    let phase = timings::phase("project phase");
+    let phase = timings::phase_in(run_timings, "project phase");
     let project_reports = project_phase(&env, &setup, fix, &mut linted);
     drop(phase);
-    Ok(assemble_lint_run(
+    let reporting = EmitPhase::start(opts, Phase::Reporting);
+    let run = assemble_lint_run(
         &env,
         linted,
         errs,
         project_reports,
         checked.into_inner(),
         discovery,
-    ))
-}
-
-/// Turn on `--timings` collection when the caller asked for it. Never turns it off,
-/// so phases a caller recorded before the run are kept.
-fn start_timings(opts: &RunOptions) {
-    if opts.timings {
-        timings::enable();
-    }
+        run_timings.map(RunTimings::report),
+    );
+    drop(reporting);
+    Ok(run)
 }
 
 /// Per-config lint inputs, resolved once per run rather than once per file.
@@ -298,20 +305,34 @@ fn lint_files<'f>(
     checked: &AtomicUsize,
 ) -> (Vec<LintResult>, Vec<LintError>) {
     let work = schedule::largest_first(files, resolutions);
-    let outcomes = schedule::run_each(work, |(f, resolution)| match lint_one(ctx, f, resolution) {
-        Ok(result) => {
-            // A file no backend has rules for is not part of the linted
-            // count: it was routed and read, but nothing in the run knew
-            // its language, so counting it is the claim this fix removes.
-            if result.skipped.is_none() {
-                checked.fetch_add(1, Ordering::Relaxed);
+    let outcomes = schedule::run_each(work, |(f, resolution)| {
+        // A stat-index hit is the result cache answering without running an
+        // engine; every other outcome below reads the file.
+        let from_cache = matches!(resolution, Resolution::Hit(_));
+        match lint_one(ctx, f, resolution) {
+            Ok(result) => {
+                let outcome = match result.skipped.as_deref() {
+                    Some(reason) => FileOutcome::Skipped(reason),
+                    None if from_cache => FileOutcome::Cached,
+                    None => FileOutcome::Checked,
+                };
+                events::file_done(ctx.events, &f.path, outcome);
+                // A file no backend has rules for is not part of the linted
+                // count: it was routed and read, but nothing in the run knew
+                // its language, so counting it is the claim this fix removes.
+                if result.skipped.is_none() {
+                    checked.fetch_add(1, Ordering::Relaxed);
+                }
+                Ok(result)
             }
-            Ok(result)
+            Err(error) => {
+                events::file_done(ctx.events, &f.path, FileOutcome::Errored);
+                Err(LintError {
+                    path: f.path.clone(),
+                    message: format!("{error:#}"),
+                })
+            }
         }
-        Err(error) => Err(LintError {
-            path: f.path.clone(),
-            message: format!("{error:#}"),
-        }),
     });
     split_outcomes(outcomes)
 }
@@ -368,7 +389,15 @@ fn assemble_lint_run(
     (project_errors, project_skips): (Vec<LintError>, Vec<SkippedFile>),
     checked: usize,
     discovery: DiscoveryReport,
+    timings: Option<TimingsReport>,
 ) -> LintRun {
+    // Findings stream here rather than in the per-file loop: this is after every
+    // suppression and after the project phase merged its own, and before either
+    // sort below decides the order they are reported in.
+    let sink = env.opts.events.as_deref();
+    for result in &linted {
+        events::diagnostics(sink, &result.path, &result.diagnostics);
+    }
     linted.sort_by(|a, b| a.path.cmp(&b.path));
     for result in &mut linted {
         crate::filter::sort_diagnostics(&mut result.diagnostics);
@@ -423,6 +452,9 @@ fn assemble_lint_run(
         )
         .collect();
     let degraded = degraded::degraded_tools(env.files, env.plan, &unhandled);
+    for tool in &degraded {
+        events::degraded(sink, tool);
+    }
     LintRun {
         results,
         configs: config_fingerprints,
@@ -433,6 +465,7 @@ fn assemble_lint_run(
         degraded,
         discovery,
         components: env.plan.components().clone(),
+        timings,
     }
 }
 
@@ -523,33 +556,36 @@ fn format_run_here(
     write: bool,
     collect_debug: bool,
 ) -> anyhow::Result<FormatRun> {
-    start_timings(opts);
+    let collected = opts.timings.then(RunTimings::new);
+    let run_timings = collected.as_ref();
     configure_pool(opts);
+    let planning = EmitPhase::start(opts, Phase::Planning);
     let cache = open_cache(config, !opts.no_cache)?;
     let explicit: FxHashSet<&std::path::Path> = paths.iter().map(PathBuf::as_path).collect();
-    let phase = timings::phase("config resolve");
+    let phase = timings::phase_in(run_timings, "config resolve");
     let configs = build_config_set(paths, config, opts)?;
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
-    let phase = timings::phase("discovery");
+    let phase = timings::phase_in(run_timings, "discovery");
     let (discovered, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     let files: Vec<DiscoveredFile> = discovered
         .into_iter()
         .filter(|f| explicit.contains(f.path.as_path()) || !is_generated_lockfile(&f.path))
         .collect();
     drop(phase);
-    let phase = timings::phase("planning");
-    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[]);
+    let phase = timings::phase_in(run_timings, "planning");
+    let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[], run_timings);
     prefetch_tier2_grammars(&plan);
     drop(phase);
+    drop(planning);
     // Same key, same resolution, same phase-agnostic answer as `lint_run`.
     let act_on_generated = acts_on_generated(&configs, opts.generated);
     let size_limits = SizeLimits::of(&configs);
     // Batch-capable formatters run once over many files here, before the loop.
     // Whatever this produces is an accelerator only: every filter below still
     // runs, and a file with no entry simply takes the per-file path (ADR 0033).
-    let phase = timings::phase("stat index resolve");
+    let phase = timings::phase_in(run_timings, "stat index resolve");
     let fast = FastPath::new(
         &cache,
         Namespace::Fmt,
@@ -563,7 +599,7 @@ fn format_run_here(
     );
     let resolutions = resolve_all(fast.as_ref(), &files);
     drop(phase);
-    let phase = timings::phase("batch prefill");
+    let phase = timings::phase_in(run_timings, "batch prefill");
     let prefilled = format_prefill(&files, &resolutions, &plan, &cache, &size_limits);
     drop(phase);
     let ctx = FormatCtx {
@@ -576,11 +612,15 @@ fn format_run_here(
         limits: &size_limits,
         prefilled: &prefilled,
         fast: fast.as_ref(),
+        timings: run_timings,
+        events: opts.events.as_deref(),
     };
-    let phase = timings::phase("per-file loop");
+    let formatting = EmitPhase::start(opts, Phase::Formatting);
+    let phase = timings::phase_in(run_timings, "per-file loop");
     let (results, errors) = format_files(&ctx, &files, resolutions);
     drop(phase);
-    let phase = timings::phase("cache flush");
+    drop(formatting);
+    let phase = timings::phase_in(run_timings, "cache flush");
     flush_stat_indexes(&cache);
     drop(phase);
     log_fast_path(fast.as_ref(), "format");
@@ -593,7 +633,10 @@ fn format_run_here(
         cache: &cache,
         selection,
     };
-    Ok(assemble_format_run(&env, results, errors, discovery))
+    let reporting = EmitPhase::start(opts, Phase::Reporting);
+    let run = assemble_format_run(&env, results, errors, discovery, run_timings.map(RunTimings::report));
+    drop(reporting);
+    Ok(run)
 }
 
 /// Run the batch-capable formatters over the files the stat index did not answer.
@@ -629,10 +672,27 @@ fn format_files<'f>(
 ) -> (Vec<FormatResult>, Vec<FormatError>) {
     let work = schedule::largest_first(files, resolutions);
     let outcomes = schedule::run_each(work, |(f, resolution)| {
-        format_one(ctx, f, resolution).map_err(|error| FormatError {
-            path: f.path.clone(),
-            message: format!("{error:#}"),
-        })
+        // A stat-index hit is the result cache answering without running an
+        // engine; every other outcome below reads the file.
+        let from_cache = matches!(resolution, Resolution::Hit(_));
+        match format_one(ctx, f, resolution) {
+            Ok(result) => {
+                let outcome = match result.skipped.as_deref() {
+                    Some(reason) => FileOutcome::Skipped(reason),
+                    None if from_cache => FileOutcome::Cached,
+                    None => FileOutcome::Checked,
+                };
+                events::file_done(ctx.events, &f.path, outcome);
+                Ok(result)
+            }
+            Err(error) => {
+                events::file_done(ctx.events, &f.path, FileOutcome::Errored);
+                Err(FormatError {
+                    path: f.path.clone(),
+                    message: format!("{error:#}"),
+                })
+            }
+        }
     });
     split_outcomes(outcomes)
 }
@@ -642,6 +702,7 @@ fn assemble_format_run(
     mut results: Vec<FormatResult>,
     mut errors: Vec<FormatError>,
     discovery: DiscoveryReport,
+    timings: Option<TimingsReport>,
 ) -> FormatRun {
     results.sort_by(|a, b| a.path.cmp(&b.path));
     errors.sort_by(|a, b| a.path.cmp(&b.path));
@@ -674,6 +735,9 @@ fn assemble_format_run(
         .chain(skipped.iter().map(|skip| skip.path.as_path()))
         .collect();
     let degraded = degraded::degraded_tools(env.files, env.plan, &unhandled);
+    for tool in &degraded {
+        events::degraded(env.opts.events.as_deref(), tool);
+    }
     FormatRun {
         results,
         checked,
@@ -683,6 +747,7 @@ fn assemble_format_run(
         degraded,
         discovery,
         components: env.plan.components().clone(),
+        timings,
     }
 }
 

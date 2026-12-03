@@ -23,6 +23,7 @@ use crate::runner::{
     DegradedTool, FormatError, FormatResult, FormatRun, LintError, LintResult, LintRun, SkippedFile,
     SuppressedDiagnostic,
 };
+use crate::timings::TimingsReport;
 
 /// What a run actually did, in three numbers.
 ///
@@ -126,6 +127,11 @@ pub struct LintDocument {
     /// Downloadable engine components the run needed. Omitted when it needed none.
     #[serde(skip_serializing_if = "no_components")]
     pub components: ComponentsReport,
+    /// Where the run's time went, present only when it was asked to collect it
+    /// (`RunOptions::timings`, `--timings`). Omitted otherwise, so a document
+    /// from a run without it is byte-identical to one from before the key existed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timings: Option<TimingsReport>,
 }
 
 impl LintDocument {
@@ -146,6 +152,7 @@ impl LintDocument {
             },
             configs: run.configs.clone(),
             components: run.components.clone(),
+            timings: run.timings.clone(),
         }
     }
 }
@@ -188,6 +195,9 @@ pub struct FormatDocument {
     /// Downloadable engine components the run needed. Omitted when it needed none.
     #[serde(skip_serializing_if = "no_components")]
     pub components: ComponentsReport,
+    /// Where the run's time went; see [`LintDocument::timings`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timings: Option<TimingsReport>,
 }
 
 impl FormatDocument {
@@ -207,6 +217,7 @@ impl FormatDocument {
             },
             configs: run.configs.clone(),
             components: run.components.clone(),
+            timings: run.timings.clone(),
         }
     }
 }

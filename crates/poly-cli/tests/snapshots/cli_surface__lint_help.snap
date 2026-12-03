@@ -64,19 +64,25 @@ Options:
           
           [default: pretty]
 
+      --log-format <FORMAT>
+          How stderr log lines are rendered. `json` emits one object per line, for a log collector;
+          it changes nothing about the report on stdout
+
+          Possible values:
+          - text: Human-readable lines, coloured by `--color`
+          - json: One JSON object per line, for a log collector. Never coloured
+          
+          [default: text]
+
       --no-cache
           Disable the result cache
-
-      --offline
-          Never use the network: no component, grammar, catalog-tool, remote `extends` or
-          hook-source fetches. Also set by `POLY_OFFLINE=1`
 
   -j, --jobs <JOBS>
           Number of parallel jobs (default: all logical cores)
 
-      --trust
-          Honour this repository's config keys that run programs for this run, as if `poly trust`
-          had been run. Also set by `POLY_TRUST=1`
+      --offline
+          Never use the network: no component, grammar, catalog-tool, remote `extends` or
+          hook-source fetches. Also set by `POLY_OFFLINE=1`
 
       --exclude <GLOB>
           Gitignore-style glob to exclude from discovery (repeatable). Merged with the config's
@@ -89,6 +95,14 @@ Options:
           `--exclude '/e2e/**'`. Run `poly doctor` to see which rules are matching at more than one
           depth.
 
+      --trust
+          Honour this repository's config keys that run programs for this run, as if `poly trust`
+          had been run. Also set by `POLY_TRUST=1`
+
+      --fix
+          Apply fixes in place: autofixes for `lint`, formatting for `fmt`. The default is a dry run
+          that reports what would change and writes nothing
+
   -q, --quiet
           Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
           detail printed beneath it.
@@ -100,9 +114,12 @@ Options:
           download and run progress); warnings still print. Mutually exclusive with `--verbose` and
           `--debug`.
 
-      --fix
-          Apply fixes in place: autofixes for `lint`, formatting for `fmt`. The default is a dry run
-          that reports what would change and writes nothing
+      --include-excluded
+          Check explicitly named files or directory roots even when they match the exclude set.
+          
+          This is an explicit safety override for one-off inspection, and it beats `[discovery]
+          force_exclude`. Exclusions below an included directory remain active. To pin the opposite
+          for one run, use `--set discovery.force_exclude=true`.
 
   -v, --verbose
           Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and
@@ -114,13 +131,6 @@ Options:
           `json`/`toon`), and raise log verbosity to `debug` on stderr.
           
           The top of the verbosity ladder, so it implies `--verbose`.
-
-      --include-excluded
-          Check explicitly named files or directory roots even when they match the exclude set.
-          
-          This is an explicit safety override for one-off inspection, and it beats `[discovery]
-          force_exclude`. Exclusions below an included directory remain active. To pin the opposite
-          for one run, use `--set discovery.force_exclude=true`.
 
       --fix-generated
           Rewrite hash-stamped generated files too.
