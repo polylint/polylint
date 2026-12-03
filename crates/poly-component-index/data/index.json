@@ -1016,7 +1016,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ruff-0.17.4+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1",
+          "version": "ruff-0.17.4+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1+codeid1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2527,7 +2527,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ast-grep-core-0.51.3-engine-5+tslp1.28.0+builtin-pack-4",
+          "version": "ast-grep-core-0.51.3-engine-6+tslp1.28.0+builtin-pack-5",
           "option_keys": [
             {
               "table": "Lint",
