@@ -6,9 +6,9 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
-use crate::engine::Engine;
+use crate::engine::{Engine, EngineSource, EngineSourceError, EngineSources, SharedEngine};
 use crate::engines::config_keys::PolyConfigEngine;
 use crate::engines::native_tool::NativeToolEngine;
 #[cfg(feature = "engine-quality")]
@@ -22,6 +22,39 @@ use crate::language::Language;
 pub type EngineProvider = fn(&Language) -> Vec<Box<dyn Engine>>;
 
 static EXTERNAL_PROVIDER: OnceLock<EngineProvider> = OnceLock::new();
+
+/// The identity a bundled binary's [`EngineProvider`] reports when it is resolved as an
+/// [`EngineSource`].
+///
+/// Never folded into a cache key: the bundled provider's engines are part of what the binary is,
+/// so the build identity already keys them (see [`provider_source`]).
+const BUNDLED_PROVIDER_IDENTITY: &str = "bundled-provider";
+
+/// The bundled binary's [`EngineProvider`] as an [`EngineSource`], so both ways of adding engines
+/// resolve through one merge and one collision rule (ADR 0104).
+#[derive(Clone, Copy)]
+struct ProviderSource(EngineProvider);
+
+impl std::fmt::Debug for ProviderSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(BUNDLED_PROVIDER_IDENTITY)
+    }
+}
+
+impl EngineSource for ProviderSource {
+    fn identity(&self) -> &str {
+        BUNDLED_PROVIDER_IDENTITY
+    }
+
+    fn engines_for(&self, language: &Language) -> Vec<Arc<dyn Engine>> {
+        (self.0)(language).into_iter().map(Arc::from).collect()
+    }
+}
+
+/// A source set holding just the bundled provider, for [`source_engines`].
+fn provider_source(provider: EngineProvider) -> EngineSources {
+    EngineSources::new([Arc::new(ProviderSource(provider)) as Arc<dyn EngineSource>])
+}
 
 /// Set once [`engine_versions`] has built its process-wide table, after which a provider could no
 /// longer contribute to it.
@@ -131,19 +164,71 @@ pub(crate) fn merge_external_engines(
 
 /// Merges the external provider's engines for `lang` into the built-in ones.
 fn with_external_engines(lang: &Language, engines: Vec<Box<dyn Engine>>) -> Vec<Box<dyn Engine>> {
-    match EXTERNAL_PROVIDER.get() {
-        Some(provider) => {
-            let external = provider(lang);
-            debug_assert!(
-                external
-                    .iter()
-                    .all(|new| engines.iter().all(|existing| existing.name() != new.name())),
-                "an external engine provider supplied an engine whose name collides with a built-in one for {lang:?}"
-            );
-            merge_external_engines(engines, external)
+    let Some(provider) = EXTERNAL_PROVIDER.get() else {
+        return engines;
+    };
+    // The provider is compiled into the binary that registers it, so a name collision is a defect
+    // in that binary rather than in a run's input. It is asserted in development and the built-in
+    // engines win in a release build, where there is no caller to hand an error to.
+    match source_engines(lang, &engines, &provider_source(*provider)) {
+        Ok(contributed) => merge_external_engines(engines, contributed.engines),
+        Err(error) => {
+            debug_assert!(false, "{error}");
+            tracing::warn!("a bundled engine provider was dropped: {error}");
+            engines
         }
-        None => engines,
     }
+}
+
+/// The engines a run's sources contribute for one language, and the source identity of each.
+pub(crate) struct SourceEngines {
+    /// The contributed engines, in source order then the order each source returned them.
+    pub(crate) engines: Vec<Box<dyn Engine>>,
+    /// Each contributed engine's name, mapped to the [`EngineSource::identity`] of the source that
+    /// returned it. A run folds this into the engine's cache key.
+    pub(crate) identities: BTreeMap<&'static str, Arc<str>>,
+}
+
+/// Collects the engines `sources` contribute for `language`, refusing a name that is already taken.
+///
+/// A name is taken when a built-in engine (or a downloadable component's, which the caller has
+/// already merged in) plans it for the same language, or when an earlier source returned it. Both
+/// are errors rather than overrides: the `[<kind>.<lang>.<engine>]` config table, the severity
+/// remap and the cache id are keyed by name alone, so two engines sharing one would be
+/// indistinguishable to config, to a report and to the cache (ADR 0104).
+///
+/// # Errors
+///
+/// [`EngineSourceError::Collision`] naming the engine, the language, the source that supplied it
+/// and what already held the name.
+pub(crate) fn source_engines(
+    language: &Language,
+    built_in: &[Box<dyn Engine>],
+    sources: &EngineSources,
+) -> Result<SourceEngines, EngineSourceError> {
+    let mut identities: BTreeMap<&'static str, Arc<str>> = BTreeMap::new();
+    let mut engines = Vec::new();
+    for (source, engine) in sources.engines_for(language) {
+        let name = engine.name();
+        let origin = if built_in.iter().any(|existing| existing.name() == name) {
+            Some(crate::engine::CollisionOrigin::BuiltIn)
+        } else {
+            identities
+                .get(name)
+                .map(|other| crate::engine::CollisionOrigin::Source(other.to_string()))
+        };
+        if let Some(origin) = origin {
+            return Err(EngineSourceError::Collision {
+                engine: name.to_owned(),
+                language: language.id().to_owned(),
+                source: source.identity().to_owned(),
+                origin,
+            });
+        }
+        identities.insert(name, Arc::<str>::from(source.identity()));
+        engines.push(Box::new(SharedEngine::new(engine)) as Box<dyn Engine>);
+    }
+    Ok(SourceEngines { engines, identities })
 }
 
 /// Engines applicable to a language, in priority order (formatters run in sequence).
@@ -153,6 +238,28 @@ fn with_external_engines(lang: &Language, engines: Vec<Box<dyn Engine>>) -> Vec<
 /// the same tier any language without a native backend gets. The web and biome families are not
 /// here: their engines come from the `web` and `biome` components or a bundled binary's provider.
 pub fn engines_for(lang: &Language) -> Vec<Box<dyn Engine>> {
+    engines_for_mode(lang, false)
+}
+
+/// [`engines_for`] without the backends that start a subprocess: what sandbox mode plans.
+///
+/// A language served only by a native toolchain (`go`, `cargo`, `shfmt`, ...) gets nothing from the
+/// registry, so the planner reports its files as skipped instead of running a program.
+pub fn sandboxed_engines_for(lang: &Language) -> Vec<Box<dyn Engine>> {
+    engines_for_mode(lang, true)
+}
+
+/// Whether the registry serves `lang` with a native toolchain that [`sandboxed_engines_for`] leaves out.
+pub fn has_subprocess_engine(lang: &Language) -> bool {
+    engines_for(lang).len() != sandboxed_engines_for(lang).len()
+}
+
+/// The native-toolchain engines `make` builds, or none when `sandboxed`: they run a program.
+fn native_tools(sandboxed: bool, make: impl FnOnce() -> Vec<Box<dyn Engine>>) -> Vec<Box<dyn Engine>> {
+    if sandboxed { Vec::new() } else { make() }
+}
+
+fn engines_for_mode(lang: &Language, sandboxed: bool) -> Vec<Box<dyn Engine>> {
     if matches!(lang, Language::Other(name) if name == crate::language::HELM_TEMPLATE) {
         return Vec::new();
     }
@@ -183,19 +290,39 @@ pub fn engines_for(lang: &Language) -> Vec<Box<dyn Engine>> {
         Language::Latex => poly_engines_misc::engines_for(lang),
         #[cfg(feature = "engine-lua")]
         Language::Lua => poly_engines_lua::engines_for(lang),
-        Language::Go => vec![Box::new(NativeToolEngine::for_language(Language::Go))],
-        Language::Rust => vec![Box::new(NativeToolEngine::for_language(Language::Rust))],
-        Language::Zig => vec![Box::new(NativeToolEngine::for_language(Language::Zig))],
-        Language::Java => vec![Box::new(NativeToolEngine::for_language(Language::Java))],
-        Language::Kotlin => vec![Box::new(NativeToolEngine::for_language(Language::Kotlin))],
-        Language::R => vec![Box::new(NativeToolEngine::for_language(Language::R))],
-        Language::Swift => vec![Box::new(NativeToolEngine::for_language(Language::Swift))],
-        Language::Dart => vec![Box::new(NativeToolEngine::for_language(Language::Dart))],
-        Language::Gleam => vec![Box::new(NativeToolEngine::for_language(Language::Gleam))],
-        Language::Shell => vec![
-            Box::new(NativeToolEngine::shell_format()),
-            Box::new(NativeToolEngine::shell_lint()),
-        ],
+        Language::Go => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Go))]
+        }),
+        Language::Rust => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Rust))]
+        }),
+        Language::Zig => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Zig))]
+        }),
+        Language::Java => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Java))]
+        }),
+        Language::Kotlin => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Kotlin))]
+        }),
+        Language::R => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::R))]
+        }),
+        Language::Swift => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Swift))]
+        }),
+        Language::Dart => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Dart))]
+        }),
+        Language::Gleam => native_tools(sandboxed, || {
+            vec![Box::new(NativeToolEngine::for_language(Language::Gleam))]
+        }),
+        Language::Shell => native_tools(sandboxed, || {
+            vec![
+                Box::new(NativeToolEngine::shell_format()),
+                Box::new(NativeToolEngine::shell_lint()),
+            ]
+        }),
         _ => vec![Box::new(TreeSitterEngine)],
     };
     // `mut` is unused when every cross-cutting family is compiled out.

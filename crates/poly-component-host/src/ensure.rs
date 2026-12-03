@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use alef_component_runtime::{ComponentDeliveryMode, ComponentError, ComponentStatus};
+use anyhow::Context;
 
+use crate::artifact_source::ArtifactRequest;
 use crate::host::ComponentHost;
 use crate::integrity::CacheCheck;
 use crate::store::Route;
@@ -204,6 +206,38 @@ fn unavailable(kind: UnavailableKind, detail: impl Into<String>) -> Availability
     })
 }
 
+/// Which half of [`ensure_now`](ComponentHost::ensure) a source install failed in, so each keeps
+/// its own classification: a source that cannot supply the bytes is a download failure, while
+/// bytes that arrive and fail verification are `VerifyFailed` and an unusable lock stays
+/// `Incompatible`.
+enum FetchSourceError {
+    Fetch(anyhow::Error),
+    Install(anyhow::Error),
+}
+
+/// Classify a failure to obtain a component from the configured artifact source.
+///
+/// The source replaces the network fetch, so anything it cannot supply is a download failure; the
+/// generic [`classify`] would read a typed [`ComponentError::ArtifactNotFound`] from the source as
+/// `incompatible`, which describes a corrupt or unsupported component rather than a missing one.
+/// The one exception is [`ComponentError::Offline`], which keeps its own kind.
+fn fetch_source_unavailable(error: &anyhow::Error) -> Unavailable {
+    let kind = if error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<ComponentError>(),
+            Some(ComponentError::Offline { .. })
+        )
+    }) {
+        UnavailableKind::Offline
+    } else {
+        UnavailableKind::DownloadFailed
+    };
+    Unavailable {
+        kind,
+        detail: format!("{error:#}"),
+    }
+}
+
 /// How [`ComponentHost::ensure`] installs a component that is not cached.
 #[derive(Clone, Copy)]
 enum Install {
@@ -306,6 +340,12 @@ impl ComponentHost {
         if !allow_install {
             return unavailable(UnavailableKind::InstallNever, "");
         }
+        if let Err(error) = self.fetch_from_source(component_id) {
+            return Availability::Unavailable(match error {
+                FetchSourceError::Fetch(error) => fetch_source_unavailable(&error),
+                FetchSourceError::Install(error) => classify(&error, false),
+            });
+        }
         let installed = match install {
             Install::Connect => self.connector.connect(&self.manager, component_id).map(Some),
             Install::Fetch => self
@@ -339,6 +379,28 @@ impl ComponentHost {
                 Availability::Unavailable(classify(&error, installed))
             }
         }
+    }
+
+    /// Install `component_id` from the configured [`ArtifactSource`](crate::ArtifactSource), if
+    /// any. The stream goes through the same verified install the manager's own download ends in
+    /// (size, SHA-256, signature, manifest), so a source cannot change what is accepted; the
+    /// connector or prefetch that follows then finds the component cached and fetches nothing.
+    fn fetch_from_source(&self, component_id: &str) -> Result<(), FetchSourceError> {
+        let Some(source) = &self.source else {
+            return Ok(());
+        };
+        let entry = self
+            .manager
+            .lock_entry(component_id)
+            .map_err(|error| FetchSourceError::Install(error.into()))?;
+        let reader = source
+            .fetch(&ArtifactRequest::from_entry(entry))
+            .with_context(|| format!("the artifact source could not supply component `{component_id}`"))
+            .map_err(FetchSourceError::Fetch)?;
+        self.verifier
+            .install_from_reader(entry, reader)
+            .map_err(|error| FetchSourceError::Install(error.into()))?;
+        Ok(())
     }
 
     /// Why a corrupt cached copy cannot be re-downloaded now, or `None` when it can.

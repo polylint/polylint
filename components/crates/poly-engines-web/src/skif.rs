@@ -71,7 +71,7 @@ pub const ENGINE_NAME: &str = "skif";
 /// Cache-key identity: the wrapped crate version plus a marker for this backend's own mapping.
 ///
 /// Bump the suffix whenever the diagnostic or fix mapping changes, and the version whenever `skif` is upgraded.
-const VERSION: &str = "skif-0.9.2+poly6";
+const VERSION: &str = "skif-0.9.3+poly7";
 
 /// The directory skif is run on, relative to the project root.
 const DEFAULT_DIR: &str = ".";
@@ -390,21 +390,19 @@ fn defaulted_off_note(off: &[String], records_binaries: bool) -> Option<Diagnost
         "they judge a dependency by the binaries and peers an installed package provides, which this run cannot see \
          and the lock file does not record"
     };
-    Some(Diagnostic {
-        engine: ENGINE_NAME.to_owned(),
-        code: Some(DEFAULTED_OFF_CODE.to_owned()),
-        severity: Severity::Info,
-        title: format!("skif left {list} off: {why}"),
-        description: Some(
+    Some(
+        Diagnostic::new(
+            ENGINE_NAME.to_owned(),
+            Severity::Info,
+            format!("skif left {list} off: {why}"),
+        )
+        .with_code(DEFAULTED_OFF_CODE.to_owned())
+        .with_description(
             "Turn a rule on by naming it in `select`, or in `[engines.skif.rules.<id>]` (`level = \"warning\"`), \
              or in the project's `skif.toml` `[rules]`."
                 .to_owned(),
         ),
-        span: None,
-        url: None,
-        fix: Vec::new(),
-        metadata: std::collections::BTreeMap::new(),
-    })
+    )
 }
 
 /// `path` made absolute without touching the file system. skif refuses relative paths, and the host may

@@ -21,6 +21,7 @@ rustix = { workspace = true }
 alef-component-abi.workspace = true
 alef-component-runtime.workspace = true
 anyhow.workspace = true
+poly-cache.workspace = true
 poly-component-protocol.workspace = true
 poly-config.workspace = true
 poly-engine-api.workspace = true

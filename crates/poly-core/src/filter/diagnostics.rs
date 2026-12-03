@@ -30,6 +30,8 @@ pub(crate) type DefaultPathIgnores = Vec<(String, Vec<globset::Glob>)>;
 /// One compiled ignore entry: a path glob, the rule codes it suppresses for a
 /// matching file, and which layer it came from.
 struct Entry {
+    /// The glob as written, reported as the entry's `matched` value.
+    glob: String,
     matcher: globset::GlobMatcher,
     rules: Vec<String>,
     reason: SuppressionReason,
@@ -59,6 +61,7 @@ impl PerFileIgnores {
                 }
                 match globset::Glob::new(glob) {
                     Ok(compiled) => Some(Entry {
+                        glob: glob.clone(),
                         matcher: compiled.compile_matcher(),
                         rules,
                         reason: SuppressionReason::PerFileIgnore,
@@ -95,6 +98,7 @@ impl PerFileIgnores {
                 continue;
             }
             compiled.entries.extend(globs.iter().map(|glob| Entry {
+                glob: glob.glob().to_owned(),
                 matcher: glob.compile_matcher(),
                 rules: vec![rule_id.clone()],
                 reason: SuppressionReason::DefaultPathExclusion,
@@ -147,7 +151,8 @@ impl PerFileIgnores {
                 .find(|entry| entry.rules.iter().any(|rule| code_matches_rule(code, rule)));
             match hit {
                 Some(entry) => {
-                    suppressed.push(SuppressedDiagnostic::new(path, diagnostic, entry.reason));
+                    suppressed
+                        .push(SuppressedDiagnostic::new(path, diagnostic, entry.reason).with_matched(&entry.glob));
                     false
                 }
                 None => true,
@@ -276,17 +281,7 @@ mod tests {
     }
 
     fn diag(code: Option<&str>) -> Diagnostic {
-        Diagnostic {
-            engine: "test".to_string(),
-            code: code.map(str::to_owned),
-            severity: Severity::Warning,
-            title: "x".to_string(),
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: BTreeMap::new(),
-        }
+        Diagnostic::new("test", Severity::Warning, "x").with_code(code.map(str::to_owned))
     }
 
     #[test]
@@ -311,13 +306,23 @@ mod tests {
         assert_eq!(
             suppressed
                 .iter()
-                .map(|s| (s.code.clone(), s.reason))
+                .map(|s| (s.code().map(str::to_owned), s.reason))
                 .collect::<Vec<_>>(),
             vec![
                 (Some("F401".to_string()), SuppressionReason::PerFileIgnore),
                 (Some("too-many-methods".to_string()), SuppressionReason::PerFileIgnore),
             ],
             "every dropped diagnostic is recorded, and names the mechanism"
+        );
+        assert!(
+            suppressed
+                .iter()
+                .all(|s| s.matched.as_deref() == Some("tests/**") && s.justification.is_none()),
+            "a per-file ignore reports its glob in `matched`, never as a justification: {suppressed:?}"
+        );
+        assert!(
+            suppressed.iter().all(|s| s.diagnostic().is_some()),
+            "the entry carries the finding it dropped"
         );
 
         let mut diags = vec![diag(Some("F401"))];
@@ -343,6 +348,7 @@ mod tests {
         assert!(diags.is_empty(), "the declared glob suppresses");
         assert_eq!(suppressed.len(), 1);
         assert_eq!(suppressed[0].reason, SuppressionReason::DefaultPathExclusion);
+        assert_eq!(suppressed[0].matched.as_deref(), Some("**/*_generated.rs"));
 
         let mut diags = vec![diag(Some("placeholder-implementation"))];
         let mut suppressed = Vec::new();

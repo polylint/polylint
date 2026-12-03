@@ -228,8 +228,15 @@ fn an_untrusted_whole_project_phase_is_an_error_until_poly_trust_runs() {
         .expect("run poly lint");
     assert_eq!(cli.status.code(), Some(0), "{}", String::from_utf8_lossy(&cli.stderr));
     assert!(marker.exists(), "plain `poly lint` runs the whole-project phase");
-    let cli_document: Value = serde_json::from_slice(&cli.stdout).expect("the CLI document");
+    let mut cli_document: Value = serde_json::from_slice(&cli.stdout).expect("the CLI document");
     assert!(cli_document["summary"].is_object(), "{cli_document}");
+    // The phase is the same report under two names: `whole_project` in the CLI document (which is
+    // what this branch added), `workspace` in the MCP one.
+    let cli_phase = cli_document
+        .as_object_mut()
+        .expect("a document")
+        .remove("whole_project")
+        .expect("the CLI document carries the phase");
     let both = server.call("check", json!({ "scope": "all", "exclude": ["poly.toml"] }));
     assert!(!is_error(&both), "{both}");
     let mut mcp_document = document(&both).clone();
@@ -237,6 +244,7 @@ fn an_untrusted_whole_project_phase_is_an_error_until_poly_trust_runs() {
     map.remove("poly");
     let workspace = map.remove("workspace").expect("the whole-project report");
     assert_eq!(mcp_document, cli_document, "`scope: all` is `poly lint --format json`");
+    assert_eq!(workspace, cli_phase, "one phase report, two keys");
     assert_eq!(workspace["passed"], json!(true), "{workspace}");
     assert_eq!(workspace["tools"][0]["id"], "marker", "{workspace}");
 }

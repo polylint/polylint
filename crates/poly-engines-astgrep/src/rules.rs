@@ -28,6 +28,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use anyhow::Context;
 use ast_grep_config::{DeserializeEnv, GlobalRules, RuleConfig, SerializableGlobalRule, from_yaml_string};
+use poly_config::RulePack;
 
 pub use poly_engine_api::host_hooks::astgrep_rules::rules_hash;
 use poly_engine_api::host_hooks::astgrep_rules::{
@@ -153,6 +154,56 @@ fn load_from_dirs(dirs: &[String]) -> anyhow::Result<RuleMap> {
     let mut map: RuleMap = HashMap::new();
     for rule in load_flat(dirs)? {
         map.entry(rule.language.name().to_string()).or_default().push(rule);
+    }
+    Ok(map)
+}
+
+/// The host-supplied packs carried in the engine's options (ADR 0105), in order.
+///
+/// The host writes this table from the run's
+/// [`RulePackSource`](poly_config::RulePackSource); `poly.toml` cannot name one.
+pub fn packs_from_options(options: &toml::Table) -> anyhow::Result<Vec<RulePack>> {
+    let Some(value) = options.get("rule_packs") else {
+        return Ok(Vec::new());
+    };
+    let array = value
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("`rule_packs` must be an array of rule packs"))?;
+    array
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            value
+                .clone()
+                .try_into::<RulePack>()
+                .map_err(|error| anyhow::anyhow!("rule pack {index} is malformed: {error}"))
+        })
+        .collect()
+}
+
+/// Parse every document of every `pack` into one map, grouped by language.
+///
+/// Pack-level `path_ignores` are the runner's business, not a rule's matching.
+/// Duplicate ids are kept, exactly as two rule files in `[rules] dirs` that
+/// share an id have always both run; a source rule still displaces a built-in
+/// pack rule of the same id through the merge in [`super`].
+pub(crate) fn load_packs(packs: &[RulePack]) -> anyhow::Result<RuleMap> {
+    let globals = GlobalRules::default();
+    let mut map: RuleMap = HashMap::new();
+    for pack in packs {
+        for (index, document) in pack.documents.iter().enumerate() {
+            let rules: Vec<RuleConfig<TslpLanguage>> = from_yaml_string(document, &globals)
+                .with_context(|| format!("parsing ast-grep rules in pack `{}` document {}", pack.id, index + 1))?;
+            for rule in rules {
+                let entry = map.entry(rule.language.name().to_string()).or_default();
+                // A later pack (or later document) replaces an earlier rule of
+                // the same id; the source's returned order is its layering order.
+                match entry.iter().position(|existing| existing.id == rule.id) {
+                    Some(index) => entry[index] = rule,
+                    None => entry.push(rule),
+                }
+            }
+        }
     }
     Ok(map)
 }

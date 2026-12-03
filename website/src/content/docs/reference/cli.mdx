@@ -2,7 +2,7 @@
 title: CLI reference
 description: >-
   Every flag on poly lint and poly fmt, the exit-code contract, and the doctor, config, commit,
-  hooks, cache, mcp, migrate, rules and adr subcommands.
+  hooks, cache, metrics, mcp, migrate, rules and adr subcommands.
 ---
 
 import { Aside, Tabs, TabItem, Code } from '@astrojs/starlight/components';
@@ -28,6 +28,7 @@ These work on every subcommand, before or after it (`poly --color never lint` an
 | `--offline` | Never use the network. Also set by `POLY_OFFLINE=1`. Uncached tree-sitter grammars are treated as missing, catalog-tool downloads are refused, and remote `extends` and `[[hooks.sources]]` use only what `poly.lock` pins and the cache already holds (anything else fails with an `offline mode` error). `POLY_COMPONENT_MIRROR` (base URL replacing the origin of component downloads) `POLY_COMPONENT_CACHE` (component cache root) and `POLY_COMPONENT_STORE` (read-only component stores) are the related environment variables. |
 | `-q`, `--quiet` | Trim pretty output to the findings and the summary. Conflicts with `--verbose` and `--debug`. |
 | `-v`, `--verbose` | Pretty output includes descriptions, URLs and metadata, and names **every** skipped file rather than the first 3 per skip reason. For `poly hooks run`, also shows the output of jobs that passed. |
+| `--sandbox` | Sandbox mode: no network, no subprocess, every repository untrusted, no remote `extends`. Native tools, catalog tools, recipes, whole-project tools and hooks do not run, and the files only they cover are skipped with the reason `sandbox`. `POLY_MAX_FILE_SIZE` and `POLY_JOBS` cap the file size limit and the worker count, whatever the config says. Also set by `POLY_SANDBOX=1`. See [Repository trust](/polylint/guides/trust/#sandbox-mode). |
 | `--debug` | Include cache hit/miss and timing data. Implies `--verbose`. Conflicts with `--quiet`. |
 | `--trust` | Honour the repository's config keys that run programs for this run, as if it were [trusted](/polylint/guides/trust/). Also set by `POLY_TRUST=1`. Ignored by `poly mcp`. |
 
@@ -36,10 +37,23 @@ These work on every subcommand, before or after it (`poly --color never lint` an
 | Flag | Effect |
 | --- | --- |
 | `--fix` | Apply lint fixes or formatting in place. |
+| `--unsafe-fixes` | `poly lint --fix` only. Also apply fixes the engine marks unsafe (they can change behaviour). Overrides an engine's own `unsafe_fixes` option for the run. |
 | `--exit-nonzero-on-fix` | `poly fmt --fix` only. Exit `1` after rewriting files instead of `0` (errors still exit `2`). For a CI step that must fail when the tree was not already formatted. |
 
 A dry run is the default for `poly fmt`; `--fix` writes and exits `0` on success. `poly fmt --check`
 was removed: it is still accepted for one major version, hidden, and fails with a hint to drop it.
+
+`poly lint --fix` applies **safe** fixes only. A finding can carry several fixes, each tagged `safe`,
+`unsafe` or `suggestion`; they are alternatives, so at most one is applied per finding: the first safe
+one, or, under `--unsafe-fixes`, the first unsafe one when there is no safe one. A `suggestion` is
+never applied. Without the flag, an engine whose own option turns unsafe fixes on (ruff's
+`unsafe_fixes`) still applies them, as before.
+
+### Suppressions
+
+| Flag | Effect |
+| --- | --- |
+| `--show-suppressed` | `poly lint` only. List the finding and the matched glob of every default path exclusion under `suppressed`; by default those entries stay `path`, `code` and `reason`. |
 
 ### Generated files
 
@@ -67,12 +81,55 @@ and `--max-skips`.
 | `--exclude <GLOB>` | Exclude paths from discovery. Repeatable; merged with `[discovery] exclude`. An unanchored glob matches at any depth — lead with `/` to anchor it to the config directory. |
 | `--include-excluded` | Check explicitly named files or directory roots even when excluded. Overrides `[discovery] force_exclude`. Exclusions below an included directory remain active. |
 
+### Changed files
+
+| Flag | Effect |
+| --- | --- |
+| `--changed-since <REV>` | Process only the files changed between `merge-base(<REV>, --to)` and `--to`, where normal discovery reaches them: `[discovery] exclude`, generated-file handling and `[per-file-ignores]` still apply. A rename counts as the new path; a deleted file is not processed. |
+| `--to <REV>` | The end of the range (default `HEAD`). Requires `--changed-since`. |
+
+The range is **committed changes only**: staged, unstaged and untracked edits are not part of it. It cannot be combined with
+named paths. A change-scoped run is a path-scoped run: the whole-project phase is skipped (with the same note) unless
+`--workspace always` is given, and cross-file analysis stays off, as for any narrowed run
+([ADR 0026](https://github.com/polylint/polylint/blob/main/adrs/0026-cross-file-analysis-stages.md)).
+
+A range that changed no existing file exits `0` with `note: no changed files between <REV> and <to>`. Outside a git repository,
+with a revision that does not resolve, or in a shallow clone that lacks the revision or a merge base, the run exits `2` and
+names the cause; it never falls back to processing everything. When the two revisions share no merge base in a full clone, the
+direct `<REV>..<to>` range is used and a note says so. Fix a shallow clone with `git fetch --unshallow` (or a deeper `--depth`).
+
+### Reporting by changed lines
+
+| Flag | Effect |
+| --- | --- |
+| `--report-scope <files\|hunks\|lines>` | Which findings of a `--changed-since` run are reported. `files` (the default) reports every finding in a changed file. `hunks` keeps findings that overlap a changed hunk, widened by `--hunk-context` lines on each side. `lines` keeps findings whose span intersects an added or modified line. Requires `--changed-since`; conflicts with `--fix`. |
+| `--hunk-context <N>` | Lines of context on each side of a changed hunk (default 0). Only valid with `--report-scope hunks`. |
+
+Engines still analyse whole files, so a scoped run costs the same as a `--changed-since` run; the scope only decides what is
+reported. Hunks come from a zero-context diff of each changed file with rename detection, so lines map correctly through a
+rename that also edits the file. A pure deletion has no changed line: `lines` ignores it and `hunks` takes the lines on either
+side, widened by the context.
+
+Findings outside the scope are counted, not hidden. The JSON and TOON document gains a `scope` block and every reported
+finding carries `in_scope: true`. A finding near a changed line is in scope; that is not a claim the change introduced it.
+
+```json
+{ "scope": { "report_scope": "lines", "hunk_context": 0, "out_of_scope": 3 } }
+```
+
+A finding with no location (a project-level check) is kept and marked `"scope": "project"`. A run whose findings are all out
+of scope exits `0` with a non-zero `out_of_scope`. Findings of the whole-project phase (`--workspace always`) are not scoped.
+A file that was only renamed, is binary or was deleted has no hunks, so its located findings are out of scope. Without
+`--report-scope` the output is unchanged. See
+[ADR 0092](https://github.com/polylint/polylint/blob/main/adrs/0092-report-scope-filters-findings-by-changed-lines.md).
+
 ### Run-scoped overrides
 
 | Flag | Effect |
 | --- | --- |
 | `--set <KEY=VALUE>` | Override one config key for this run. Repeatable. A TOML layer applied above `poly.local.toml`, so it beats every file. `KEY` is a dotted TOML path; `VALUE` is parsed as a TOML value (`true`, `3`, `["a/**"]`) and falls back to a plain string. |
 | `--timings` | After the report, print per-phase wall time (config load, discovery, planning, component install, batch prefill, per-file loop, cache flush, project and whole-project phases) and a per-engine table to stderr: calls, total wall, own CPU, child-process CPU, p95, and the slowest call with its file. Also enabled by `POLY_TIMINGS=1`. Unlike `--debug`, it keeps the stat-replay fast path on, so it measures the run you actually have. A subprocess engine such as `rustfmt` shows its work under child CPU, not own CPU. |
+| `--log-format <text\|json>` | How stderr log lines are rendered. `text` (the default) is the human-readable line; `json` writes one JSON object per line with `timestamp`, `level`, `fields`, `target` and the enclosing `span`/`spans`, for a log collector. It changes nothing on stdout: the report, its `--format json` document and the exit code are the same either way. A non-log stderr note (the untrusted-repository notice, a `--timings` block) stays as it prints, so a collector should filter on a leading `{`. |
 | `--on-missing <fail\|skip>` | What to do when a file needs an engine component that is not installed. Overrides `[components] on_missing`. `fail` (the default) exits `2` when a needed component is not installed; `skip` skips its files and charges them to the skip budget, so `--deny-skips` still fails; the run exits `0` otherwise, with a `warning:` on stderr and `summary.missing_components` set. A download, verification or compatibility failure is an error either way. |
 
 `--set discovery.force_exclude=true` applies `[discovery] exclude` to explicitly named files too (the
@@ -134,7 +191,7 @@ of the named paths and of `[discovery] exclude`, and the run says so on stderr.
 
 | Flag | Effect |
 | --- | --- |
-| `--format <pretty\|json\|toon>` | Output format. Default: `pretty`. |
+| `--format <pretty\|json\|toon\|sarif>` | Output format. Default: `pretty`. `sarif` is for `poly lint` only; `poly fmt`, `poly cache`, `poly components` and `poly rules list` reject it. |
 
 `--color`, `-q`, `-v` and `--debug` are [global flags](#global-flags).
 
@@ -143,19 +200,50 @@ below. `--quiet` drops the per-file discovery and skip detail printed beneath th
 count and reason stays in the summary, so nothing is hidden, only un-itemised. Findings still print
 and exit codes are unchanged. It has no effect on `--format json` / `toon`.
 
+#### The `sarif` log (`poly lint` only)
+
+`poly lint --format sarif` writes one [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html)
+log to stdout and nothing else, the interchange format that GitHub code scanning and IDE viewers read:
+
+```sh
+poly lint --format sarif . > poly.sarif
+```
+
+- `ruleId` is the engine and its code (`ruff:F401`), or `<engine>/unknown` for a finding without a code; each rule
+  appears once in `tool.driver.rules` and every result carries its `ruleIndex`.
+- `level` maps `error` to `error`, `warning` to `warning`, and `info` and `hint` to `note`; the original severity stays
+  in `properties.severity`. A finding without a span starts on line 1.
+- Paths are relative `uri` values with no base, so the same input gives the same bytes on any machine. Columns are
+  Unicode code points (`columnKind: "unicodeCodePoints"`).
+- Findings dropped by an inline directive appear as results carrying `suppressions` (`inSource`); findings dropped by a
+  per-file ignore or a default exclusion carry `external`. They are never unsuppressed results.
+- `invocations[0].executionSuccessful` is `false` when the exit code is `2` (the run verified less than it claims);
+  run errors, skipped files and degraded tools are `toolExecutionNotifications`.
+- A run over GitHub's limits (25,000 results, 20,000 rules) keeps the most severe findings, then the first by path and
+  position, and records a warning notification saying it truncated.
+
+`partialFingerprints`, `fixes` and a suppression `justification` are not written yet.
+
 #### The `json` / `toon` document
 
 `poly lint` and `poly fmt` emit one object, not a bare array of per-file records:
 
 ```json
 {
+  "schema_version": 1,
+  "poly_version": "0.36.1",
   "results": [{ "path": "src/main.py", "diagnostics": [], "config": 0 }],
   "errors": [],
-  "skipped": [{ "path": "main.zig", "reason": "no lint rules for Zig" }],
+  "skipped": [{ "path": "main.zig", "reason": "no lint rules for Zig", "kind": "no_lint_rules" }],
   "summary": { "checked": 1, "skipped": 1, "errored": 0 },
+  "verdict": { "status": "clean", "findings": false, "reasons": [] },
   "configs": [{ "hash": "1/9f2c4a1b7e3d05f8" }]
 }
 ```
+
+`schema_version` and `poly_version` are always present. `schema_version` names the shape of the
+document; `poly_version` is the `poly` build that produced it, so two runs of the same input on
+different releases differ in that one field. Mask it in golden tests and baselines.
 
 **Gate on `summary.checked`, not on an empty `results`.** A run that skipped every file reports no
 diagnostics and is not an error, so without the summary it is indistinguishable from a clean pass.
@@ -169,6 +257,37 @@ The three counts are **not** a partition of `results`, and cannot be derived fro
 
 `errors` and `skipped` repeat what the corresponding records already carry, deliberately: the defect
 they exist to close is a consumer reading a clean-looking list and concluding the files are fine.
+
+**`verdict`** is the run's outcome, so a consumer does not rederive it or parse prose:
+
+```json
+"verdict": {
+  "status": "not_verified",
+  "findings": true,
+  "reasons": [{ "kind": "run_errors", "detail": "the run failed on 2 files", "count": 2 }]
+}
+```
+
+`status` is `clean`, `findings` or `not_verified`, the outcome the [exit code](#exit-codes) reports (0, 1, 2)
+for a run whose exit code depends only on the run. `findings` says whether the run found anything the exit code
+counts — an error-severity lint finding or formatting drift — even when `status` is `not_verified`; warning-severity
+findings alone leave it `false`, exactly as they leave the exit code at 0. Each `reasons` entry has a closed `kind`
+(`run_errors`, `component_missing`, `skips_over_budget`, `workspace_tool_failed`), the `detail` the CLI prints and,
+where it counts something, a `count`. `skips_over_budget` is judged under `--deny-skips` / `--max-skips`. The
+document carries no exit code: a whole-project tool failing after the document is written, a serialization
+failure and `--fail-on` also move it, so the CLI maps the verdict and a consumer still reads the exit code.
+
+Every `skipped`, `degraded` and `errors` entry carries a `kind` beside its text, so a consumer branches on the kind
+and leaves the wording to people. The wording is unchanged.
+
+| Entry | Kinds |
+| --- | --- |
+| `skipped` | `no_engine`, `filtered`, `engines_disabled`, `no_lint_rules`, `quality_only`, `generated`, `hash_stamped`, `invalid_utf8`, `binary`, `file_too_large`, `lockfile`, `withdrawn`, `component_missing`, `other` |
+| `degraded` | `missing_native_tool` |
+| `errors` | `run_error` |
+
+`other` is a reason an engine or a whole-project check wrote itself; read its `reason`. Adding a kind is an additive
+change.
 
 When the binary does not link an engine family and a run needs its component, the document also
 carries `components: { used, installed_now, missing }` and `summary.missing_components`. Each
@@ -184,6 +303,12 @@ fully merged table. Each result's `config` field indexes into `configs` (omitted
 are only comparable when their `configs` entries match: a `poly.toml`, a `poly.local.toml`, a
 nested config or an `extends` base can move underneath an otherwise-identical run.
 
+**Fixes.** A diagnostic's `fixes` lists every fix the engine has, in preference order, each as
+`{ "applicability": "safe" | "unsafe" | "suggestion", "description"?, "edits": [{ "start_byte", "end_byte",
+"replacement" }] }`. The fixes are alternatives: a consumer that offers a quick-fix menu shows them all; `poly
+lint --fix` applies at most one. The older `fix` field (the edits of the first safe fix) stays for compatibility
+and is deprecated for the 0.x series: read `fixes`. Both are omitted when a finding has no fix.
+
 **Positions.** A diagnostic's `span` lines and columns are 1-based. A column counts Unicode scalar
 values (characters), not bytes and not UTF-16 code units, so `é` is one column and an astral
 character such as an emoji is one column too. In CRLF files the `\r` counts as a column. A consumer
@@ -191,6 +316,20 @@ that expects UTF-16 columns (SARIF, LSP) is off by one for each astral character
 position on its line.
 
 The MCP server returns this same document, so both surfaces answer the coverage question identically.
+
+#### The document schemas and their stability
+
+The shape of both documents is published as JSON Schema (draft 2020-12), checked into the
+repository as `schemas/lint-document.v1.schema.json` and `schemas/format-document.v1.schema.json`.
+`poly config schema --kind lint-document` and `--kind format-document` print them from the binary,
+with no network access and the same bytes in every build; the MCP server's lint and format output
+schemas are the same files. A test fails when a document field changes without its schema.
+
+- An **additive** change (a new field, usually omitted when empty) keeps `schema_version`. A consumer
+  must ignore fields it does not know.
+- A **removed or retyped** field bumps `schema_version`, adds the new `v<N>` schema files and
+  releases the change as a breaking one in the changelog. The previous version's schema stays
+  documented and published for one minor series (0.x), so a consumer can pin to it while it migrates.
 
 <Aside type="caution" title="Changed in 0.24.0">
     This was previously a bare JSON array. A consumer that read the top level as a list should read
@@ -204,12 +343,26 @@ The MCP server returns this same document, so both surfaces answer the coverage 
 | `--deny-skips` | Exit 2 if any *charged* file was skipped (see below). Equivalent to `--max-skips 0`. |
 | `--max-skips <N>` | Exit 2 if more than N charged files were skipped. |
 
+### Severity gates (`poly lint` only)
+
+| Flag | Effect |
+| --- | --- |
+| `--fail-on <SEVERITY>` | Exit 1 if any finding is at or above `error` (default), `warning` or `info`. |
+| `--max-warnings <N>` | Exit 1 if more than N warning-severity findings remain. |
+
+The default is unchanged: only error-severity findings fail a run. The two flags are independent and
+combine, so `--fail-on warning` makes every warning blocking while `--max-warnings 10` holds a
+codebase that has ten warnings today at ten. Each names what crossed it on stderr, for example
+`error: 2 warnings exceed --max-warnings 1`. A run that did not verify still exits `2` under any
+gate: the gates only decide between `0` and `1`. The MCP `check` tool has no gate, because a finding
+is a result there and never `isError`.
+
 ### Execution
 
 | Flag | Effect |
 | --- | --- |
 | `--no-cache` | Bypass the result cache. |
-| `-j`, `--jobs <N>` | Parallel jobs. Default: logical cores. |
+| `-j`, `--jobs <N>` | Parallel jobs. Default: logical cores. `POLY_JOBS` caps the value, and the sum of the worker pools overlapping rooted runs build. |
 
 ## Skips and coverage
 
@@ -256,7 +409,7 @@ it is reported as a skip.
 | Code | Meaning |
 | ---: | --- |
 | `0` | Clean: no lint findings, no formatting drift, or all writes succeeded. |
-| `1` | Error-severity lint findings remain, a whole-project tool failed, or (for `poly fmt`) files would change. Warning-severity findings alone never trigger this — the quality tier (and typos, when enabled) doesn't redden CI. |
+| `1` | Error-severity lint findings remain, a whole-project tool failed, or (for `poly fmt`) files would change. A warning- or info-severity finding is not enough by default: `--fail-on warning`, `--fail-on info` (which also gates warnings) or `--max-warnings` must widen the gate first — by default the quality tier (and typos, when enabled) doesn't redden CI. |
 | `2` | The run verified less than it claims: a file an engine failed on, a formatter that did not converge within its pass cap, a skip budget exceeded (`--deny-skips` / `--max-skips`), a config or pipeline error, or a machine-readable report that failed to serialize. |
 
 <Aside type="caution" title="Changed in 0.24.0: non-convergence is now an error">
@@ -266,10 +419,11 @@ it is reported as a skip.
     change in this release that turns a previously-green file red.
 </Aside>
 
-<Aside type="danger" title="Read the exit code, not just the payload">
-    A `--format json` / `toon` consumer must check the exit code: the whole-project phase's own
-    pass/fail is written to **stderr**, not the stdout document, so that stdout stays a single valid
-    document.
+<Aside type="note" title="The whole-project phase is in the document">
+    With `--format json` / `toon` the whole-project phase's result is the document's `whole_project` field: `passed`,
+    and per tool its `id`, `failed`, `cached`, `reason` and `output` (ANSI codes stripped, capped at 64 KiB). A phase
+    withheld from an untrusted repository appears with `untrusted` set; a run that did not run the phase omits the
+    field. The same block is still written to **stderr**, and a failing tool still exits 1.
 </Aside>
 
 ## `poly doctor` — which poly am I actually running?
@@ -333,9 +487,61 @@ something is missing. `prune` keeps archives the lock references for any target 
 `--keep-days` (default 30), and clears the staging directories and temporary files an interrupted
 install left behind once they are an hour old (a younger one may belong to a live install);
 `--all` removes every archive. `--dry-run` lists exactly what a real prune removes. A file a loaded
-library still holds (Windows) is reported as `skipped` and left for a later prune. `sync` covers components only; grammars and
-tool downloads are fetched by the run that needs them. `poly doctor` carries a `components` section
+library still holds (Windows) is reported as `skipped` and left for a later prune. `sync` covers components only (`poly fetch` also covers the tools `poly.lock` pins); grammars are fetched by
+the run that needs them. `poly doctor` carries a `components` section
 with the flavor, cache root, installed components and what the current directory needs.
+
+## `poly fetch` — everything a run would download
+
+```text
+poly fetch [--plan] [--platform <TRIPLE>] [--format pretty|json|toon] [PATHS...]
+```
+
+`poly fetch` names, and downloads, the artifacts a run on this repository would otherwise fetch
+lazily: the engine components `poly components status` reports as needed for `PATHS` (default: the
+current directory), and the catalog tools `poly.lock` pins. Use it to warm a cache, build an image or
+prepare an air-gapped host. Grammars, remote `extends` bases, hook sources and host runtimes are not
+covered yet.
+
+- `--plan` prints the manifest and fetches nothing. It never reaches the network: it reads the
+  component lock compiled into the binary and `poly.lock`, and resolves nothing.
+- Without `--plan` the missing artifacts are downloaded and verified into the normal caches (the
+  same digest and origin checks a lazy first run applies). With `--offline` it only checks, and exits
+  `2` naming each artifact that is missing.
+- `--platform` selects the target triple (default: this host). It fails, listing the targets the
+  component lock has, when the lock has no entry for it. A tool is chosen by the same platform
+  (`x86_64-unknown-linux-gnu` is `linux-x86_64`).
+- A tool that is enabled with `install = "auto"` but not locked, or locked at another version than
+  `version` asks for, is listed under `unresolved`; run `poly lock` first. `poly lock` stays the one
+  place tool resolution happens.
+
+`--format json` prints the manifest, so a mirror or image builder can fetch the artifacts itself and
+verify them with the digests:
+
+```json
+{
+  "schema_version": 1,
+  "artifacts": [
+    {
+      "kind": "tool",
+      "name": "tflint",
+      "version": "0.1.0",
+      "platform": "linux-x86_64",
+      "url": "https://github.com/terraform-linters/tflint/releases/download/v0.1.0/tflint_linux_amd64.zip",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "dest": "<cache>/tools/tflint/0.1.0/tflint"
+    }
+  ],
+  "unresolved": [{ "kind": "tool", "name": "golangci-lint", "reason": "not locked; run `poly lock`" }]
+}
+```
+
+`kind` is `component` or `tool`. A component's `platform` is a target triple and its `dest` the
+archive directory in the component cache; a tool's `platform` is the catalog key its asset serves
+(`any` for a platform-independent file). Without `--plan` the document also carries `results`, one
+`{kind, name, action, detail?}` per artifact with `action` one of `present`, `installed`, `repaired`
+or `failed`. A component already linked into the binary needs no download and is not listed. Exit
+`0` when nothing failed, `2` otherwise.
 
 ## `poly lock` — pin remote sources
 
@@ -398,7 +604,7 @@ repository again. `POLY_CONFIG_HOME` relocates the store. See [Repository trust]
 
 ```text
 poly config show     [--format <toml|json|toon>]
-poly config schema   [--output <PATH>]
+poly config schema   [--kind <poly-toml|lint-document|format-document>] [--output <PATH>]
 poly config validate [PATHS]...
 ```
 
@@ -454,8 +660,59 @@ a problem was found or a file could not be read. `extends` bases are not resolve
 `poly config schema` prints the JSON Schema for `poly.toml` — derived from the same config types
 the parser uses, with each backend's declared `[engines.<id>]` option keys included. Use it for
 editor validation and autocomplete; the schema is also published at
-`https://polylint.github.io/polylint/poly.schema.json`. `--output <PATH>` writes it to a file. See the
+`https://polylint.github.io/polylint/poly.schema.json`. `--output <PATH>` writes it to a file. `--kind lint-document` and `--kind format-document` print the schema of the [JSON output documents](#the-json--toon-document) instead. See the
 [configuration reference](/polylint/reference/configuration/#editor-setup-json-schema).
+
+## `poly metrics` — per-symbol metrics
+
+```text
+poly metrics [PATHS]... [--format <json|toon>] [--no-cache] [-j N] [--exclude GLOB] [--include-excluded]
+```
+
+`poly metrics` prints one document with every analysed file and the measurements of its functions and types,
+whatever the `[lint.quality]` thresholds are. Lint reports only a measurement over its threshold; this is the whole
+distribution. A number is the number a quality finding carries for the same symbol.
+
+```json
+{
+  "schema_version": 1,
+  "poly_version": "0.37.0",
+  "files": [
+    {
+      "path": "src/main.go",
+      "language": "go",
+      "lines": 12,
+      "symbols": [
+        {
+          "name": "branchy",
+          "kind": "function",
+          "span": { "start_line": 7, "start_col": 1, "end_line": 12, "end_col": 2 },
+          "lines": 6,
+          "params": 2,
+          "cyclomatic": 3,
+          "max_nesting": 1
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `kind` is `function` (a method, closure or lambda too) or `type`. A function nothing names is `<anonymous>`.
+- `lines` is counted as `function-too-long` and `type-too-long` count it; `params`, `cyclomatic` and `max_nesting` as
+  `too-many-parameters`, `cyclomatic-complexity` and `nesting-too-deep` count them. A value that cannot be measured is
+  omitted: `params` for a type, an anonymous function or a signature without a parameter list; `cyclomatic` and
+  `max_nesting` for a type or a grammar without a construct table.
+- A file in a language without a structural model, or over `max_parse_bytes`, has `lines` only.
+- A function a lint rule defers to ruff or oxlint is measured like any other, and `[lint.quality] enabled = false` does
+  not empty the document.
+- Files nothing was measured on (binary, lock files, over `max_file_size`, generated when `[discovery] generated =
+  false`) are listed under `skipped` with the reason. A file discovery never offered to the runner — a lock file or an
+  image in the walk, which no language claims — is not a skip record at all; the document describes the files a
+  language was recognised for. A file or directory that cannot be read is listed under `errors` and the run exits `2`.
+- Results are cached per file, so an unchanged file is not parsed again; `--no-cache` bypasses the cache.
+- The shape is published as `schemas/metrics-document.v1.schema.json` and embedded in the binary. See
+  [ADR 0093](https://github.com/polylint/polylint/blob/main/adrs/0093-poly-metrics-per-symbol-document.md).
 
 ## `poly commit`, `poly hooks`, `poly cache`, `poly mcp`
 
@@ -479,7 +736,7 @@ poly mcp --allow-outside-workspace  # let tool calls name paths outside the star
 | `poly hooks uninstall` | `--hook-type <TYPE>`; restores a kept `<hook>.legacy` |
 | `poly cache gc` | `--max-age <DAYS>`, `--max-size <SIZE>` (`500M`, `2G`) |
 | `poly mcp` | `--allow-outside-workspace` (off by default: `paths`, `dirs` and `config` of tool calls must resolve inside the directory the server started in) |
-| `poly cache …` | `--cache-dir <DIR>` (before or after the subcommand) operates on another cache directory; `--format pretty\|json\|toon` |
+| `poly cache …` | `--cache-dir <DIR>` (before or after the subcommand) operates on another cache directory; `--format pretty\|json\|toon`; the commands see the local directory cache only, never a store a library host supplied |
 
 See [Git hooks](/polylint/guides/hooks/) for the full `[hooks]` surface, and
 [Agents and MCP](/polylint/guides/agents-and-mcp/) for the MCP tool reference. In short: the MCP server

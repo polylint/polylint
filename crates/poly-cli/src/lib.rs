@@ -1,21 +1,18 @@
 //! Shared implementation behind the `poly` CLI.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Args;
-use poly_config::BaseConfigResolver;
-use poly_core::{Config, RunOptions, Verbosity, report};
-use poly_frontend_api::wire::{InstallMode, OnMissingMode, RunRequest};
-use poly_host_services::run::{Verdict, over_budget, run_options};
+use poly_core::{Severity, Verbosity, report};
+use poly_host_services::run::{Gate, Verdict, over_budget};
 
 use crate::component_notes::report_blocking_components;
-use crate::config_sources::RemoteExtendsResolver;
-use crate::missing_paths::reject_missing_paths;
 
 pub mod adr_cmd;
 pub mod auto_lock;
 pub mod cache_cmd;
+mod changed_since;
 pub mod cli;
 pub mod commit;
 mod component_notes;
@@ -23,15 +20,20 @@ pub mod components_cmd;
 pub mod config_cmd;
 pub mod config_sources;
 pub mod doctor;
+pub mod fetch_cmd;
 pub mod global;
 pub mod hooks;
 pub mod lock_cmd;
 pub mod mcp_cmd;
+pub mod metrics_cmd;
 pub mod migrate;
 mod missing_paths;
+mod output;
 pub mod polylock;
+mod prepare;
 pub mod progress;
 pub mod remote;
+pub mod report_scope;
 pub mod rules_cmd;
 mod timings;
 pub mod trust_cmd;
@@ -43,95 +45,44 @@ pub use commit::{CommitArgs, run_commit_lint};
 pub use components_cmd::{ComponentsArgs, run_components};
 pub use config_cmd::{ConfigArgs, run_config};
 pub use doctor::{DoctorArgs, run_doctor};
+pub use fetch_cmd::{FetchArgs, run_fetch};
 pub use global::{ColorChoice, GlobalArgs, OnMissing, global, offline};
 pub use hooks::{HooksArgs, run_hooks};
 pub use lock_cmd::{LockArgs, run_lock};
 pub use mcp_cmd::run_mcp;
+pub use metrics_cmd::{MetricsArgs, run_metrics};
 pub use migrate::{MigrateArgs, run_migrate};
+pub use output::{OutputFormat, init_logging, init_logging_at, init_logging_with};
 pub use poly_host_services::workspace_coverage;
 pub use rules_cmd::{RulesArgs, run_rules};
 pub use trust_cmd::{TrustArgs, run_trust};
 
-/// Install the process-wide `tracing` subscriber for the CLI binaries at the
-/// default verbosity (info-level poly notices). Equivalent to
-/// [`init_logging_with(false)`](init_logging_with).
-pub fn init_logging() {
-    init_logging_with(false);
-}
-
-/// Install the process-wide `tracing` subscriber for the CLI binaries.
-///
-/// Idempotent (first call wins; safe to call from every entry point). Logs to
-/// **stderr** so they never pollute `--format json` on stdout. The default
-/// filter surfaces poly's own info-level notices — e.g. the "toolchain not
-/// found; using the generic tier" fallback — while keeping dependencies quiet.
-/// When `debug` is set, the poly crates are widened to `debug` level. `RUST_LOG`
-/// always overrides either default.
-///
-/// Because the subscriber is first-call-wins, callers that honor `--debug` must
-/// invoke this **after** argument parsing — see the binary entry points.
-pub fn init_logging_with(debug: bool) {
-    init_logging_at(debug, false);
-}
-
-/// [`init_logging_with`], also honoring `--quiet`: the poly crates drop to
-/// warn-only, so info notices such as a recipe tool's download and progress
-/// notes are not printed. Warnings and errors still are.
-pub fn init_logging_at(debug: bool, quiet: bool) {
-    use tracing_subscriber::{EnvFilter, fmt};
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        let directives = if debug {
-            "warn,poly_core=debug,poly_hooks=debug,poly_cache=debug,poly_cli=debug"
-        } else if quiet {
-            "warn"
-        } else {
-            "warn,poly_core=info,poly_hooks=info,poly_cache=info,poly_cli=info"
-        };
-        EnvFilter::new(directives)
-    });
-    let ansi = log_ansi(
-        global().color,
-        std::io::IsTerminal::is_terminal(&std::io::stderr()),
-        std::env::var_os("NO_COLOR").is_some(),
-    );
-    let _ = fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(ansi)
-        .with_writer(progress::LogWriter)
-        .try_init();
-}
-
-/// Whether log lines on stderr carry ANSI styling.
-///
-/// The subscriber styles unconditionally by default, so escape codes reached a
-/// pipe, a CI log and a `--color never` run. Logs follow the same rule as the
-/// report: `--color` decides, and under `auto` only a terminal without
-/// `NO_COLOR` is styled.
-fn log_ansi(choice: ColorChoice, stderr_is_terminal: bool, no_color: bool) -> bool {
-    match choice {
-        ColorChoice::Always => true,
-        ColorChoice::Never => false,
-        ColorChoice::Auto => stderr_is_terminal && !no_color,
-    }
-}
-
-/// Output rendering format.
-#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum OutputFormat {
-    /// Colored, human-oriented output.
-    Pretty,
-    /// JSON.
-    Json,
-    /// TOON (Token-Oriented Object Notation).
-    Toon,
-}
+pub(crate) use prepare::{
+    any_path_is_workspace_root, load_poly_config, prepare, prepare_request, prepare_with_poly, run_request,
+};
 
 /// Flags shared by `lint` and `fmt`.
 #[derive(Args)]
 pub struct CommonArgs {
     /// Files or directories to process (default: current directory).
     pub paths: Vec<PathBuf>,
+
+    /// Only process the files changed since this revision: those changed between
+    /// `merge-base(REV, --to)` and `--to` (default `HEAD`), kept only where normal
+    /// discovery would reach them (excludes, generated files and per-file ignores apply).
+    ///
+    /// Committed changes only: staged, unstaged and untracked edits are not in the range.
+    /// A renamed file counts as its new path and a deleted file is not processed. A range
+    /// that changed nothing exits 0 with a note. Outside a git repository, with a revision
+    /// that does not resolve, or in a shallow clone missing the revision or a merge base,
+    /// the run exits 2 instead of processing everything. The run is path-scoped, so the
+    /// whole-project phase is skipped unless `--workspace always` is given.
+    #[arg(long, value_name = "REV", conflicts_with = "paths")]
+    pub changed_since: Option<String>,
+
+    /// End of the `--changed-since` range (default `HEAD`).
+    #[arg(long, value_name = "REV", requires = "changed_since")]
+    pub to: Option<String>,
 
     /// Output format.
     #[arg(long, value_enum, default_value_t = OutputFormat::Pretty)]
@@ -141,7 +92,7 @@ pub struct CommonArgs {
     #[arg(long)]
     pub no_cache: bool,
 
-    /// Number of parallel jobs (default: all logical cores).
+    /// Number of parallel jobs (default: all logical cores). `POLY_JOBS` caps it when set.
     #[arg(short = 'j', long)]
     pub jobs: Option<usize>,
 
@@ -189,6 +140,16 @@ pub struct CommonArgs {
     /// one run).
     #[arg(long)]
     pub fix_generated: bool,
+
+    /// List the finding and the matched glob of every default path exclusion under `suppressed`.
+    ///
+    /// A rule's own `ignores:` globs can drop thousands of findings, so by default
+    /// those entries stay `path`, `code` and `reason`. Inline `poly: allow[...]`
+    /// and `[per-file-ignores]` suppressions always carry the finding itself,
+    /// the directive's reason text and line, or the glob that matched. Only
+    /// `poly lint` reports suppressions.
+    #[arg(long)]
+    pub show_suppressed: bool,
 
     /// Restrict the run to the named engines, by the tool id you configure them
     /// under (`ruff`, `typos`, `oxc`, …). Repeatable and comma-separated.
@@ -324,9 +285,89 @@ pub struct LintArgs {
     #[arg(long, value_enum, default_value_t = WorkspaceMode::Auto, value_name = "WHEN")]
     pub workspace: WorkspaceMode,
 
+    /// The lowest severity that fails the run (exit 1): any finding at or above it does.
+    ///
+    /// `error` (the default) is the long-standing gate: warnings and info are reported and
+    /// never fail the run. `warning` also fails on warnings, `info` also on info. A run that
+    /// did not verify (exit 2) keeps priority over any gate.
+    #[arg(long, value_enum, default_value_t = FailOn::Error, value_name = "SEVERITY")]
+    pub fail_on: FailOn,
+
+    /// Fail the run (exit 1) if more than N warning-severity findings remain.
+    ///
+    /// Independent of `--fail-on` and combinable with it: `--max-warnings 10` alone lets a
+    /// codebase hold ten warnings while keeping the count from growing.
+    #[arg(long, value_name = "N")]
+    pub max_warnings: Option<usize>,
+
+    /// With `--fix`, also apply fixes the engine marks unsafe: they can change what the code does, so
+    /// review the result.
+    ///
+    /// Without it `--fix` applies safe fixes, and also any unsafe fix an engine enables through its own
+    /// `unsafe_fixes` option. With it, the flag also applies unsafe fixes for this run, overriding that
+    /// option; without it the option keeps its meaning. A fix an engine only suggests is never applied.
+    /// A finding offers alternative fixes: at most one is applied.
+    #[arg(long, requires = "fix")]
+    pub unsafe_fixes: bool,
+
+    /// Which findings of a `--changed-since` run are reported.
+    ///
+    /// `files` (the default) reports every finding in a changed file. `hunks` keeps the
+    /// findings that overlap a changed hunk, widened by `--hunk-context` lines on each side.
+    /// `lines` keeps the findings whose span intersects an added or modified line. Engines
+    /// still analyse whole files; the rest are not reported but counted as `out_of_scope` in the
+    /// `scope` block of the JSON and TOON document, and each reported finding carries
+    /// `in_scope: true`. A finding with no location is kept and marked `scope: "project"`. A
+    /// pure deletion has no changed line: `lines` ignores it, `hunks` takes the lines on either
+    /// side. Findings of the whole-project phase (`--workspace always`) are not scoped.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "SCOPE",
+        requires = "changed_since",
+        conflicts_with = "fix"
+    )]
+    pub report_scope: Option<report_scope::ReportScope>,
+
+    /// Lines of context on each side of a changed hunk (`--report-scope hunks`, default 0).
+    #[arg(long, value_name = "N", requires = "report_scope")]
+    pub hunk_context: Option<u32>,
+
     /// Flags shared with `poly fmt`.
     #[command(flatten)]
     pub common: CommonArgs,
+}
+
+impl LintArgs {
+    /// The severity gate these flags set.
+    #[must_use]
+    pub fn gate(&self) -> Gate {
+        Gate {
+            fail_on: self.fail_on.into(),
+            max_warnings: self.max_warnings,
+        }
+    }
+}
+
+/// The severities `--fail-on` accepts, from the one that gates least.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum FailOn {
+    /// Error-severity findings only.
+    Error,
+    /// Errors and warnings.
+    Warning,
+    /// Errors, warnings and info.
+    Info,
+}
+
+impl From<FailOn> for Severity {
+    fn from(value: FailOn) -> Self {
+        match value {
+            FailOn::Error => Self::Error,
+            FailOn::Warning => Self::Warning,
+            FailOn::Info => Self::Info,
+        }
+    }
 }
 
 /// `poly fmt` arguments.
@@ -352,6 +393,12 @@ pub struct FmtArgs {
 pub fn run_lint(args: LintArgs) -> ExitCode {
     let no_workspace = args.workspace == WorkspaceMode::Never;
     let force_workspace = args.workspace == WorkspaceMode::Always;
+    let gate = args.gate();
+    let unsafe_fixes = args.unsafe_fixes;
+    let scope_request = match report_scope::request(args.report_scope, args.hunk_context) {
+        Ok(request) => request,
+        Err(code) => return code,
+    };
     let common = args.common;
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
@@ -365,6 +412,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         Ok(triple) => triple,
         Err(code) => return code,
     };
+    opts.unsafe_fixes = unsafe_fixes;
 
     // Explicit paths scope the run. Without this, `poly lint some/file.py` looks
     // like a sub-second operation but escalates to an unbounded whole-workspace
@@ -376,7 +424,8 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // path-scoped meant a repo whose CI ran `poly lint .` quietly got the weaker
     // check for several sessions and reported itself clean on that basis —
     // silent under-checking, the expensive failure direction.
-    let narrowed_to_paths = !common.paths.is_empty() && !any_path_is_workspace_root(&common.paths);
+    let narrowed_to_paths =
+        common.changed_since.is_some() || (!common.paths.is_empty() && !any_path_is_workspace_root(&common.paths));
     let path_scoped = narrowed_to_paths && !force_workspace;
     // Loaded *before* the per-file run, not after it: the per-file tier decides
     // there and then whether a file's language went unlinted, and a run that is
@@ -413,7 +462,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     let overlap_phase = workspace_plan.is_some() && !common.fix;
     let phase_options = poly_workspace::WorkspaceLintOptions {
         fix: common.fix,
-        jobs: common.jobs,
+        jobs: poly_config::worker_budget::effective_jobs(common.jobs),
         no_cache: common.no_cache,
         report_to_stdout: pretty,
     };
@@ -421,8 +470,9 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // A run over a large repository prints nothing for ten seconds or more,
     // which reads as a hang. The indicator is transient, stderr-only, and never
     // reaches the worker threads — see `progress`.
+    let mut phase_error: Option<String> = None;
     let mut workspace_plan = workspace_plan;
-    let (run, overlapped_phase) = workspace_phase::overlapped(
+    let (run, mut overlapped_phase) = workspace_phase::overlapped(
         workspace_config.filter(|_| overlap_phase),
         &mut workspace_plan,
         &phase_options,
@@ -434,19 +484,52 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             run
         },
     );
-    let run = match run {
+    let mut run = match run {
         Ok(run) => run,
         Err(e) => {
             eprintln!("error: {e:#}");
             return ExitCode::from(2);
         }
     };
+    let scope = match scope_request.map(|request| report_scope::apply(&mut run, &common, request)) {
+        Some(Err(code)) => return code,
+        Some(Ok(applied)) => Some(applied),
+        None => None,
+    };
     let results = &run.results;
+    let mut sarif_deferred = false;
+
+    // A structured document must hold the phase's result, so the phase finishes
+    // before the document is written; the human report keeps its order (per-file
+    // report first, phase block after).
+    let mut executed = match (pretty, workspace_config) {
+        (false, Some(config)) => {
+            let phase = poly_core::timings::phase("whole-project phase");
+            let outcome = workspace_phase::execute(
+                config,
+                workspace_plan.take(),
+                overlapped_phase.take(),
+                &phase_options,
+                animations_enabled(&common),
+            );
+            drop(phase);
+            Some(outcome)
+        }
+        _ => None,
+    };
+    let document = || {
+        let report = executed
+            .as_ref()
+            .and_then(|outcome| outcome.as_ref().ok())
+            .and_then(|outcome| outcome.document_report(common.fix));
+        poly_core::report::LintDocument::from_run_with_budget(&run, run_request(&common).max_skips)
+            .with_whole_project(report)
+    };
 
     let _ = match common.format {
         OutputFormat::Pretty => report::report_lint_pretty_run(&run, verbosity),
         OutputFormat::Json => {
-            if let Err(code) = emit_structured(report::report_lint_json_run(&run)) {
+            if let Err(code) = emit_structured(report_scope::render(document(), scope, OutputFormat::Json)) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
@@ -456,13 +539,19 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
         OutputFormat::Toon => {
-            if let Err(code) = emit_structured(report::report_lint_toon_run(&run)) {
+            if let Err(code) = emit_structured(report_scope::render(document(), scope, OutputFormat::Toon)) {
                 return ExitCode::from(code);
             }
             report::eprint_discovery_note(&run.discovery, verbosity);
             report::eprint_skip_note(&run.skipped, verbosity);
             report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
             report::eprint_lint_errors(&run.errors);
+            results.iter().map(|r| r.diagnostics.len()).sum()
+        }
+        OutputFormat::Sarif => {
+            // Deferred until the whole-project phase has run: its failure belongs in the
+            // invocation, and on `--fix` the phase runs after the per-file tier reports.
+            sarif_deferred = true;
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
     };
@@ -503,36 +592,86 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
                      (and not filtered by [discovery] exclude)"
                 );
             }
-            let phase = poly_core::timings::phase("whole-project phase");
-            let outcome = workspace_phase::run(
-                config,
-                workspace_plan,
-                overlapped_phase,
-                &phase_options,
-                animations_enabled(&common),
-            );
-            drop(phase);
-            match outcome {
+            let outcome = executed.take().unwrap_or_else(|| {
+                let phase = poly_core::timings::phase("whole-project phase");
+                let outcome = workspace_phase::execute(
+                    config,
+                    workspace_plan.take(),
+                    overlapped_phase.take(),
+                    &phase_options,
+                    animations_enabled(&common),
+                );
+                drop(phase);
+                outcome
+            });
+            match outcome.map(|outcome| workspace_phase::render(&outcome, &phase_options)) {
                 Ok(ok) => ok,
                 Err(e) => {
                     eprintln!("error: whole-project lint phase failed: {e:#}");
-                    return ExitCode::from(2);
+                    phase_error = Some(format!("{e:#}"));
+                    false
                 }
             }
         }
     };
 
-    timings::print(&common);
+    if sarif_deferred {
+        let root = match std::env::current_dir() {
+            Ok(root) => root,
+            Err(error) => {
+                eprintln!("error: cannot resolve the working directory for SARIF paths: {error}");
+                return ExitCode::from(EXIT_NOT_VERIFIED);
+            }
+        };
+        let context = report::SarifContext {
+            tool_version: env!("CARGO_PKG_VERSION"),
+            root: &root,
+            execution_successful: !matches!(
+                Verdict::of_lint(&run, run_request(&common).max_skips, &gate),
+                Verdict::NotVerified(_)
+            ),
+            phase_error: phase_error.as_deref(),
+        };
+        if let Err(code) = emit_structured(report::report_lint_sarif_run(&run, &context)) {
+            return ExitCode::from(code);
+        }
+        report::eprint_discovery_note(&run.discovery, verbosity);
+        report::eprint_skip_note(&run.skipped, verbosity);
+        report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
+        report::eprint_lint_errors(&run.errors);
+    }
+    if phase_error.is_some() {
+        return ExitCode::from(2);
+    }
+
+    timings::print(&common, run.timings.as_ref());
 
     // A file whose engine failed was not checked, so it belongs with the other
     // coverage failures in 2 — never in 1, which callers treat as "findings to
     // fix" and, under `--fix`, as success. The findings that *were* produced are
     // still reported above; only the verdict changes.
-    match Verdict::of_lint(&run, run_request(&common).max_skips) {
+    let verdict = Verdict::of_lint(&run, run_request(&common).max_skips, &gate);
+    report_gate(&gate, &run, &verdict);
+    match verdict {
         Verdict::Clean if workspace_ok => ExitCode::SUCCESS,
         // A failing whole-project tool is a finding, like an error-severity diagnostic.
         Verdict::Clean | Verdict::Findings => ExitCode::from(1),
         Verdict::NotVerified(_) => ExitCode::from(EXIT_NOT_VERIFIED),
+    }
+}
+
+/// Name what crossed a widened `--fail-on` / `--max-warnings` gate, on stderr so it survives
+/// `--format json` piping. Said only for a run that verified: exit 2 outranks the gate.
+fn report_gate(gate: &Gate, run: &poly_core::LintRun, verdict: &Verdict) {
+    if *verdict != Verdict::Findings {
+        return;
+    }
+    let severities = run
+        .results
+        .iter()
+        .flat_map(|result| result.diagnostics.iter().map(|d| d.severity));
+    for reason in gate.widened_reasons(severities) {
+        eprintln!("error: {reason}");
     }
 }
 
@@ -578,6 +717,10 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_VERIFIED);
     }
     let common = &args.common;
+    if let Err(error) = common.format.reject_sarif("fmt") {
+        eprintln!("error: {error}");
+        return ExitCode::from(2);
+    }
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
@@ -595,13 +738,16 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
     let spinner = progress::Progress::start("formatting", animations_enabled(common));
     let formatted = poly_core::format_run(&paths, &config, &opts, write, flags.debug);
     spinner.finish();
-    let verdict = match formatted {
+    let (verdict, run_timings) = match formatted {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
+                OutputFormat::Sarif => unreachable!("rejected before the run"),
                 OutputFormat::Pretty => report::report_format_pretty_run(&run, !write, verbosity),
                 OutputFormat::Json => {
-                    if let Err(code) = emit_structured(report::report_format_json_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_json(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);
@@ -611,7 +757,9 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
                     run.results.iter().filter(|r| r.changed).count()
                 }
                 OutputFormat::Toon => {
-                    if let Err(code) = emit_structured(report::report_format_toon_run(&run)) {
+                    if let Err(code) = emit_structured(report::render_toon(
+                        &report::FormatDocument::from_run_with_budget(&run, run_request(common).max_skips),
+                    )) {
                         return ExitCode::from(code);
                     }
                     report::eprint_discovery_note(&run.discovery, verbosity);
@@ -623,7 +771,8 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             };
             trust_cmd::eprint_untrusted_note();
             report_skip_budget(common, &run.skipped);
-            Verdict::of_format(&run, run_request(common).max_skips)
+            let verdict = Verdict::of_format(&run, run_request(common).max_skips);
+            (verdict, run.timings)
         }
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -631,7 +780,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         }
     };
 
-    timings::print(common);
+    timings::print(common, run_timings.as_ref());
 
     // `poly fmt` is a pure formatter: it runs only the per-file formatting tier
     // above and never the whole-project lint phase (`cargo clippy`/`-sort`/
@@ -663,144 +812,12 @@ fn apply_color() {
     }
 }
 
-/// The shared [`RunRequest`] these flags stand for. `poly_host_services::run::run_options`
-/// turns it into the run options, the same way it does for an MCP `check` or `fix` call, so a
-/// flag behaves identically on both surfaces (`tests/mcp_flag_coverage.rs` fails on a flag
-/// that is neither mapped here nor excluded with a reason).
-fn run_request(common: &CommonArgs) -> RunRequest {
-    RunRequest {
-        // The CLI keeps its paths as `PathBuf`s; a non-UTF-8 path must not be re-spelled.
-        paths: Vec::new(),
-        exclude: common.exclude.clone(),
-        config: global().config.as_ref().map(|path| path.display().to_string()),
-        include_excluded: common.include_excluded,
-        only: common.only.clone(),
-        skip: common.skip.clone(),
-        max_skips: if common.deny_skips { Some(0) } else { common.max_skips },
-        // `[components] install` and `--offline` decide; the CLI has no per-run override.
-        install: InstallMode::Config,
-        on_missing: common.on_missing.map(|action| match action {
-            OnMissing::Fail => OnMissingMode::Fail,
-            OnMissing::Skip => OnMissingMode::Skip,
-        }),
-        no_cache: common.no_cache,
-        jobs: common.jobs,
-        fix_generated: common.fix_generated,
-        debug: global().debug,
-    }
-}
-
-/// Resolve paths, load config, and build run options; on config failure return
-/// the exit code to propagate.
-fn prepare(common: &CommonArgs) -> Result<(Vec<PathBuf>, Config, RunOptions), ExitCode> {
-    prepare_with_poly(common).map(|(paths, config, opts, _)| (paths, config, opts))
-}
-
-/// [`prepare`], also handing back the parsed [`poly_config::PolyConfig`] so a
-/// caller that needs the `[hooks]`/`[workspace]` sections does not parse the
-/// same file again.
-fn prepare_with_poly(
-    common: &CommonArgs,
-) -> Result<(Vec<PathBuf>, Config, RunOptions, poly_config::PolyConfig), ExitCode> {
-    let paths = if common.paths.is_empty() {
-        vec![PathBuf::from(".")]
-    } else {
-        common.paths.clone()
-    };
-    reject_missing_paths(&paths)?;
-    install_set_overrides(&common.set)?;
-    // Build the remote `extends` resolver rooted at the repository so both the
-    // top-level load and the runner's nested-config resolution honor shared bases.
-    let resolver = match config_sources::repo_root().and_then(|root| RemoteExtendsResolver::new(&root)) {
-        Ok(resolver) => std::sync::Arc::new(resolver),
-        Err(e) => {
-            eprintln!("error: failed to prepare config resolver: {e:#}");
-            return Err(ExitCode::from(2));
-        }
-    };
-    let poly_config = match load_poly_config(global().config.as_deref(), resolver.as_ref()) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("error: failed to load config: {e:#}");
-            return Err(ExitCode::from(2));
-        }
-    };
-    let config = Config::from(poly_config.clone());
-    let resolver: std::sync::Arc<dyn BaseConfigResolver> = resolver;
-    let mut opts = run_options(&run_request(common), &config, Some(resolver));
-    // `--set discovery.generated=…` reaches every config through `poly_config`, so `generated`
-    // stays unset here; `externally_linted_languages` is filled in by `run_lint` once it knows
-    // whether the whole-project phase runs.
-    opts.timings = timings::requested(common);
-    Ok((paths, config, opts, poly_config))
-}
-
-/// Parse every `--set KEY=VALUE` and install the merged layer so each config
-/// loaded afterwards — the root one and the runner's nested ones — sees it.
-fn install_set_overrides(sets: &[String]) -> Result<(), ExitCode> {
-    let mut layers = Vec::with_capacity(sets.len());
-    for arg in sets {
-        match poly_config::parse_set(arg) {
-            Ok(layer) => layers.push(layer),
-            Err(e) => {
-                eprintln!("error: --set: {e:#}");
-                return Err(ExitCode::from(EXIT_NOT_VERIFIED));
-            }
-        }
-    }
-    poly_config::set_run_overrides(layers);
-    Ok(())
-}
-
-/// Whether any path argument names the directory poly is running in — i.e. the
-/// caller asked for the whole project rather than a subset of it.
-///
-/// `poly lint .` is the ordinary way to say "lint everything", so it must behave
-/// like `poly lint` with no arguments. Compared canonically so `.`, `./`, an
-/// absolute path to the same directory, and `$PWD` all agree; a path that cannot
-/// be canonicalized is simply not the root, which errs toward the narrower,
-/// cheaper run rather than silently escalating.
-fn any_path_is_workspace_root(paths: &[PathBuf]) -> bool {
-    let Ok(cwd) = std::env::current_dir().and_then(|p| p.canonicalize()) else {
-        return false;
-    };
-    paths
-        .iter()
-        .filter_map(|path| path.canonicalize().ok())
-        .any(|path| path == cwd)
-}
-
-fn load_poly_config(
-    explicit: Option<&Path>,
-    resolver: &dyn BaseConfigResolver,
-) -> anyhow::Result<poly_config::PolyConfig> {
-    match explicit {
-        Some(p) => Ok(poly_config::PolyConfig::load_file_with(p, resolver)?),
-        None => {
-            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            Ok(poly_config::PolyConfig::load_with(&cwd, resolver)?)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::component_notes::component_lines;
     use poly_core::components::{ComponentsReport, MissingComponent};
     use poly_core::{Diagnostic, LintResult, Severity};
-
-    #[test]
-    fn log_lines_are_styled_only_where_the_report_would_be() {
-        assert!(log_ansi(ColorChoice::Auto, true, false));
-        assert!(
-            !log_ansi(ColorChoice::Auto, false, false),
-            "a pipe gets no escape codes"
-        );
-        assert!(!log_ansi(ColorChoice::Auto, true, true), "NO_COLOR wins under auto");
-        assert!(!log_ansi(ColorChoice::Never, true, false));
-        assert!(log_ansi(ColorChoice::Always, false, true));
-    }
 
     #[test]
     fn a_skipped_component_is_a_warning_and_a_blocking_one_an_error() {
@@ -831,17 +848,7 @@ mod tests {
     }
 
     fn diag(severity: Severity) -> Diagnostic {
-        Diagnostic {
-            engine: "test".to_string(),
-            code: None,
-            severity,
-            title: "test finding".to_string(),
-            description: None,
-            span: None,
-            url: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }
+        Diagnostic::new("test", severity, "test finding")
     }
 
     fn result(diagnostics: Vec<Diagnostic>) -> LintResult {

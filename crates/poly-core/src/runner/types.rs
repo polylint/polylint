@@ -6,9 +6,11 @@
 //! caller) serializes and asserts against, and they change for different
 //! reasons than the code that fills them in.
 
+use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use poly_cache::CacheStore;
 use serde::Serialize;
 
 use crate::components::{ComponentInjection, ComponentsReport};
@@ -16,13 +18,23 @@ use crate::discover::DiscoveryReport;
 use crate::engine::Diagnostic;
 use crate::language::Language;
 use crate::runner::{DegradedTool, SkippedFile, SuppressedDiagnostic};
+use crate::timings::TimingsReport;
+
+use super::events::RunEvents;
 
 /// Options controlling a lint/format run.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct RunOptions {
-    /// Collect per-phase and per-engine timings (`--timings`); read them back
-    /// with [`crate::timings::take`]. Does not change what the run does.
+    /// Collect per-phase and per-engine timings, returned on
+    /// [`LintRun::timings`] / [`FormatRun::timings`] (`--timings`). Does not change
+    /// what the run does.
     pub timings: bool,
+    /// An observer of this run's progress: phases, per-file outcomes, the findings
+    /// each file kept, and degraded tools.
+    ///
+    /// `None` — the default — reports nothing and costs one `Option` test per
+    /// event. The sink runs on the run's worker threads; see [`RunEvents`].
+    pub events: Option<Arc<dyn RunEvents>>,
     /// Bypass the content-hash result cache.
     pub no_cache: bool,
     /// Number of worker threads; `None` => all logical cores.
@@ -51,6 +63,19 @@ pub struct RunOptions {
     /// poly examines the file at all. That one wins: there is nothing to rewrite
     /// in a file the run never checked.
     pub fix_generated: bool,
+    /// Report the finding and the matched glob of every default path exclusion in
+    /// [`LintRun::suppressed`] (`--show-suppressed`). Off, those entries keep the compact
+    /// `path` / `code` / `reason` form: a rule's default exclusions can drop thousands of findings.
+    /// Inline and `[per-file-ignores]` suppressions always carry the detail.
+    pub show_suppressed: bool,
+    /// Let `--fix` apply fixes marked [`Applicability::Unsafe`](crate::engine::Applicability::Unsafe)
+    /// too (`--unsafe-fixes`).
+    ///
+    /// Off by default: `--fix` applies safe fixes only, plus the unsafe ones of an engine whose own
+    /// `unsafe_fixes` option is on. On, it applies the first unsafe fix of a finding that has no safe
+    /// one, for every engine. A [`Applicability::Suggestion`](crate::engine::Applicability::Suggestion)
+    /// is never applied. Does not change what an engine reports, so it is not part of any cache key.
+    pub unsafe_fixes: bool,
     /// Per-run override of `[discovery] generated` (`--skip-generated` /
     /// `--include-generated`).
     ///
@@ -86,6 +111,14 @@ pub struct RunOptions {
     /// and `poly lint --no-workspace`, where nothing else does lint Rust — keeps
     /// the accurate skip.
     pub externally_linted_languages: Vec<Language>,
+    /// A worker pool the host owns, which an unrooted run executes inside with `install` instead
+    /// of the global pool. `None` keeps the global pool (the CLI's path).
+    ///
+    /// Safe to share between unrooted runs because such a run pins nothing on a worker. A run with
+    /// a [`root`](RunOptions::root) or a [`context`](RunOptions::context) needs a pool whose every
+    /// worker pins that value for its whole life (ADR 0073, ADR 0083), so it builds one of its own
+    /// and ignores this.
+    pub pool: Option<Arc<rayon::ThreadPool>>,
     /// `--only` — restrict the run to engines with these names, by
     /// [`crate::engine::Engine::name`]. Empty means every routed engine.
     ///
@@ -103,6 +136,15 @@ pub struct RunOptions {
     /// Whether a missing component may be downloaded, overriding `[components] install`. `None`
     /// leaves the config in charge. `--offline` still wins.
     pub install: Option<poly_config::v2::ComponentInstallPolicy>,
+    /// Where the run keeps its results, in place of the on-disk cache.
+    ///
+    /// `None` — the default — is the local directory cache (`[cache] dir`, else the per-user cache
+    /// of the checkout). A store given here is used unless the cache is off (`--no-cache`,
+    /// `[cache] enabled = false`); then the run uses none. A store without a local fast path
+    /// ([`CacheStore::local`]) is keyed by content hash only, and runs project checks and engines
+    /// without a cache directory. A failed write is logged once and the run goes on. The store is
+    /// a trust boundary the supplier owns; see [`CacheStore`].
+    pub cache_store: Option<Arc<dyn CacheStore>>,
     /// The directory the run is rooted at, standing in for the process working
     /// directory (ADR 0073). `None` — the CLI's default — is the working directory.
     ///
@@ -122,10 +164,46 @@ pub struct RunOptions {
     /// loads the run's [`Config`](crate::Config) should do so with the context entered
     /// ([`RunContext::enter`](poly_config::RunContext::enter)), so the load reads it too.
     pub context: Option<Arc<poly_config::RunContext>>,
+    /// The sources the run reads, when they are not the filesystem (ADR 0102).
+    ///
+    /// `None` — the default — is [`FsTree`](crate::source_tree::FsTree), which is exactly the
+    /// behaviour every run had before. `Some(_)` carries a tree such as
+    /// [`MemTree`](crate::source_tree::MemTree): discovery, config resolution and every in-process
+    /// engine read through it, and a run over it executes on a worker pool of its own with the tree
+    /// pinned. Files an engine would need a real path for are reported as skipped with
+    /// [`NEEDS_FILESYSTEM_SKIP`](crate::runner::NEEDS_FILESYSTEM_SKIP), never silently dropped.
+    pub source_tree: Option<Arc<dyn crate::source_tree::SourceTree>>,
     /// A host and index standing in for the embedded ones. Test seam; not part of the supported
     /// API.
     #[doc(hidden)]
     pub component_injection: Option<ComponentInjection>,
+}
+
+// Written by hand because rayon's `ThreadPool` does not implement `Debug`; it is reported as its
+// thread count so the rest of the struct keeps the derived shape.
+impl fmt::Debug for RunOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunOptions")
+            .field("timings", &self.timings)
+            .field("no_cache", &self.no_cache)
+            .field("jobs", &self.jobs)
+            .field("exclude", &self.exclude)
+            .field("force_exclude", &self.force_exclude)
+            .field("fix_generated", &self.fix_generated)
+            .field("generated", &self.generated)
+            .field("explicit_config", &self.explicit_config)
+            .field("config_resolver", &self.config_resolver)
+            .field("externally_linted_languages", &self.externally_linted_languages)
+            .field("only", &self.only)
+            .field("skip", &self.skip)
+            .field("on_missing", &self.on_missing)
+            .field("install", &self.install)
+            .field("root", &self.root)
+            .field("context", &self.context)
+            .field("pool", &self.pool.as_ref().map(|pool| pool.current_num_threads()))
+            .field("component_injection", &self.component_injection)
+            .finish()
+    }
 }
 
 /// Per-engine debug record for one file. Collected only when debug output is
@@ -341,6 +419,14 @@ pub struct LintRun {
     /// The downloadable engine components the run needed: which it used, which it installed, and
     /// which it could not use. Empty for a run that needed none.
     pub components: ComponentsReport,
+    /// What [`RunOptions::timings`] collected for this run, or `None` when the
+    /// caller did not ask.
+    ///
+    /// Per run rather than per process, so overlapping runs report only their own
+    /// (ADR 0084). The process collector ([`crate::timings::enable`] /
+    /// [`crate::timings::take`]) stays for a caller that times phases outside any
+    /// run, as the CLI does.
+    pub timings: Option<TimingsReport>,
 }
 
 /// A complete format run: the per-file results plus what discovery pruned.
@@ -385,11 +471,15 @@ pub struct FormatRun {
     /// The downloadable engine components the run needed: which it used, which it installed, and
     /// which it could not use. Empty for a run that needed none.
     pub components: ComponentsReport,
+    /// What [`RunOptions::timings`] collected for this run; see [`LintRun::timings`].
+    pub timings: Option<TimingsReport>,
 }
 
 /// One file the formatter could not process, and why.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::FormatErrorView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::FormatErrorView"))]
 pub struct FormatError {
     /// File that could not be formatted.
     pub path: PathBuf,
@@ -404,9 +494,22 @@ pub struct FormatError {
 /// change to the other.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(into = "super::kinds::LintErrorView")]
+#[cfg_attr(feature = "schemars", schemars(with = "super::kinds::LintErrorView"))]
+#[non_exhaustive]
 pub struct LintError {
     /// File that could not be linted.
     pub path: PathBuf,
     /// The engine's error, already flattened to a message.
     pub message: String,
+}
+
+impl LintError {
+    /// A failure to lint `path`, with the engine's flattened error `message`.
+    pub fn new(path: impl Into<PathBuf>, message: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            message: message.into(),
+        }
+    }
 }

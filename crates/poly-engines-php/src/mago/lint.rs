@@ -150,17 +150,11 @@ fn lint_in(
     for error in program.errors {
         let mago_span = error.span();
         let span = convert_span(mago_span, &file);
-        diags.push(Diagnostic {
-            engine: "mago".to_string(),
-            code: Some(parse_error_code(error)),
-            severity: Severity::Error,
-            title: error.to_string(),
-            description: None,
-            span: Some(span),
-            url: None,
-            fix: vec![],
-            metadata: Default::default(),
-        });
+        diags.push(
+            Diagnostic::new("mago", Severity::Error, error.to_string())
+                .with_code(parse_error_code(error))
+                .with_span(span),
+        );
     }
 
     let plan = plan_for(plans, cfg)?;
@@ -181,17 +175,14 @@ fn lint_in(
             .or_else(|| issue.notes.first())
             .map(ToString::to_string);
 
-        diags.push(Diagnostic {
-            engine: "mago".to_string(),
-            code: issue.code.clone(),
-            severity,
-            title: issue.message.to_string(),
-            description,
-            span,
-            url: issue.link.clone(),
-            fix,
-            metadata: Default::default(),
-        });
+        diags.push(
+            Diagnostic::new("mago", severity, issue.message.to_string())
+                .with_code(issue.code.clone())
+                .with_description(description)
+                .with_span(span)
+                .with_url(issue.link.clone())
+                .with_fix(fix),
+        );
     }
 
     Ok(diags)
@@ -383,11 +374,7 @@ fn extract_safe_fixes(issue: &mago_reporting::Issue, file_id: mago_database::fil
                 return None;
             }
             let replacement = String::from_utf8(e.new_text.clone()).ok()?;
-            Some(Edit {
-                start_byte: start,
-                end_byte: end,
-                replacement,
-            })
+            Some(Edit::new(start, end, replacement))
         })
         .collect()
 }

@@ -26,8 +26,11 @@
 //! [`file_context`]: crate::engine::Engine::file_context
 //! [`lint_cache_salt`]: crate::engine::Engine::lint_cache_salt
 
+use std::borrow::Cow;
+
 use poly_cache::{
-    ContentDigest, FileStat, Namespace, PathKey, PlanKey, Record, ResultCache, Segment, StatIndex, Verdict,
+    CacheStore, ContentDigest, FileStat, LocalFastPath, Namespace, PathKey, PlanKey, Record, Segment, StatIndex,
+    Verdict,
 };
 use poly_engine_api::desc::hooks;
 use rustc_hash::FxHashMap;
@@ -40,7 +43,7 @@ use crate::engine::{Diagnostic, SourceFile};
 use crate::language::Language;
 
 use super::plan::{EnginePlan, RunPlan, provides_language_lint};
-use super::skips::{SizeLimits, SkippedFile, Withdrawal};
+use super::skips::{NEEDS_FILESYSTEM_SKIP, SizeLimits, SkippedFile, Withdrawal};
 use super::types::LintResult;
 use crate::filter::suppressed::SuppressedDiagnostic;
 
@@ -60,7 +63,7 @@ enum VouchedBy {
 }
 
 pub(super) struct FastPath<'a> {
-    cache: &'a ResultCache,
+    local: &'a LocalFastPath,
     index: &'a StatIndex,
     tally: Tally,
     /// Per config id, each planned language's scope and engines. Nested so a
@@ -152,12 +155,12 @@ pub(super) struct Probe<'a> {
     keys: Vec<PlanKey>,
     /// The path's record whatever plan wrote it: its segments are reused by engine key, and kept
     /// beside this run's when it is recorded, so a narrowed run (`--only`) evicts nothing.
-    prior: Option<&'a Record>,
+    prior: Option<Cow<'a, Record>>,
 }
 
 /// A record that answers for a file, and where each planned engine's segment sits in it.
 pub(super) struct Hit<'a> {
-    record: &'a Record,
+    record: Cow<'a, Record>,
     /// Per planned engine, the index of its segment, when the record was written by another plan
     /// (a narrowed run's record holding the full run's segments, or the reverse); `None` when the
     /// record's own plan was this one, so its leading segments are this plan's in order.
@@ -170,7 +173,7 @@ impl std::ops::Deref for Hit<'_> {
     type Target = Record;
 
     fn deref(&self) -> &Record {
-        self.record
+        self.record.as_ref()
     }
 }
 
@@ -202,7 +205,7 @@ impl<'a> FastPath<'a> {
     /// `flags(config_id)` supplies the per-config run switches that change a
     /// verdict without changing any engine.
     pub(super) fn new(
-        cache: &'a ResultCache,
+        cache: &'a dyn CacheStore,
         namespace: Namespace,
         plan: &'a RunPlan,
         flags: &dyn Fn(usize) -> u8,
@@ -212,6 +215,7 @@ impl<'a> FastPath<'a> {
         if !cache.enabled() {
             return None;
         }
+        let local = cache.local()?;
         let mut slots: Vec<FxHashMap<Language, Slot<'a>>> = Vec::new();
         for ((config_id, language), engines) in plan.iter() {
             let mut scope = PlanKey::builder(namespace);
@@ -239,8 +243,8 @@ impl<'a> FastPath<'a> {
             );
         }
         Some(Self {
-            cache,
-            index: cache.stat_index(namespace),
+            local,
+            index: local.stat_index(namespace),
             tally: Tally::default(),
             slots,
             limits,
@@ -284,11 +288,11 @@ impl<'a> FastPath<'a> {
 
     /// The stat and keys for `file`, without consulting the index.
     pub(super) fn probe(&self, file: &DiscoveredFile) -> Option<Probe<'a>> {
-        let stat = self.cache.file_stat(&file.path).ok()?;
+        let stat = self.local.file_stat(&file.path).ok()?;
         let slot = self.slot(file)?;
         let mut keys = Vec::with_capacity(slot.bases.len());
         Self::engine_keys(slot, file, &FileContent::new(file), &mut keys);
-        let path = self.cache.path_key(&file.path);
+        let path = self.local.path_key(&file.path);
         let prior = self.index.get(&path);
         Some(Probe {
             path,
@@ -323,7 +327,7 @@ impl<'a> FastPath<'a> {
     }
 
     pub(super) fn resolve(&self, file: &DiscoveredFile) -> Resolution<'a> {
-        let Ok(stat) = self.cache.file_stat(&file.path) else {
+        let Ok(stat) = self.local.file_stat(&file.path) else {
             return Resolution::Unavailable;
         };
         let Some(slot) = self.slot(file) else {
@@ -337,9 +341,9 @@ impl<'a> FastPath<'a> {
         {
             return Resolution::Unavailable;
         }
-        let path = self.cache.path_key(&file.path);
+        let path = self.local.path_key(&file.path);
         let raw = self.index.get(&path);
-        let prior = raw.filter(|record| record.answers(&slot.scope));
+        let prior = raw.as_ref().filter(|record| record.answers(&slot.scope));
         let content = FileContent::new(file);
         let vouched = KEY_SCRATCH.with_borrow_mut(|keys| {
             Self::engine_keys(slot, file, &content, keys);
@@ -375,10 +379,10 @@ impl<'a> FastPath<'a> {
         content: &FileContent,
         path: PathKey,
         stat: &FileStat,
-        prior: Option<&'a Record>,
+        prior: Option<&Cow<'a, Record>>,
         keys: &[PlanKey],
     ) -> Option<(Hit<'a>, VouchedBy)> {
-        let record = prior?;
+        let record = prior?.as_ref();
         let order = if record.has_keys(keys) {
             if self.whole_plan && record.segments.len() != keys.len() {
                 return None;
@@ -394,7 +398,7 @@ impl<'a> FastPath<'a> {
             )
         };
         let hit = Hit {
-            record,
+            record: prior?.clone(),
             order,
             planned: keys.len(),
         };
@@ -450,7 +454,7 @@ impl<'a> FastPath<'a> {
     pub(super) fn record(&self, probe: &Probe, bytes: &[u8], outcome: Outcome) {
         let digest = ContentDigest::of(bytes);
         if !self.whole_plan
-            && let Some(prior) = probe.prior
+            && let Some(prior) = probe.prior.as_deref()
             && prior.digest == digest
             && (prior.verdict == Verdict::Binary) == (outcome.verdict == Verdict::Binary)
             && prior.replayable == outcome.replayable
@@ -495,7 +499,7 @@ impl<'a> FastPath<'a> {
         let record = if self.whole_plan {
             record
         } else {
-            record.merged(probe.prior)
+            record.merged(probe.prior.as_deref())
         };
         self.index.put(probe.path, record);
     }
@@ -529,7 +533,7 @@ impl Probe<'_> {
     /// The recorded output of each engine that is still valid for `bytes`:
     /// the same bytes, produced under the same engine key, by whichever plan recorded it.
     pub(super) fn reusable(&self, bytes: &[u8]) -> Vec<Option<&[u8]>> {
-        let Some(prior) = self.prior else {
+        let Some(prior) = self.prior.as_deref() else {
             return Vec::new();
         };
         if prior.digest != ContentDigest::of(bytes) {
@@ -580,8 +584,9 @@ pub(super) fn encode_payload(diagnostics: &[Diagnostic]) -> Vec<u8> {
 
 /// Persist the verdicts recorded this run. Failing to is never the run's failure:
 /// the next run simply finds fewer records.
-pub(super) fn flush_stat_indexes(cache: &ResultCache) {
-    if let Err(error) = cache.flush_stat_indexes() {
+pub(super) fn flush_stat_indexes(cache: &dyn CacheStore) {
+    let Some(local) = cache.local() else { return };
+    if let Err(error) = local.flush_stat_indexes() {
         tracing::warn!("failed to store the stat index: {error:#}");
     }
 }
@@ -590,6 +595,12 @@ pub(super) fn flush_stat_indexes(cache: &ResultCache) {
 /// it does not.
 pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_linted: &[Language]) -> Option<String> {
     let engine_plans = plan.engines(f.config_id, &f.language);
+    // A run over an in-memory tree planned no engine that can read a path only it holds. Say so
+    // before "no lint rules": poly does have rules for the language, it just cannot reach a path
+    // this run does not have (ADR 0102).
+    if plan.fs_withdrawn(f.config_id, &f.language) {
+        return Some(NEEDS_FILESYSTEM_SKIP.to_owned());
+    }
     // A language nothing holds rules for is not a clean file: the cross-cutting
     // backends still run and can still report findings, but no rule in this run
     // knows the language, so the file must not be counted as linted.

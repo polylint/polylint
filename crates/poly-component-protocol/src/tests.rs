@@ -125,6 +125,21 @@ fn diagnostic(full: bool) -> WireDiagnostic {
         } else {
             BTreeMap::new()
         },
+        fixes: if full {
+            vec![WireFix {
+                applicability: WireApplicability::Unsafe,
+                description: Some("remove it".into()),
+                edits: vec![WireEdit {
+                    start_byte: 1,
+                    end_byte: 2,
+                    replacement: String::new(),
+                }],
+            }]
+        } else {
+            vec![]
+        },
+        rule_id: None,
+        fingerprint: None,
     }
 }
 
@@ -668,6 +683,40 @@ fn a_declined_project_fails_to_decode_in_a_host_that_predates_declines() {
     .unwrap();
     let older: OlderResponse = rmp_serde::from_slice(&checked).expect("an older host decodes a check that ran");
     assert_eq!(older.result, Ok(OlderPayload::Project(project_findings())));
+}
+
+/// A component built before `fixes` existed sends a finding one element short; the host reads it as
+/// a finding with no alternative fixes, and `fix` as its one safe fix.
+#[test]
+fn a_finding_without_fixes_decodes_as_having_none() {
+    #[derive(serde::Serialize)]
+    struct OlderDiagnostic {
+        engine: Option<String>,
+        code: Option<String>,
+        severity: WireSeverity,
+        title: String,
+        description: Option<String>,
+        span: Option<WireSpan>,
+        url: Option<String>,
+        fix: Vec<WireEdit>,
+        metadata: BTreeMap<String, String>,
+    }
+    let older = diagnostic(true);
+    let bytes = rmp_serde::to_vec(&OlderDiagnostic {
+        engine: older.engine.clone(),
+        code: older.code.clone(),
+        severity: older.severity,
+        title: older.title.clone(),
+        description: older.description.clone(),
+        span: older.span,
+        url: older.url.clone(),
+        fix: older.fix.clone(),
+        metadata: older.metadata.clone(),
+    })
+    .unwrap();
+    let decoded: WireDiagnostic = rmp_serde::from_slice(&bytes).expect("a shorter finding decodes");
+    assert!(decoded.fixes.is_empty());
+    assert_eq!(decoded.fix, older.fix);
 }
 
 /// v3 encodes requests and responses positionally: no field name is on the wire, only the variant

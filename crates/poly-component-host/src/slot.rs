@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration;
 
 use anyhow::Context;
 use poly_component_protocol::{
@@ -50,6 +51,28 @@ pub enum SlotStatus {
     Failed(String),
 }
 
+/// How many times a failed load is retried, and how long to wait between attempts.
+///
+/// The default, [`RetryPolicy::NONE`], attempts a load once and remembers the failure, which is
+/// what a run wants: a component that cannot load is a condition a retry does not change, and
+/// every later use reports the same message instead of paying the load again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RetryPolicy {
+    /// Extra load attempts after the first. Zero, the default, retries nothing, so at most
+    /// `retries + 1` attempts are made for one connection.
+    pub retries: u32,
+    /// How long to wait between two attempts; zero retries immediately.
+    pub delay: Duration,
+}
+
+impl RetryPolicy {
+    /// One attempt, a failure remembered.
+    pub const NONE: Self = Self {
+        retries: 0,
+        delay: Duration::ZERO,
+    };
+}
+
 enum State {
     Unloaded,
     Ready(Arc<Connection>),
@@ -63,6 +86,7 @@ pub struct ComponentSlot {
     component_id: String,
     expected: Option<Describe>,
     init: InitParams,
+    retry: RetryPolicy,
     loader: Loader,
     state: Mutex<State>,
 }
@@ -79,17 +103,20 @@ impl std::fmt::Debug for ComponentSlot {
 impl ComponentSlot {
     /// A slot that runs `loader` on first use. When `expected` is set, the component's
     /// `describe()` must agree with it on the protocol and the engines (the index the host answered
-    /// static questions from); the component version is not compared.
+    /// static questions from); the component version is not compared. `retry` bounds how often a
+    /// failed load is attempted.
     pub fn lazy(
         component_id: impl Into<String>,
         expected: Option<Describe>,
         init: InitParams,
+        retry: RetryPolicy,
         loader: impl Fn() -> anyhow::Result<Arc<dyn ComponentTransport>> + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             component_id: component_id.into(),
             expected,
             init,
+            retry,
             loader: Box::new(loader),
             state: Mutex::new(State::Unloaded),
         })
@@ -102,7 +129,9 @@ impl ComponentSlot {
         init: InitParams,
         transport: Arc<dyn ComponentTransport>,
     ) -> Arc<Self> {
-        Self::lazy(component_id, expected, init, move || Ok(Arc::clone(&transport)))
+        Self::lazy(component_id, expected, init, RetryPolicy::NONE, move || {
+            Ok(Arc::clone(&transport))
+        })
     }
 
     /// A slot that has already failed with `reason`; every use reports it.
@@ -112,6 +141,7 @@ impl ComponentSlot {
             component_id: component_id.into(),
             expected: None,
             init: InitParams::default(),
+            retry: RetryPolicy::NONE,
             loader: Box::new(|| anyhow::bail!("component is unavailable")),
             state: Mutex::new(State::Failed(reason)),
         })
@@ -136,7 +166,12 @@ impl ComponentSlot {
     /// The live connection, loading the component on the first call.
     ///
     /// Concurrent first calls serialise on the load, so it happens once. A failed load is
-    /// remembered: later calls return the same message without retrying.
+    /// remembered: later calls return the same message without retrying, unless the slot was
+    /// built with a [`RetryPolicy`], which bounds how many attempts one call makes. A panic while
+    /// loading is a failure like any other and is retried no further than that bound.
+    ///
+    /// A connection is never forgotten: after [`ComponentSlot::reset`] a failed slot loads again,
+    /// but a ready one keeps its connection.
     ///
     /// # Errors
     ///
@@ -148,14 +183,21 @@ impl ComponentSlot {
             State::Failed(reason) => anyhow::bail!("{reason}"),
             State::Unloaded => {}
         }
-        // A panic while loading is a load failure too: remembered, never retried with a second Init.
-        let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.load())).unwrap_or_else(|payload| {
-            Err(anyhow::anyhow!(
-                "loading component `{}` panicked: {}",
-                self.component_id,
-                poly_engine_api::engine_guard::panic_message(payload.as_ref())
-            ))
-        });
+        // The load, every attempt and the delay between them happen under the state lock, so a
+        // second caller waits for this one's answer instead of starting a load of its own.
+        let mut retried = 0;
+        let loaded = loop {
+            match self.try_load() {
+                Ok(connection) => break Ok(connection),
+                Err(_) if retried < self.retry.retries => {
+                    retried += 1;
+                    if !self.retry.delay.is_zero() {
+                        std::thread::sleep(self.retry.delay);
+                    }
+                }
+                Err(error) => break Err(error),
+            }
+        };
         match loaded {
             Ok(connection) => {
                 let connection = Arc::new(connection);
@@ -168,6 +210,31 @@ impl ComponentSlot {
                 anyhow::bail!("{reason}")
             }
         }
+    }
+
+    /// One load attempt; a panic is turned into the failure it is, never propagated to a caller.
+    fn try_load(&self) -> anyhow::Result<Connection> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.load())).unwrap_or_else(|payload| {
+            Err(anyhow::anyhow!(
+                "loading component `{}` panicked: {}",
+                self.component_id,
+                poly_engine_api::engine_guard::panic_message(payload.as_ref())
+            ))
+        })
+    }
+
+    /// Return a failed slot to unloaded, so the next use loads the component again.
+    ///
+    /// A ready slot is left alone: its connection is live and dropping it would not unload the
+    /// component, only make the next call load a second copy. An unloaded slot is already reset.
+    /// Returns whether this call reset anything.
+    pub fn reset(&self) -> bool {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if matches!(&*state, State::Failed(_)) {
+            *state = State::Unloaded;
+            return true;
+        }
+        false
     }
 
     fn load(&self) -> anyhow::Result<Connection> {
@@ -258,6 +325,9 @@ impl Connection {
     /// A component that does not know the request is left alone: it has no run memos this host
     /// could reach, and that is no reason to fail the run.
     fn enter_run(&self) -> anyhow::Result<()> {
+        // A stopped run starts no further component call; one already in flight is bounded by the
+        // sidecar timeout (ADR 0100).
+        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
         let current = run_epoch();
         if self.announced_run.load(Ordering::Acquire) == current {
             return Ok(());
@@ -281,6 +351,11 @@ impl Connection {
     }
 
     fn send(&self, request: &Request, body: &[u8]) -> Result<Payload, CallFailure> {
+        // A stop observed between calls must not dispatch another request (registration, the
+        // engine call, the retry or the run announcement); one already in flight is bounded by the
+        // sidecar timeout. The check runs before dispatch, so the in-flight rule is unchanged.
+        poly_config::run_context::check_stopped()
+            .map_err(|stopped| CallFailure::Transport(anyhow::Error::new(stopped)))?;
         let header = encode_request(request).map_err(|e| CallFailure::Transport(e.into()))?;
         let bytes = self.transport.call(&header, body).map_err(|e| {
             CallFailure::Transport(e.context(format!("component call {} failed", request.variant_name())))

@@ -5,11 +5,12 @@
 
 use super::batch::BatchPrefill;
 use super::ctx::FormatCtx;
-use super::lint_pass::lint_content;
+use super::lint_pass::{PassInputs, lint_content};
 use super::plan::EnginePlan;
 use super::*;
 use crate::engine::{Diagnostic, FormatOutput, SourceFile};
 use crate::language::Language;
+use poly_cache::ResultCache;
 
 #[test]
 fn cache_write_policy_skips_cheap_results() {
@@ -191,17 +192,7 @@ mod panic_containment {
     }
 
     fn finding() -> Diagnostic {
-        Diagnostic {
-            engine: "panicking-parser".to_owned(),
-            code: Some("T001".to_owned()),
-            severity: Severity::Warning,
-            title: "a real finding".to_owned(),
-            description: None,
-            url: None,
-            span: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }
+        Diagnostic::new("panicking-parser", Severity::Warning, "a real finding").with_code("T001".to_owned())
     }
 
     fn plans() -> Vec<EnginePlan> {
@@ -239,10 +230,13 @@ mod panic_containment {
             &discovered(&bad),
             &plans(),
             TRIGGER,
-            false,
             &[],
-            false,
-            &LintPrefill::default(),
+            PassInputs {
+                collect_debug: false,
+                keep: false,
+                prefilled: &LintPrefill::default(),
+                timings: None,
+            },
         )
         .expect_err("a panicking backend must surface as an error, not unwind");
 
@@ -266,6 +260,8 @@ mod panic_containment {
         let limits = SizeLimits::default();
         let prefilled = BatchPrefill::default();
         let ctx = FormatCtx {
+            events: None,
+            timings: None,
             plan: &plan,
             cache: &cache,
             write: false,
@@ -301,10 +297,13 @@ mod panic_containment {
                     &discovered(&directory.path().join(name)),
                     &plans,
                     content,
-                    false,
                     &[],
-                    false,
-                    &LintPrefill::default(),
+                    PassInputs {
+                        collect_debug: false,
+                        keep: false,
+                        prefilled: &LintPrefill::default(),
+                        timings: None,
+                    },
                 )
             })
             .collect();
@@ -336,17 +335,7 @@ mod lint_batching {
     }
 
     fn finding(title: &str) -> Diagnostic {
-        Diagnostic {
-            engine: "batching".to_owned(),
-            code: Some("B001".to_owned()),
-            severity: Severity::Warning,
-            title: title.to_owned(),
-            description: None,
-            url: None,
-            span: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }
+        Diagnostic::new("batching", Severity::Warning, title.to_owned()).with_code("B001".to_owned())
     }
 
     impl Engine for BatchingStub {
@@ -465,10 +454,13 @@ mod lint_batching {
                 &files[index],
                 &plans(&batches),
                 contents[index].1,
-                false,
                 &[],
-                false,
-                &prefilled,
+                PassInputs {
+                    collect_debug: false,
+                    keep: false,
+                    prefilled: &prefilled,
+                    timings: None,
+                },
             )
             .expect("lint")
             .diagnostics
@@ -476,6 +468,34 @@ mod lint_batching {
         assert_eq!(titles(&lint(0)), ["batched"]);
         assert_eq!(titles(&lint(1)), ["batched"]);
         assert_eq!(titles(&lint(2)), ["per-file"], "a declined member must still be linted");
+    }
+
+    /// A file several batching engines cover is one examined file, not one
+    /// per engine: the cancellation checkpoint reports files examined.
+    #[test]
+    fn two_batching_engines_over_the_same_files_count_each_file_once() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files: Vec<DiscoveredFile> = ["a.sh", "b.sh"]
+            .iter()
+            .map(|name| {
+                let path = directory.path().join(name);
+                std::fs::write(&path, "echo hi\n").expect("write fixture");
+                discovered(&path)
+            })
+            .collect();
+        let batches = Arc::new(AtomicUsize::new(0));
+        let mut engines = plans(&batches);
+        engines.extend(plans(&batches));
+        let plan = RunPlan::serving(0, Language::Shell, engines);
+        let pending: Vec<PendingLint> = files.iter().map(|file| (file, None)).collect();
+        let prefilled = prefill_lint(&pending, &plan, &SizeLimits::default());
+
+        assert_eq!(batches.load(Ordering::SeqCst), 2, "one batch per engine");
+        assert_eq!(
+            prefilled.examined.len(),
+            2,
+            "two engines over two files examined two files, not four engine-file pairs"
+        );
     }
 
     /// The mis-attribution guard: an entry is only the answer for the content it
@@ -501,10 +521,13 @@ mod lint_batching {
             &files[0],
             &plans(&batches),
             "echo \"$1\"\n",
-            false,
             &[],
-            false,
-            &prefilled,
+            PassInputs {
+                collect_debug: false,
+                keep: false,
+                prefilled: &prefilled,
+                timings: None,
+            },
         )
         .expect("lint");
         assert_eq!(titles(&pass.diagnostics), ["per-file"]);
@@ -574,10 +597,13 @@ mod shared_parse {
             &rust_file(),
             &plans(),
             content,
-            false,
             &[],
-            false,
-            &LintPrefill::default(),
+            PassInputs {
+                collect_debug: false,
+                keep: false,
+                prefilled: &LintPrefill::default(),
+                timings: None,
+            },
         )
         .expect("lint")
         .diagnostics
@@ -647,6 +673,7 @@ mod lint_cache_salt {
     use super::*;
     use crate::config::{EngineConfig, GlobalDefaults};
     use crate::engine::{Capabilities, Engine, Severity};
+    use crate::filter::PerFileIgnores;
     use crate::filter::SeverityRemap;
     use poly_engine_api::desc::hooks;
 
@@ -695,17 +722,9 @@ mod lint_cache_salt {
 
         fn lint(&self, src: &SourceFile, _cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
             self.lints.fetch_add(1, Ordering::SeqCst);
-            Ok(vec![Diagnostic {
-                engine: "sibling-reader".to_owned(),
-                code: Some("S001".to_owned()),
-                severity: Severity::Warning,
-                title: sibling(&src.path),
-                description: None,
-                url: None,
-                span: None,
-                fix: Vec::new(),
-                metadata: BTreeMap::new(),
-            }])
+            Ok(vec![
+                Diagnostic::new("sibling-reader", Severity::Warning, sibling(&src.path)).with_code("S001".to_owned()),
+            ])
         }
     }
 
@@ -787,9 +806,12 @@ mod lint_cache_salt {
                 .map_or(Resolution::Unavailable, |fast| fast.resolve(&self.file));
             let prefilled = LintPrefill::default();
             let ctx = LintCtx {
+                events: None,
+                timings: None,
                 plan: &plan,
                 fix: false,
                 fix_generated: false,
+                unsafe_fixes: false,
                 collect_debug: false,
                 setup: &setup,
                 externally_linted: &[],

@@ -1,4 +1,3 @@
-
 [discovery]
 exclude = [
   "node_modules/**",
@@ -52,7 +51,6 @@ exclude = [
 
 [hooks]
 stages = ["pre-commit"]
-
 
 # Each file-scoped builtin inherits `[discovery] exclude`; these lists carry only
 # what is specific to the hook.
@@ -206,7 +204,6 @@ run = "mise run check:deps"
 files = ["Cargo.lock", "deny.toml"]
 workspace = true
 
-
 [lint.typos]
 enabled = true
 
@@ -226,7 +223,6 @@ extend_exclude = ["crates/poly-engines-typos/tests/typos.rs"]
 
 [lint.markdown.rumdl]
 disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
-
 
 [lint.uncomment]
 enabled = true

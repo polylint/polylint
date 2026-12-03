@@ -24,6 +24,18 @@ fn poly(root: &Path, args: &[&str]) -> Output {
         .expect("run poly")
 }
 
+/// A `poly` invocation prepared but not run, so a test can add its own environment.
+fn poly_command(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(POLY);
+    command.args(args).env_remove("POLY_OFFLINE").current_dir(root);
+    command
+}
+
+/// Run `command` with the result cache in `cache`.
+fn run_with_cache(mut command: Command, cache: &Path) -> Output {
+    command.env("POLY_CACHE_HOME", cache).output().expect("run poly")
+}
+
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
@@ -43,6 +55,11 @@ fn top_level_help() {
 #[test]
 fn lint_help() {
     insta::assert_snapshot!("lint_help", help(&["lint", "--help"]));
+}
+
+#[test]
+fn metrics_help() {
+    insta::assert_snapshot!("metrics_help", help(&["metrics", "--help"]));
 }
 
 #[test]
@@ -249,4 +266,45 @@ fn doctor_renders_toon() {
     let output = poly(dir.path(), &["doctor", "--format", "toon"]);
     assert_ne!(output.status.code(), Some(2), "{}", stderr(&output));
     assert!(!output.stdout.is_empty());
+}
+
+/// `--log-format json` renders each log line as one JSON object; the text form keeps the
+/// human-readable line. Both leave stdout, and so the report, untouched.
+#[test]
+fn log_format_json_emits_one_object_per_log_line() {
+    let dir = repo();
+    let args = [
+        "--debug",
+        "--log-format",
+        "json",
+        "lint",
+        "--workspace",
+        "never",
+        "ok.py",
+    ];
+    // The cache stays on: a stat-index debug line is the log this test reads, and it only exists
+    // when the fast path does. The cache directory is per test.
+    let cache = tempfile::tempdir().expect("tempdir");
+    let output = run_with_cache(poly_command(dir.path(), &args), cache.path());
+    let logs: Vec<String> = stderr(&output)
+        .lines()
+        .filter(|line| line.starts_with('{'))
+        .map(str::to_owned)
+        .collect();
+    assert!(!logs.is_empty(), "a debug run logs something: {}", stderr(&output));
+    for line in logs {
+        assert!(line.ends_with('}'), "one object per line: {line}");
+        assert!(line.contains("\"level\""), "the level is a field: {line}");
+        assert!(line.contains("\"target\""), "the target is a field: {line}");
+    }
+
+    let text = run_with_cache(
+        poly_command(dir.path(), &["--debug", "lint", "--workspace", "never", "ok.py"]),
+        cache.path(),
+    );
+    assert!(
+        !stderr(&text).lines().any(|line| line.starts_with('{')),
+        "the default stays text: {}",
+        stderr(&text)
+    );
 }

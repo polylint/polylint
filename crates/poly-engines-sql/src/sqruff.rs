@@ -494,32 +494,28 @@ fn toml_val_to_ini_str(v: &toml::Value) -> String {
 fn violation_to_diagnostic(violation: SQLBaseError) -> Diagnostic {
     let code_str = violation.rule_code();
     let is_parse_error = code_str == "????";
-    Diagnostic {
-        engine: "sqruff".to_string(),
-        code: if is_parse_error {
-            None
-        } else {
-            Some(code_str.to_string())
-        },
-        severity: if is_parse_error {
+    Diagnostic::new(
+        "sqruff",
+        if is_parse_error {
             Severity::Error
         } else {
             Severity::Warning
         },
-        title: violation.description.clone(),
-        description: None,
-        url: None,
-        span: if violation.line_no > 0 {
-            Some(Span {
-                start_line: violation.line_no as u32,
-                start_col: violation.line_pos as u32,
-                end_line: violation.line_no as u32,
-                end_col: violation.line_pos as u32,
-            })
-        } else {
-            None
-        },
-        fix: vec![],
-        metadata: Default::default(),
-    }
+        violation.description.clone(),
+    )
+    .with_code(if is_parse_error {
+        None
+    } else {
+        Some(code_str.to_string())
+    })
+    .with_span(if violation.line_no > 0 {
+        Some(Span {
+            start_line: violation.line_no as u32,
+            start_col: violation.line_pos as u32,
+            end_line: violation.line_no as u32,
+            end_col: violation.line_pos as u32,
+        })
+    } else {
+        None
+    })
 }

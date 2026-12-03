@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-15
-- Related: ADR 0012, ADR 0013, ADR 0018, ADR 0020, ADR 0035
+- Related: ADR 0012, ADR 0013, ADR 0018, ADR 0020, ADR 0035, ADR 0094
 
 ## Context
 
@@ -76,7 +76,7 @@ an MCP `lint` call steered by text a model read, executed whatever the repositor
   hand and named with `bin`.
 - What remains outside the model: an enabled catalog tool still runs from `PATH` and reads its own repository config
   (some tools load plugins from it); `rustup` honours a repository's `rust-toolchain.toml`; native toolchains run as
-  the user configured them. poly does not sandbox the tools it runs.
+  the user configured them. poly does not sandbox the tools it runs; ADR 0094 is the stricter mode that runs none.
 
 ## Alternatives considered
 

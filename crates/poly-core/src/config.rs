@@ -168,6 +168,28 @@ impl Config {
         Ok(poly_config::PolyConfig::load_file_with(path, resolver)?.into())
     }
 
+    /// Build a config from an already-parsed `poly.toml` table, taking the table's relative paths
+    /// and `extends` bases against `base_dir` (ADR 0020).
+    ///
+    /// Runs the same validation, v1/v2 detection and `extends` resolution as
+    /// [`load_file`](Config::load_file); see [`poly_config::PolyConfig::from_table`].
+    pub fn from_table(
+        table: toml::Table,
+        base_dir: &Path,
+        resolver: &dyn poly_config::BaseConfigResolver,
+    ) -> anyhow::Result<Config> {
+        Ok(poly_config::PolyConfig::from_table(table, base_dir, resolver)?.into())
+    }
+
+    /// [`from_table`](Config::from_table) for a TOML document string.
+    pub fn from_toml_str(
+        src: &str,
+        base_dir: &Path,
+        resolver: &dyn poly_config::BaseConfigResolver,
+    ) -> anyhow::Result<Config> {
+        Ok(poly_config::PolyConfig::from_toml_str(src, base_dir, resolver)?.into())
+    }
+
     /// Build the [`EngineConfig`] slice for a given language + engine + phase.
     ///
     /// With v2 `[engines.*]` tables present the options come from
@@ -434,6 +456,12 @@ impl Config {
     /// (ADR 0016), passed through verbatim for `RuleSelection::from_options` to
     /// parse inside the engine, along with the Go architecture rule tables
     /// (`go_forbidden_calls`, `go_forbidden_imports`, `go_layers`).
+    ///
+    /// A [`RulePackSource`](poly_config::RulePackSource) carried by the run's
+    /// [`RunContext`](poly_config::RunContext) contributes its packs here,
+    /// including a digest of their ids and content. The options table is the
+    /// engine's cache-args input, so a changed pack changes the key, and the
+    /// same table travels to a component host (ADR 0105).
     fn build_astgrep_options(&self, layers: &[&toml::Table]) -> toml::Table {
         let mut options = toml::Table::new();
         if !self.rules_dirs.is_empty() {
@@ -441,6 +469,26 @@ impl Config {
             let hash = poly_engine_api::host_hooks::astgrep_rules::rules_hash(&self.rules_dirs);
             if !hash.is_empty() {
                 options.insert("rules_hash".to_string(), toml::Value::String(hash));
+            }
+        }
+        if let Some(context) = poly_config::RunContext::current() {
+            match context.rule_packs() {
+                Ok(packs) if !packs.is_empty() => {
+                    let digest = poly_config::rule_packs::digest(packs);
+                    match packs.iter().map(toml::Value::try_from).collect::<Result<Vec<_>, _>>() {
+                        Ok(packs) => {
+                            options.insert("rule_packs".to_string(), toml::Value::Array(packs));
+                            options.insert("rule_packs_digest".to_string(), toml::Value::String(digest));
+                        }
+                        Err(error) => {
+                            options.insert("rule_packs_error".to_string(), toml::Value::String(error.to_string()));
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    options.insert("rule_packs_error".to_string(), toml::Value::String(error.to_string()));
+                }
             }
         }
         options.insert(
@@ -514,7 +562,7 @@ impl From<poly_config::PolyConfig> for Config {
             force_exclude: pc.discovery.force_exclude,
             no_prune: pc.discovery.no_prune.as_slice().to_vec(),
             generated: pc.discovery.generated,
-            max_file_size: pc.discovery.max_file_size,
+            max_file_size: poly_config::sandbox::effective_max_file_size(pc.discovery.max_file_size),
             lint: pc.lint,
             fmt: pc.fmt,
             tools: pc.tools,
