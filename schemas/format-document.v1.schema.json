@@ -65,6 +65,17 @@
     "components": {
       "description": "Downloadable engine components the run needed. Omitted when it needed none.",
       "$ref": "#/$defs/ComponentsReport"
+    },
+    "timings": {
+      "description": "Where the run's time went; see [`LintDocument::timings`].",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TimingsReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": ["schema_version", "poly_version", "results", "errors", "skipped", "summary", "verdict", "configs"],
@@ -607,6 +618,99 @@
         }
       },
       "required": ["name", "kind", "reason", "blocking"]
+    },
+    "TimingsReport": {
+      "description": "Everything `--timings` reports, for the process or for one run.",
+      "type": "object",
+      "properties": {
+        "phases": {
+          "description": "Phases in first-seen order; a phase entered more than once is summed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PhaseTiming"
+          }
+        },
+        "engines": {
+          "description": "Engines, slowest total wall first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineTimings"
+          }
+        }
+      },
+      "required": ["phases", "engines"]
+    },
+    "PhaseTiming": {
+      "description": "One phase's wall time, as the report and the `--format json` document carry it.",
+      "type": "object",
+      "properties": {
+        "phase": {
+          "description": "The phase's name, as the text block prints it.",
+          "type": "string"
+        },
+        "wall": {
+          "description": "Wall time spent in it; a phase entered more than once is summed.",
+          "$ref": "#/$defs/Duration"
+        }
+      },
+      "required": ["phase", "wall"]
+    },
+    "Duration": {
+      "type": "object",
+      "properties": {
+        "secs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "nanos": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": ["secs", "nanos"]
+    },
+    "EngineTimings": {
+      "description": "Statistics of every call one engine made in a run.",
+      "type": "object",
+      "properties": {
+        "engine": {
+          "description": "The engine's tool id.",
+          "type": "string"
+        },
+        "calls": {
+          "description": "Number of engine calls that ran (cache hits do not call the engine).",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "wall": {
+          "description": "Summed wall time of the calls.",
+          "$ref": "#/$defs/Duration"
+        },
+        "cpu": {
+          "description": "Summed CPU time of poly's own worker threads in those calls.",
+          "$ref": "#/$defs/Duration"
+        },
+        "child_cpu": {
+          "description": "Summed CPU time of the child processes those calls ran.",
+          "$ref": "#/$defs/Duration"
+        },
+        "p95": {
+          "description": "95th percentile of one call's wall time.",
+          "$ref": "#/$defs/Duration"
+        },
+        "max": {
+          "description": "The slowest call's wall time.",
+          "$ref": "#/$defs/Duration"
+        },
+        "max_file": {
+          "description": "The file the slowest call ran on.",
+          "type": "string"
+        }
+      },
+      "required": ["engine", "calls", "wall", "cpu", "child_cpu", "p95", "max", "max_file"]
     }
   }
 }
