@@ -54,6 +54,11 @@ const COVERAGE: &[(&str, Coverage)] = &[
         Excluded("CLI only for now: the MCP tools take explicit `paths`"),
     ),
     ("to", Excluded("the end of the `--changed-since` range")),
+    (
+        "report-scope",
+        Excluded("CLI only: scopes a `--changed-since` run, which the MCP tools do not take"),
+    ),
+    ("hunk-context", Excluded("widens `--report-scope hunks`")),
     ("check", Excluded("removed flag, kept hidden for its error message")),
     (
         "fail-on",
@@ -197,17 +202,21 @@ const STATE_COVERAGE: &[(&str, Reach)] = &[
     ("cache gc max-size", On("manage", "max_size")),
     ("config show format", On("info", "format")),
     (
-        "config schema output",
-        Left("writes a file; the schemas are resources under poly://schema/"),
+        "config schema kind",
+        Left("selects which schema to print; `info` exposes each under poly://schema/"),
     ),
     (
-        "config schema kind",
-        Left("picks which document's schema is printed; each is an MCP resource under poly://schema/"),
+        "config schema output",
+        Left("writes a file; the schemas are resources under poly://schema/"),
     ),
     ("config validate paths", On("info", "paths")),
     ("rules test dirs", On("info", "dirs")),
     ("rules list dirs", On("info", "dirs")),
     ("rules list format", On("info", "format")),
+    (
+        "rules list all",
+        Left("lists every engine's rules in process; `info` lists the ast-grep rule dirs it was given"),
+    ),
     ("components format", On("info", "format")),
     ("components status paths", On("info", "paths")),
     (

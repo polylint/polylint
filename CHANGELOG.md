@@ -84,6 +84,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   The run is path-scoped (the whole-project phase is skipped unless `--workspace always`). An empty range exits 0 with a
   note; outside a git repository, with an unresolvable revision or in a shallow clone missing the revision or a merge base
   it exits 2. See ADR 0091.
+- **`poly lint --changed-since <rev> --report-scope files|hunks|lines [--hunk-context N]`.** Reports only the findings in or
+  near the lines the range changed. `lines` keeps findings whose span intersects an added or modified line; `hunks` keeps
+  those overlapping a changed hunk widened by `--hunk-context` lines on each side (default 0); `files` is the unchanged
+  default. Hunks come from a zero-context diff with rename detection, so a renamed, partially edited file maps to the right
+  lines. The JSON and TOON document gains a `scope` block (`report_scope`, `hunk_context`, `out_of_scope`) and each finding
+  `in_scope: true`; findings outside the scope are counted, never dropped silently, and a run with only out-of-scope findings
+  exits 0. A finding with no location is kept and marked `scope: "project"`. `--report-scope` requires `--changed-since` and
+  conflicts with `--fix`; `--hunk-context` requires `--report-scope hunks`. Output without `--report-scope` is unchanged.
+  See ADR 0092.
 - **A `verdict` object and typed reason kinds in the `--format json` / `toon` document.** `verdict` carries `status`
   (`clean`, `findings` or `not_verified`, the outcome the exit code reports), `findings` (true even when the run is
   not verified, so errors in some files and findings in others report both) and `reasons`, each with a closed `kind`

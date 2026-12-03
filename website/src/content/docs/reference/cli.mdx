@@ -92,6 +92,31 @@ with a revision that does not resolve, or in a shallow clone that lacks the revi
 names the cause; it never falls back to processing everything. When the two revisions share no merge base in a full clone, the
 direct `<REV>..<to>` range is used and a note says so. Fix a shallow clone with `git fetch --unshallow` (or a deeper `--depth`).
 
+### Reporting by changed lines
+
+| Flag | Effect |
+| --- | --- |
+| `--report-scope <files\|hunks\|lines>` | Which findings of a `--changed-since` run are reported. `files` (the default) reports every finding in a changed file. `hunks` keeps findings that overlap a changed hunk, widened by `--hunk-context` lines on each side. `lines` keeps findings whose span intersects an added or modified line. Requires `--changed-since`; conflicts with `--fix`. |
+| `--hunk-context <N>` | Lines of context on each side of a changed hunk (default 0). Only valid with `--report-scope hunks`. |
+
+Engines still analyse whole files, so a scoped run costs the same as a `--changed-since` run; the scope only decides what is
+reported. Hunks come from a zero-context diff of each changed file with rename detection, so lines map correctly through a
+rename that also edits the file. A pure deletion has no changed line: `lines` ignores it and `hunks` takes the lines on either
+side, widened by the context.
+
+Findings outside the scope are counted, not hidden. The JSON and TOON document gains a `scope` block and every reported
+finding carries `in_scope: true`. A finding near a changed line is in scope; that is not a claim the change introduced it.
+
+```json
+{ "scope": { "report_scope": "lines", "hunk_context": 0, "out_of_scope": 3 } }
+```
+
+A finding with no location (a project-level check) is kept and marked `"scope": "project"`. A run whose findings are all out
+of scope exits `0` with a non-zero `out_of_scope`. Findings of the whole-project phase (`--workspace always`) are not scoped.
+A file that was only renamed, is binary or was deleted has no hunks, so its located findings are out of scope. Without
+`--report-scope` the output is unchanged. See
+[ADR 0092](https://github.com/polylint/polylint/blob/main/adrs/0092-report-scope-filters-findings-by-changed-lines.md).
+
 ### Run-scoped overrides
 
 | Flag | Effect |

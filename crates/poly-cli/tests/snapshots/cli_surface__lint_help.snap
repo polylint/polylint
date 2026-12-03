@@ -91,6 +91,43 @@ Options:
           overriding that option; without it the option keeps its meaning. A fix an engine only
           suggests is never applied. A finding offers alternative fixes: at most one is applied.
 
+  -q, --quiet
+          Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
+          detail printed beneath it.
+          
+          Every count and reason stays — the summary still reports how many files were linted, how
+          many were skipped and why, and what discovery excluded. Only the itemised list of paths
+          goes away. Findings still print and exit codes are unchanged. No effect on the `--format
+          json`/`toon` document. Also silences poly's info-level notices on stderr (a recipe tool's
+          download and run progress); warnings still print. Mutually exclusive with `--verbose` and
+          `--debug`.
+
+      --report-scope <SCOPE>
+          Which findings of a `--changed-since` run are reported.
+          
+          `files` (the default) reports every finding in a changed file. `hunks` keeps the findings
+          that overlap a changed hunk, widened by `--hunk-context` lines on each side. `lines` keeps
+          the findings whose span intersects an added or modified line. Engines still analyse whole
+          files; the rest are not reported but counted as `out_of_scope` in the `scope` block of the
+          JSON and TOON document, and each reported finding carries `in_scope: true`. A finding with
+          no location is kept and marked `scope: "project"`. A pure deletion has no changed line:
+          `lines` ignores it, `hunks` takes the lines on either side. Findings of the whole-project
+          phase (`--workspace always`) are not scoped.
+
+          Possible values:
+          - files: Every finding in a changed file (what `--changed-since` alone does)
+          - hunks: Findings that overlap a changed hunk, widened by `--hunk-context` lines on each
+            side
+          - lines: Findings whose span intersects an added or modified line
+
+      --hunk-context <N>
+          Lines of context on each side of a changed hunk (`--report-scope hunks`, default 0)
+
+  -v, --verbose
+          Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and
+          list every skipped file instead of the first few. For `--format json`/`toon` the findings
+          are always fully structured, so this only lifts the cap on the skip note printed to stderr
+
       --changed-since <REV>
           Only process the files changed since this revision: those changed between `merge-base(REV,
           --to)` and `--to` (default `HEAD`), kept only where normal discovery would reach them
@@ -103,30 +140,22 @@ Options:
           instead of processing everything. The run is path-scoped, so the whole-project phase is
           skipped unless `--workspace always` is given.
 
-  -q, --quiet
-          Trim `pretty` output to the findings and the summary: drop the per-file discovery and skip
-          detail printed beneath it.
-          
-          Every count and reason stays — the summary still reports how many files were linted, how
-          many were skipped and why, and what discovery excluded. Only the itemised list of paths
-          goes away. Findings still print and exit codes are unchanged. No effect on the `--format
-          json`/`toon` document. Also silences poly's info-level notices on stderr (a recipe tool's
-          download and run progress); warnings still print. Mutually exclusive with `--verbose` and
-          `--debug`.
-
-      --to <REV>
-          End of the `--changed-since` range (default `HEAD`)
-
-  -v, --verbose
-          Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and
-          list every skipped file instead of the first few. For `--format json`/`toon` the findings
-          are always fully structured, so this only lifts the cap on the skip note printed to stderr
-
       --debug
           Emit debug data: per-engine cache hit/miss and timing (shown in `pretty`, attached to
           `json`/`toon`), and raise log verbosity to `debug` on stderr.
           
           The top of the verbosity ladder, so it implies `--verbose`.
+
+      --sandbox
+          Sandbox mode: nothing from the repository decides what runs or what is fetched. Implies
+          `--offline`; starts no subprocess (native tools, catalog tools, recipes, whole-project
+          tools and hooks do not run and their files are skipped with the reason `sandbox`); refuses
+          remote `extends` and local ones outside the checkout; treats every repository as
+          untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`, which a repository
+          config cannot loosen. Also set by `POLY_SANDBOX=1`
+
+      --to <REV>
+          End of the `--changed-since` range (default `HEAD`)
 
       --format <FORMAT>
           Output format
@@ -141,14 +170,6 @@ Options:
 
       --no-cache
           Disable the result cache
-
-      --sandbox
-          Sandbox mode: nothing from the repository decides what runs or what is fetched. Implies
-          `--offline`; starts no subprocess (native tools, catalog tools, recipes, whole-project
-          tools and hooks do not run and their files are skipped with the reason `sandbox`); refuses
-          remote `extends` and local ones outside the checkout; treats every repository as
-          untrusted; and applies the caps `POLY_MAX_FILE_SIZE` and `POLY_JOBS`, which a repository
-          config cannot loosen. Also set by `POLY_SANDBOX=1`
 
   -j, --jobs <JOBS>
           Number of parallel jobs (default: all logical cores)
