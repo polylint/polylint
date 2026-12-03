@@ -37,6 +37,7 @@ mod tools;
 pub mod trust;
 mod typos_native;
 pub mod v2;
+pub mod worker_budget;
 
 use merge::merge_tables;
 
@@ -61,6 +62,7 @@ pub use source::{ConfigSource, FsConfigSource};
 pub use tools::{InstallPolicy, ToolConfig, ToolsConfig};
 pub use typos_native::TyposNative;
 use typos_native::resolve_typos_native;
+pub use worker_budget::{JOBS_ENV, WorkerBudget, WorkerSlots};
 
 /// The config file name poly discovers. A single-element list so the discovery
 /// loops that iterate it stay unchanged if more names are ever added.

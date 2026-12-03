@@ -4,7 +4,8 @@
 //! makes one run per process. A process that starts many runs (`poly mcp`, an editor integration,
 //! concurrent hook runs) needs each run to carry its own. A [`RunContext`] is that carrier: build
 //! one with [`RunContext::builder`], hand it to the run, and every read below the runner answers
-//! it instead of the statics.
+//! it instead of the statics. The context also carries the worker budget its pools share
+//! ([`RunContextBuilder::workers`], ADR 0103).
 //!
 //! The context travels as a thread-local, like the run root (ADR 0073), because the engine
 //! methods carry no run context. The runner pins it on every worker of a pool it dedicates to the
@@ -29,6 +30,7 @@ use std::sync::Arc;
 use crate::merge::merge_tables;
 use crate::run_control::{RunControl, Stopped};
 use crate::trust::TrustMode;
+use crate::worker_budget::WorkerBudget;
 
 thread_local! {
     static PINNED: RefCell<Option<Arc<RunContext>>> = const { RefCell::new(None) };
@@ -58,6 +60,7 @@ pub struct RunContext {
     trust: TrustMode,
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
+    worker_budget: Option<Arc<WorkerBudget>>,
     control: RunControl,
     extensions: Extensions,
 }
@@ -90,13 +93,16 @@ impl Extensions {
 impl RunContext {
     /// A context for a library caller. `trust` is required so the caller always states whether a
     /// repository's exec-capable keys are honoured. Offline mode is off and no overrides apply
-    /// until the builder says otherwise; the process flags and environment are not consulted.
+    /// until the builder says otherwise; the process flags are not consulted. The environment is
+    /// not either, with one exception: `POLY_JOBS` caps the worker budget of a builder that never
+    /// calls [`RunContextBuilder::workers`], so a host can bound every run without touching code.
     #[must_use]
     pub fn builder(trust: TrustMode) -> RunContextBuilder {
         RunContextBuilder {
             trust,
             offline: false,
             layers: Vec::new(),
+            workers: None,
             control: RunControl::default(),
             extensions: Extensions::default(),
         }
@@ -104,13 +110,15 @@ impl RunContext {
 
     /// A snapshot of the process-level state as it is now: the trust mode set by
     /// [`trust::set_mode`](crate::trust::set_mode), offline mode from `--offline` and
-    /// `POLY_OFFLINE`, and the `--set` overrides. What the CLI runs with.
+    /// `POLY_OFFLINE`, the `--set` overrides, and the budget `POLY_JOBS` asks for. What the CLI
+    /// runs with.
     #[must_use]
     pub fn from_process() -> Self {
         Self {
             trust: crate::trust::process_mode(),
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
+            worker_budget: crate::worker_budget::env_budget(),
             control: RunControl::default(),
             extensions: Extensions::default(),
         }
@@ -158,6 +166,13 @@ impl RunContext {
         self.overrides.clone()
     }
 
+    /// The process-wide worker budget this run's pools share, if the context (or `POLY_JOBS`)
+    /// asked for one.
+    #[must_use]
+    pub fn worker_budget(&self) -> Option<Arc<WorkerBudget>> {
+        self.worker_budget.clone()
+    }
+
     /// The per-run service of type `T` the host attached, if any.
     ///
     /// Services are how a crate above this one injects run state without a process-wide static:
@@ -197,6 +212,7 @@ pub struct RunContextBuilder {
     trust: TrustMode,
     offline: bool,
     layers: Vec<toml::Table>,
+    workers: Option<usize>,
     control: RunControl,
     extensions: Extensions,
 }
@@ -214,6 +230,19 @@ impl RunContextBuilder {
     #[must_use]
     pub fn overrides(mut self, layers: impl IntoIterator<Item = toml::Table>) -> Self {
         self.layers.extend(layers);
+        self
+    }
+
+    /// Bound the worker pools of the runs carrying this context with a process-wide budget of
+    /// `workers` slots. A run reserves the slots its pool will use before building it, so
+    /// concurrent pools together never exceed the budget, and a run that cannot get them waits.
+    /// `POLY_JOBS` caps the budget, and zero asks for no budget.
+    ///
+    /// The process has one budget, created by the first context (or run) that asks for workers; a
+    /// later, smaller request lowers it for every run after that.
+    #[must_use]
+    pub fn workers(mut self, workers: usize) -> Self {
+        self.workers = Some(workers);
         self
     }
 
@@ -266,6 +295,8 @@ impl RunContextBuilder {
             trust: self.trust,
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
+            worker_budget: crate::worker_budget::effective_capacity(self.workers)
+                .map(crate::worker_budget::process_budget),
             control: self.control,
             extensions: self.extensions,
         }

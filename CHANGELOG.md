@@ -23,6 +23,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A process-wide worker budget for concurrent runs (ADR 0103).** `RunContext::builder(trust).workers(n)` bounds
+  the sum of the worker pools that runs carrying the context build, reserving slots before a rooted run builds its
+  pool and releasing them when it ends, so concurrent rooted runs never exceed the budget together. The new
+  `POLY_JOBS` environment variable caps that budget and an unrooted run's `-j`, so the CLI honours one operator
+  limit with no config change; a host can also lend an `Arc<rayon::ThreadPool>` through `RunOptions::pool`, and a
+  later unrooted run's differing `jobs` now gets a pool of its own instead of being silently ignored. With no budget
+  and one run, the global pool and its thread count are unchanged. `RunOptions` gains the `pool` field, which breaks
+  exhaustive struct literals.
 - **Per-run engine sources: a host can add engines to one run (ADR 0104).** `poly_engine_api::EngineSource`
   (`identity`, `engines_for`) is a per-run supply of `Engine`s that carries whatever state the host needs, attached
   with `RunContext::builder(..).engine_source(Arc::new(MyEngines))` through the `EngineSourceBuilder` extension trait

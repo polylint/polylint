@@ -26,6 +26,12 @@ fn the_builder_defaults_offline_off_and_no_overrides() {
 }
 
 #[test]
+fn a_context_built_with_workers_carries_a_process_worker_budget() {
+    let context = RunContext::builder(TrustMode::Enforce).workers(2).build();
+    assert!(context.worker_budget().is_some(), "`.workers(2)` asks for a budget");
+}
+
+#[test]
 fn later_override_layers_win_over_earlier_ones() {
     let context = RunContext::builder(TrustMode::Unenforced)
         .overrides([layer("commit.preset=a"), layer("discovery.force_exclude=true")])

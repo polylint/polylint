@@ -182,7 +182,7 @@ Options:
           Disable the result cache
 
   -j, --jobs <JOBS>
-          Number of parallel jobs (default: all logical cores)
+          Number of parallel jobs (default: all logical cores). `POLY_JOBS` caps it when set
 
       --exclude <GLOB>
           Gitignore-style glob to exclude from discovery (repeatable). Merged with the config's
