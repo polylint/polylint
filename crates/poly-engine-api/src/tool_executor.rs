@@ -260,14 +260,6 @@ impl ToolOutput {
     /// process (a remote one, or a test double) and so has no [`ExitStatus`] of its own.
     #[must_use]
     pub fn exited(code: i32, stdout: Vec<u8>, stderr: Vec<u8>) -> Self {
-        // A Unix status carries only the low eight bits, so `256` would become the success
-        // status. A nonzero code that cannot be represented keeps its failure as a generic
-        // nonzero status, so a remote executor can never report a failed tool as successful.
-        let code = if code != 0 && !(0..=255).contains(&code) {
-            1
-        } else {
-            code
-        };
         Self::new(exit_status(code), stdout, stderr)
     }
 
@@ -300,6 +292,14 @@ impl ToolOutput {
 #[cfg(unix)]
 fn exit_status(code: i32) -> ExitStatus {
     use std::os::unix::process::ExitStatusExt;
+    // A Unix status carries only the low eight bits, so `256` would become the success status. A
+    // nonzero code that does not fit keeps its failure as a generic nonzero status, so a remote
+    // executor can never report a failed tool as successful. Windows keeps the full `u32` code.
+    let code = if code != 0 && !(0..=255).contains(&code) {
+        1
+    } else {
+        code
+    };
     ExitStatus::from_raw((code & 0xff) << 8)
 }
 

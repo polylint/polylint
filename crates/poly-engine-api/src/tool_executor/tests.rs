@@ -83,12 +83,28 @@ fn an_exited_output_reports_its_code_and_names_the_failure() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn a_nonzero_code_that_does_not_fit_a_unix_status_is_still_a_failure() {
     let output = ToolOutput::exited(256, Vec::new(), Vec::new());
 
     assert!(!output.status.success(), "256 must not collapse to the success status");
-    assert!(!output.failure("t").to_string().ends_with("status 0"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.failure("t").to_string().ends_with("status 1"));
+}
+
+#[cfg(windows)]
+#[test]
+fn a_windows_code_beyond_one_byte_is_preserved() {
+    let output = ToolOutput::exited(256, Vec::new(), Vec::new());
+
+    assert!(!output.status.success());
+    assert_eq!(
+        output.status.code(),
+        Some(256),
+        "a Windows status carries the full u32, so 256 must not be normalized"
+    );
+    assert!(output.failure("t").to_string().ends_with("status 256"));
 }
 
 #[test]
