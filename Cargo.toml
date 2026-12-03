@@ -45,6 +45,7 @@ members = [
   "crates/poly-mcp",
   "crates/poly-workspace",
   "crates/polylint-sdk",
+  "crates/polylint-service",
 ]
 
 [workspace.package]
@@ -172,6 +173,7 @@ poly-hooks = { path = "crates/poly-hooks" }
 poly-host-services = { path = "crates/poly-host-services", default-features = false }
 poly-mcp = { path = "crates/poly-mcp" }
 poly-workspace = { path = "crates/poly-workspace" }
+polylint-sdk = { path = "crates/polylint-sdk" }
 predicates = "3"
 pretty_assertions = "1.4.1"
 pretty_graphql = "0.2.3"
@@ -230,6 +232,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 toml = "1.2"
 toml_edit = "0.25"
+tower = { version = "0.5", default-features = false, features = ["timeout", "limit", "util"] }
 tracing = "0.1"
 tracing-opentelemetry = "0.34.0"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }

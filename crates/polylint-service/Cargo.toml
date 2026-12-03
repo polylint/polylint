@@ -1,0 +1,37 @@
+[package]
+name = "polylint-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation.workspace = true
+description = "A tower::Service adapter over polylint-sdk's Linter, for hosts composing run timeouts and limits"
+publish = false
+
+[lib]
+name = "polylint_service"
+path = "src/lib.rs"
+
+[features]
+# Mirror the SDK's shape: the linked quality tier plus every engine family, which is the dev and
+# test configuration. A consumer that builds this crate `--no-default-features` also builds the
+# SDK core-only.
+default = ["all-engines"]
+all-engines = ["polylint-sdk/all-engines"]
+
+[dependencies]
+poly-frontend-api.workspace = true
+poly-host-services.workspace = true
+polylint-sdk = { workspace = true, default-features = false }
+tokio = { workspace = true, features = ["time"] }
+tower.workspace = true
+
+[dev-dependencies]
+anyhow.workspace = true
+poly-config.workspace = true
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

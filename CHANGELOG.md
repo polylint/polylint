@@ -59,6 +59,21 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   declares the MCP Registry identity in `mcpName`, a root `server.json` describes the entry, and
   `publish.yaml` publishes it best-effort after the npm package with GitHub OIDC, skipping a version
   the registry already holds.
+- **A `tower::Service` adapter for runs, `polylint-service` (ADR 0112).** A new optional
+  `crates/polylint-service` crate wraps the SDK's long-lived `Linter` in
+  `tower::Service<RunCall>`, so a Tokio host composes a request timeout, admission control,
+  tracing or retries with `ServiceBuilder`. `RunService::lint` / `RunService::format` map the
+  existing wire request onto `LintRequest` / `FormatRequest` and return today's `RunReply`;
+  `poll_ready` is always ready and each call runs the blocking pipeline on
+  `tokio::task::spawn_blocking`. Dropping the call future — a `tower` timeout, load shedding, a
+  client disconnect — cancels the run through its `RunControl`, and the guard is disarmed when the
+  run completes so a finished call is never cancelled. Concurrency stays a
+  `ConcurrencyLimit` layer in front of the service; the worker budget stays the SDK's `workers`.
+  A wire option the SDK cannot represent (`workspace`, `include_excluded`, `fix_generated`,
+  `show_suppressed`, `unsafe_fixes`, a non-default `install` or `on_missing`) is refused rather
+  than ignored. `poly-core`, `poly-host-services` and `polylint-sdk` gain no `tokio` or `tower`
+  dependency, and the existing `Services` dispatcher and MCP server are unchanged. The crate stays
+  `publish = false` with the rest of the workspace.
 - **A documented embedding facade, `polylint-sdk` (ADR 0110).** A new `crates/polylint-sdk` crate is
   the supported library surface over poly's lint and format pipeline: a long-lived, `Send + Sync`,
   cheap-to-clone `Linter` that owns a cache store, component host and index, tool executor and
