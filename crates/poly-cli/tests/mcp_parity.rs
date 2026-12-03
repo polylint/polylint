@@ -112,6 +112,11 @@ const INVALID_UTF8: &[u8] = b"x = 1\n\xff\xfe not utf-8\n";
 const CSPROJ: &[u8] = b"<Project Sdk=\"Microsoft.NET.Sdk\">\n</Project>\n";
 const DRIFT: &[u8] = b"{\"a\":1,\n  \"b\":   2}\n";
 
+/// The built-in ast-grep pack needs a grammar from the download cache. These runs are offline and
+/// their cache home is a cold temp directory (ADR 0097/0098), so the pack is switched off: it is
+/// orthogonal to what these tests compare.
+const ASTGREP_OFF: &[u8] = b"[engines.astgrep]\nbuiltin_pack = false\n";
+
 #[test]
 fn lint_and_format_runs_return_the_cli_document_and_verdict() {
     let fixture = Fixture::new(&[
@@ -253,9 +258,12 @@ fn config_selection_and_run_options_reach_both_surfaces() {
         ("ok.py", CLEAN),
         ("bad.py", UNUSED_IMPORT),
         ("sub/b.py", UNUSED_IMPORT),
-        ("poly.toml", b""),
+        ("poly.toml", ASTGREP_OFF),
         ("sub/poly.toml", b"[defaults]\nline_length = 100\n"),
-        ("alt.toml", b"[discovery]\nexclude = [\"bad.py\"]\n"),
+        (
+            "alt.toml",
+            b"[discovery]\nexclude = [\"bad.py\"]\n\n[engines.astgrep]\nbuiltin_pack = false\n",
+        ),
     ]);
     let mut server = fixture.server();
     let lint = |extra: &[&'static str]| [&LINT[..], extra].concat();
@@ -311,7 +319,7 @@ fn config_selection_and_run_options_reach_both_surfaces() {
 #[test]
 fn debug_records_and_the_cache_bypass_reach_both_surfaces() {
     const LINT: [&str; 5] = ["lint", "--format", "json", "--workspace", "never"];
-    let fixture = Fixture::new(&[("bad.py", UNUSED_IMPORT)]);
+    let fixture = Fixture::new(&[("bad.py", UNUSED_IMPORT), ("poly.toml", ASTGREP_OFF)]);
     let mut server = fixture.server();
     let lint = |extra: &[&'static str]| [&LINT[..], extra].concat();
     fixture.cli(&lint(&["bad.py"]));

@@ -160,7 +160,8 @@ fn hooks_repo(marker: &Path) -> tempfile::TempDir {
         &dir.path().join("poly.toml"),
         &format!(
             "[hooks]\nstages = [\"pre-commit\"]\n\n[hooks.builtin]\ncargo = false\n\n\
-             [hooks.pre-commit.commands.marker]\nrun = \"touch {}\"\nworkspace = true\n",
+             [hooks.pre-commit.commands.marker]\nrun = \"touch {}\"\nworkspace = true\n\n\
+             [engines.astgrep]\nbuiltin_pack = false # the offline run cannot fetch the grammar\n",
             marker.display()
         ),
     );
