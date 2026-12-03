@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
+  `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
+  the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots
+  the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
+  uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
+  (ADR 0083).
+
 ### Fixed
 
 - **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
@@ -14,6 +23,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
   formatter failures that are not parse errors still fail the run.
   A decline after another formatter already changed the file fails that file and writes nothing.
+
+- **A cached `MD057` follows its link target.** The Markdown lint cache key covered the file and its config but not the
+  files its relative links point to, so a "relative link does not exist" finding stayed after the target was created,
+  and a clean file stayed clean after its target was deleted. The key now folds in whether each relative link target
+  exists and whether it is a file or a directory; a file without relative links keeps its key. Cross-file anchors
+  (`file.md#heading`) are re-checked by the project check, which is keyed on every Markdown file in the tree — that
+  check runs only with `[engines.rumdl] cross_file_links = true` and `MD051` enabled, and is otherwise off.
 - **`poly fmt` settles on an HTML file whose `<style>` body holds a backtick.** The embedded-body dedent declined for the
   whole stylesheet when it found a backtick, so block-comment continuation lines gained indentation on every run. The
   backtick guard now applies to scripts only, where it protects template literals.
