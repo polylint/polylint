@@ -57,6 +57,19 @@ pub struct SuppressedDiagnostic {
     pub code: Option<String>,
     /// The mechanism that dropped it.
     pub reason: SuppressionReason,
+    /// The id of the engine that produced the diagnostic. Not serialized: the SARIF writer needs it
+    /// to name the rule and the JSON document has never carried it.
+    #[serde(skip)]
+    pub engine: String,
+    /// The diagnostic's severity. Not serialized, like [`engine`](Self::engine).
+    #[serde(skip)]
+    pub severity: crate::engine::Severity,
+    /// The diagnostic's title. Not serialized, like [`engine`](Self::engine).
+    #[serde(skip)]
+    pub title: String,
+    /// The diagnostic's span, when it had one. Not serialized, like [`engine`](Self::engine).
+    #[serde(skip)]
+    pub span: Option<crate::engine::Span>,
 }
 
 impl SuppressedDiagnostic {
@@ -66,6 +79,10 @@ impl SuppressedDiagnostic {
             path: path.to_path_buf(),
             code: diagnostic.code.clone(),
             reason,
+            engine: diagnostic.engine.clone(),
+            severity: diagnostic.severity,
+            title: diagnostic.title.clone(),
+            span: diagnostic.span,
         }
     }
 }

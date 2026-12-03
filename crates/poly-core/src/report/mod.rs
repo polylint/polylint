@@ -53,6 +53,7 @@ mod lint;
 mod metrics;
 mod notes;
 mod render;
+mod sarif;
 mod schema;
 mod shared;
 mod structured;
@@ -75,6 +76,7 @@ pub use notes::{
     eprint_degraded_note, eprint_discovery_note, eprint_skip_note, render_discovery_note, render_skip_note,
 };
 pub use render::{RenderError, render_json, render_toon};
+pub use sarif::{SarifContext, report_lint_sarif_run};
 #[cfg(feature = "schemars")]
 pub use schema::generated_schema;
 pub use schema::{

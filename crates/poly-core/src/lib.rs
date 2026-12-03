@@ -57,6 +57,7 @@ pub(crate) mod registry;
 pub mod report;
 #[doc(hidden)]
 pub mod resolve;
+pub mod rule_listing;
 pub mod runner;
 pub mod tempreg;
 pub mod timings;

@@ -9,9 +9,9 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 use crate::{
-    AdrArgs, CacheArgs, ComponentsArgs, ConfigArgs, DoctorArgs, FmtArgs, GlobalArgs, HooksArgs, LintArgs, LockArgs,
-    MetricsArgs, MigrateArgs, RulesArgs, TrustArgs, run_adr, run_cache, run_components, run_config, run_doctor,
-    run_fmt, run_hooks, run_lint, run_lock, run_metrics, run_migrate, run_rules, run_trust,
+    AdrArgs, CacheArgs, ComponentsArgs, ConfigArgs, DoctorArgs, FetchArgs, FmtArgs, GlobalArgs, HooksArgs, LintArgs,
+    LockArgs, MetricsArgs, MigrateArgs, RulesArgs, TrustArgs, run_adr, run_cache, run_components, run_config,
+    run_doctor, run_fetch, run_fmt, run_hooks, run_lint, run_lock, run_metrics, run_migrate, run_rules, run_trust,
 };
 use clap::{Parser, Subcommand};
 
@@ -69,6 +69,8 @@ enum Command {
     /// Inspect and manage downloadable engine components (list / status / install / sync / prune).
     #[command(alias = "component")]
     Components(ComponentsArgs),
+    /// List or download the components and locked tools a run needs (for offline hosts and image builds).
+    Fetch(FetchArgs),
     /// Pin remote `extends` bases and Git hook sources in `poly.lock`.
     Lock(LockArgs),
     /// Allow this repository's config keys that run programs (or --revoke, --list, --show).
@@ -220,6 +222,10 @@ pub fn main() -> ExitCode {
         Command::Components(args) => {
             crate::init_logging_with(debug);
             run_components(args)
+        }
+        Command::Fetch(args) => {
+            crate::init_logging_with(debug);
+            run_fetch(args)
         }
         Command::Lock(args) => {
             crate::init_logging_with(debug);

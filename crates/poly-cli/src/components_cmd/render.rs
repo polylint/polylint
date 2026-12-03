@@ -11,10 +11,12 @@ use crate::OutputFormat;
 ///
 /// When the document cannot be serialized.
 pub fn emit<T: Serialize>(format: OutputFormat, document: &T, pretty: impl FnOnce(&T)) -> anyhow::Result<()> {
+    format.reject_sarif("components")?;
     match format {
         OutputFormat::Pretty => pretty(document),
         OutputFormat::Json => println!("{}", poly_core::report::render_json(document)?),
         OutputFormat::Toon => println!("{}", poly_core::report::render_toon(document)?),
+        OutputFormat::Sarif => unreachable!("rejected above"),
     }
     Ok(())
 }
