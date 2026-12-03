@@ -643,7 +643,7 @@
           "$ref": "#/$defs/Diagnostic"
         },
         {
-          "description": "Only the rule code, the compact form kept for default path exclusions.",
+          "description": "Only the rule code is serialized — the compact form kept for default path\nexclusions. The rest of the finding stays in memory for renderers that need\nit (SARIF names the rule and places the span), but never reaches the document.",
           "type": "object",
           "properties": {
             "code": {

@@ -7738,6 +7738,7 @@ dependencies = [
  "poly-config",
  "poly-core",
  "poly-frontend-api",
+ "poly-grammar",
  "poly-hooks",
  "poly-host-services",
  "poly-mcp",
@@ -8055,6 +8056,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "salsa",
  "serde",
+ "strum",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "ty_module_resolver",
@@ -8198,8 +8200,13 @@ dependencies = [
  "anyhow",
  "poly-cache",
  "poly-config",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tar",
  "thiserror 2.0.21",
  "tree-sitter-language-pack",
+ "zstd",
 ]
 
 [[package]]

@@ -24,6 +24,7 @@ pub mod components_cmd;
 pub mod config_cmd;
 pub mod config_sources;
 pub mod doctor;
+pub mod fetch_cmd;
 pub mod global;
 pub mod hooks;
 pub mod lock_cmd;
@@ -31,6 +32,7 @@ pub mod mcp_cmd;
 pub mod metrics_cmd;
 pub mod migrate;
 mod missing_paths;
+mod output;
 pub mod polylock;
 pub mod progress;
 pub mod remote;
@@ -45,90 +47,17 @@ pub use commit::{CommitArgs, run_commit_lint};
 pub use components_cmd::{ComponentsArgs, run_components};
 pub use config_cmd::{ConfigArgs, run_config};
 pub use doctor::{DoctorArgs, run_doctor};
+pub use fetch_cmd::{FetchArgs, run_fetch};
 pub use global::{ColorChoice, GlobalArgs, OnMissing, global, offline};
 pub use hooks::{HooksArgs, run_hooks};
 pub use lock_cmd::{LockArgs, run_lock};
 pub use mcp_cmd::run_mcp;
 pub use metrics_cmd::{MetricsArgs, run_metrics};
 pub use migrate::{MigrateArgs, run_migrate};
+pub use output::{OutputFormat, init_logging, init_logging_at, init_logging_with};
 pub use poly_host_services::workspace_coverage;
 pub use rules_cmd::{RulesArgs, run_rules};
 pub use trust_cmd::{TrustArgs, run_trust};
-
-/// Install the process-wide `tracing` subscriber for the CLI binaries at the
-/// default verbosity (info-level poly notices). Equivalent to
-/// [`init_logging_with(false)`](init_logging_with).
-pub fn init_logging() {
-    init_logging_with(false);
-}
-
-/// Install the process-wide `tracing` subscriber for the CLI binaries.
-///
-/// Idempotent (first call wins; safe to call from every entry point). Logs to
-/// **stderr** so they never pollute `--format json` on stdout. The default
-/// filter surfaces poly's own info-level notices — e.g. the "toolchain not
-/// found; using the generic tier" fallback — while keeping dependencies quiet.
-/// When `debug` is set, the poly crates are widened to `debug` level. `RUST_LOG`
-/// always overrides either default.
-///
-/// Because the subscriber is first-call-wins, callers that honor `--debug` must
-/// invoke this **after** argument parsing — see the binary entry points.
-pub fn init_logging_with(debug: bool) {
-    init_logging_at(debug, false);
-}
-
-/// [`init_logging_with`], also honoring `--quiet`: the poly crates drop to
-/// warn-only, so info notices such as a recipe tool's download and progress
-/// notes are not printed. Warnings and errors still are.
-pub fn init_logging_at(debug: bool, quiet: bool) {
-    use tracing_subscriber::{EnvFilter, fmt};
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        let directives = if debug {
-            "warn,poly_core=debug,poly_hooks=debug,poly_cache=debug,poly_cli=debug"
-        } else if quiet {
-            "warn"
-        } else {
-            "warn,poly_core=info,poly_hooks=info,poly_cache=info,poly_cli=info"
-        };
-        EnvFilter::new(directives)
-    });
-    let ansi = log_ansi(
-        global().color,
-        std::io::IsTerminal::is_terminal(&std::io::stderr()),
-        std::env::var_os("NO_COLOR").is_some(),
-    );
-    let _ = fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(ansi)
-        .with_writer(progress::LogWriter)
-        .try_init();
-}
-
-/// Whether log lines on stderr carry ANSI styling.
-///
-/// The subscriber styles unconditionally by default, so escape codes reached a
-/// pipe, a CI log and a `--color never` run. Logs follow the same rule as the
-/// report: `--color` decides, and under `auto` only a terminal without
-/// `NO_COLOR` is styled.
-fn log_ansi(choice: ColorChoice, stderr_is_terminal: bool, no_color: bool) -> bool {
-    match choice {
-        ColorChoice::Always => true,
-        ColorChoice::Never => false,
-        ColorChoice::Auto => stderr_is_terminal && !no_color,
-    }
-}
-
-/// Output rendering format.
-#[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-pub enum OutputFormat {
-    /// Colored, human-oriented output.
-    Pretty,
-    /// JSON.
-    Json,
-    /// TOON (Token-Oriented Object Notation).
-    Toon,
-}
 
 /// Flags shared by `lint` and `fmt`.
 #[derive(Args)]
@@ -464,6 +393,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // A run over a large repository prints nothing for ten seconds or more,
     // which reads as a hang. The indicator is transient, stderr-only, and never
     // reaches the worker threads — see `progress`.
+    let mut phase_error: Option<String> = None;
     let mut workspace_plan = workspace_plan;
     let (run, mut overlapped_phase) = workspace_phase::overlapped(
         workspace_config.filter(|_| overlap_phase),
@@ -485,6 +415,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         }
     };
     let results = &run.results;
+    let mut sarif_deferred = false;
 
     // A structured document must hold the phase's result, so the phase finishes
     // before the document is written; the human report keeps its order (per-file
@@ -533,6 +464,12 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             report::eprint_skip_note(&run.skipped, verbosity);
             report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
             report::eprint_lint_errors(&run.errors);
+            results.iter().map(|r| r.diagnostics.len()).sum()
+        }
+        OutputFormat::Sarif => {
+            // Deferred until the whole-project phase has run: its failure belongs in the
+            // invocation, and on `--fix` the phase runs after the per-file tier reports.
+            sarif_deferred = true;
             results.iter().map(|r| r.diagnostics.len()).sum()
         }
     };
@@ -589,11 +526,41 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
                 Ok(ok) => ok,
                 Err(e) => {
                     eprintln!("error: whole-project lint phase failed: {e:#}");
-                    return ExitCode::from(2);
+                    phase_error = Some(format!("{e:#}"));
+                    false
                 }
             }
         }
     };
+
+    if sarif_deferred {
+        let root = match std::env::current_dir() {
+            Ok(root) => root,
+            Err(error) => {
+                eprintln!("error: cannot resolve the working directory for SARIF paths: {error}");
+                return ExitCode::from(EXIT_NOT_VERIFIED);
+            }
+        };
+        let context = report::SarifContext {
+            tool_version: env!("CARGO_PKG_VERSION"),
+            root: &root,
+            execution_successful: !matches!(
+                Verdict::of_lint(&run, run_request(&common).max_skips),
+                Verdict::NotVerified(_)
+            ),
+            phase_error: phase_error.as_deref(),
+        };
+        if let Err(code) = emit_structured(report::report_lint_sarif_run(&run, &context)) {
+            return ExitCode::from(code);
+        }
+        report::eprint_discovery_note(&run.discovery, verbosity);
+        report::eprint_skip_note(&run.skipped, verbosity);
+        report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
+        report::eprint_lint_errors(&run.errors);
+    }
+    if phase_error.is_some() {
+        return ExitCode::from(2);
+    }
 
     timings::print(&common);
 
@@ -651,6 +618,10 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         return ExitCode::from(EXIT_NOT_VERIFIED);
     }
     let common = &args.common;
+    if let Err(error) = common.format.reject_sarif("fmt") {
+        eprintln!("error: {error}");
+        return ExitCode::from(2);
+    }
     let flags = global();
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
@@ -672,6 +643,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
         Ok(run) => {
             report_blocking_components(&run.components);
             let _ = match common.format {
+                OutputFormat::Sarif => unreachable!("rejected before the run"),
                 OutputFormat::Pretty => report::report_format_pretty_run(&run, !write, verbosity),
                 OutputFormat::Json => {
                     if let Err(code) = emit_structured(report::render_json(
@@ -886,18 +858,6 @@ mod tests {
     use crate::component_notes::component_lines;
     use poly_core::components::{ComponentsReport, MissingComponent};
     use poly_core::{Diagnostic, LintResult, Severity};
-
-    #[test]
-    fn log_lines_are_styled_only_where_the_report_would_be() {
-        assert!(log_ansi(ColorChoice::Auto, true, false));
-        assert!(
-            !log_ansi(ColorChoice::Auto, false, false),
-            "a pipe gets no escape codes"
-        );
-        assert!(!log_ansi(ColorChoice::Auto, true, true), "NO_COLOR wins under auto");
-        assert!(!log_ansi(ColorChoice::Never, true, false));
-        assert!(log_ansi(ColorChoice::Always, false, true));
-    }
 
     #[test]
     fn a_skipped_component_is_a_warning_and_a_blocking_one_an_error() {

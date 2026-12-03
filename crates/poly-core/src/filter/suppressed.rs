@@ -59,11 +59,16 @@ pub enum SuppressionReason {
 pub enum SuppressedFinding {
     /// The whole diagnostic the run found, as it would have appeared in `results`.
     Detailed(Diagnostic),
-    /// Only the rule code, the compact form kept for default path exclusions.
+    /// Only the rule code is serialized — the compact form kept for default path
+    /// exclusions. The rest of the finding stays in memory for renderers that need
+    /// it (SARIF names the rule and places the span), but never reaches the document.
     Summary {
         /// The diagnostic's rule code, when it had one.
         #[serde(skip_serializing_if = "Option::is_none")]
         code: Option<String>,
+        /// The dropped finding behind the compact form. Never serialized.
+        #[serde(skip)]
+        source: Diagnostic,
     },
 }
 
@@ -129,7 +134,7 @@ impl SuppressedDiagnostic {
     pub fn code(&self) -> Option<&str> {
         match &self.finding {
             SuppressedFinding::Detailed(diagnostic) => diagnostic.code.as_deref(),
-            SuppressedFinding::Summary { code } => code.as_deref(),
+            SuppressedFinding::Summary { code, .. } => code.as_deref(),
         }
     }
 
@@ -142,15 +147,53 @@ impl SuppressedDiagnostic {
         }
     }
 
+    /// The dropped finding behind the entry, whole or summarized.
+    fn source(&self) -> &Diagnostic {
+        match &self.finding {
+            SuppressedFinding::Detailed(diagnostic) => diagnostic,
+            SuppressedFinding::Summary { source, .. } => source,
+        }
+    }
+
+    /// The id of the engine that produced the dropped finding.
+    ///
+    /// Read by the SARIF writer, which names the rule from the engine and the code; the JSON
+    /// document carries the whole finding instead, except for a summarized path exclusion.
+    #[must_use]
+    pub fn engine(&self) -> &str {
+        &self.source().engine
+    }
+
+    /// The dropped finding's severity.
+    #[must_use]
+    pub fn severity(&self) -> crate::engine::Severity {
+        self.source().severity
+    }
+
+    /// The dropped finding's title.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.source().title
+    }
+
+    /// The dropped finding's span, when it had one.
+    #[must_use]
+    pub fn span(&self) -> Option<Span> {
+        self.source().span
+    }
+
     /// Reduce a default path exclusion to the compact `path` / `code` / `reason` form; any
     /// other entry is kept whole.
     pub(crate) fn summarize_default_exclusion(&mut self) {
         if self.reason != SuppressionReason::DefaultPathExclusion {
             return;
         }
-        self.finding = SuppressedFinding::Summary {
-            code: self.code().map(str::to_owned),
-        };
+        if let SuppressedFinding::Summary { .. } = self.finding {
+            return;
+        }
+        let code = self.code().map(str::to_owned);
+        let source = self.source().clone();
+        self.finding = SuppressedFinding::Summary { code, source };
         self.matched = None;
     }
 }

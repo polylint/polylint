@@ -28,6 +28,7 @@ mod archive;
 mod argv;
 mod config_key;
 mod exec;
+mod fetch;
 mod fetched;
 mod format;
 mod gofix;
@@ -55,6 +56,7 @@ use poly_catalog::{Command, Findings, Group, Recipe, Tool};
 use poly_config::ToolConfig;
 
 use self::argv::Template;
+pub use self::fetch::{ToolArtifact, plan_locked_tool};
 pub(crate) use self::launch::locate_or_install;
 use self::launch::{Launcher, Resolved};
 pub(in crate::engines::catalog_tool) use self::memo::forget_run_memos;

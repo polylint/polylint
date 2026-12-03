@@ -12,9 +12,12 @@ use rmcp::model::{ClientCapabilities, ClientConfig};
 use serde_json::{Value, json};
 
 /// Model-visible bytes of `tools/list` (names, descriptions, input schemas, annotations).
-const MODEL_VISIBLE_BUDGET: usize = 7_700;
+///
+/// Raised from 7,700 when `show_suppressed` joined the run request (ADR 0090): the measured surface
+/// is 7,841 B, and the budget keeps a little room for the next small addition.
+const MODEL_VISIBLE_BUDGET: usize = 8_000;
 /// Bytes of the whole `tools/list` result.
-const FULL_LIST_BUDGET: usize = 7_700;
+const FULL_LIST_BUDGET: usize = 8_000;
 /// Bytes of the server instructions.
 const INSTRUCTIONS_BUDGET: usize = 900;
 

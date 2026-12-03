@@ -69,6 +69,10 @@ const COVERAGE: &[(&str, Coverage)] = &[
         Excluded("never: the server enforces trust so a model cannot widen it"),
     ),
     (
+        "sandbox",
+        Excluded("server-wide: `poly --sandbox mcp` or `POLY_SANDBOX=1`; a client cannot switch it per call"),
+    ),
+    (
         "set",
         Excluded("installs a process-global layer and can set exec-capable keys; unsafe in a shared server"),
     ),
@@ -186,6 +190,10 @@ const STATE_COVERAGE: &[(&str, Reach)] = &[
     ("cache gc max-size", On("manage", "max_size")),
     ("config show format", On("info", "format")),
     (
+        "config schema kind",
+        Left("selects which schema to print; `info` exposes each under poly://schema/"),
+    ),
+    (
         "config schema output",
         Left("writes a file; the schemas are resources under poly://schema/"),
     ),
@@ -193,6 +201,10 @@ const STATE_COVERAGE: &[(&str, Reach)] = &[
     ("rules test dirs", On("info", "dirs")),
     ("rules list dirs", On("info", "dirs")),
     ("rules list format", On("info", "format")),
+    (
+        "rules list all",
+        Left("lists every engine's catalog; `info` reports the ast-grep rule pack, not each backend's rules"),
+    ),
     ("components format", On("info", "format")),
     ("components status paths", On("info", "paths")),
     (

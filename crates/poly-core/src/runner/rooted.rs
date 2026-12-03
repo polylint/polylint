@@ -44,7 +44,7 @@ pub(super) fn run<T: Relativize + Send>(
     let mut builder = rayon::ThreadPoolBuilder::new()
         .stack_size(WORKER_STACK_SIZE)
         .start_handler(move |_| pin(pinned_root.clone(), pinned_context.clone()));
-    if let Some(jobs) = opts.jobs.filter(|&jobs| jobs > 0) {
+    if let Some(jobs) = poly_config::sandbox::effective_jobs(opts.jobs).filter(|&jobs| jobs > 0) {
         builder = builder.num_threads(jobs);
     }
     let pool = builder
