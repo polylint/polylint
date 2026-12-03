@@ -4,6 +4,10 @@
 //! `gofmt` or `golangci-lint` would pin a rayon worker for good. [`run`] bounds
 //! both, and on expiry kills the child's whole process group so a wrapper script
 //! cannot leave the real tool running.
+//!
+//! Every tool the runner starts goes through [`run`], which describes the call as a
+//! [`ToolInvocation`] and hands it to the run's [`ToolExecutor`] (ADR 0099); [`LocalProcess`] is the
+//! executor of a run that sets none.
 
 use std::cell::Cell;
 use std::io::{Read, Write};
@@ -14,13 +18,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
+use poly_config::{RunControl, Stopped};
+use poly_engine_api::tool_executor::{
+    STDERR_CAP, TimedOut, ToolBudget, ToolExecutor, ToolInvocation, ToolKind, ToolOutput, ToolRunConfig,
+};
 
 use crate::children;
 
-/// Captured stdout is a formatted file or a report; beyond this the run is refused.
-pub(crate) const STDOUT_CAP: usize = 256 * 1024 * 1024;
-/// stderr is only ever quoted in an error message.
-pub(crate) const STDERR_CAP: usize = 64 * 1024;
+/// The kind of a tool call, which sets its default deadline.
+pub(crate) use poly_engine_api::tool_executor::ToolKind as Budget;
+
 /// How long output pipes may stay open after the tool itself has exited. A
 /// daemon the tool started (gradle, bazel, dart servers) inherits them and
 /// would otherwise hang the worker until it dies.
@@ -101,96 +108,28 @@ fn reap(child: &mut Child) -> std::io::Result<(ExitStatus, Option<Duration>)> {
     child.wait().map(|status| (status, None))
 }
 
-/// What kind of invocation is being run, which sets its default deadline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Budget {
-    /// One file through a stdin formatter or linter.
-    PerFile,
-    /// A `--version` or presence probe.
-    Probe,
-    /// A recipe unit or a batch of files: a whole module, chart or thousands of members.
-    Unit,
+/// The environment variable that overrides every kind's deadline for the process: an integer
+/// number of seconds, `0` for none.
+const TIMEOUT_ENV: &str = "POLY_TOOL_TIMEOUT_SECS";
+
+/// The budget of a `kind` call: the run's own replacement, else `POLY_TOOL_TIMEOUT_SECS` over the
+/// kind's default.
+fn budget_for(kind: ToolKind, config: Option<&ToolRunConfig>) -> ToolBudget {
+    config.and_then(|config| config.budgets().get(kind)).unwrap_or_else(|| {
+        let default = kind.default_budget();
+        default.with_timeout(resolve_timeout(
+            default.timeout,
+            std::env::var(TIMEOUT_ENV).ok().as_deref(),
+        ))
+    })
 }
 
-impl Budget {
-    fn default_timeout(self) -> Duration {
-        match self {
-            Self::PerFile => Duration::from_secs(60),
-            Self::Probe => Duration::from_secs(10),
-            Self::Unit => Duration::from_secs(30 * 60),
-        }
-    }
-
-    /// The deadline for this kind: `POLY_TOOL_TIMEOUT_SECS` when set to an
-    /// integer (`0` means unlimited), else the kind's default. `None` is unlimited.
-    pub(crate) fn timeout(self) -> Option<Duration> {
-        self.resolve(std::env::var("POLY_TOOL_TIMEOUT_SECS").ok().as_deref())
-    }
-
-    fn resolve(self, raw: Option<&str>) -> Option<Duration> {
-        match raw.and_then(|raw| raw.trim().parse::<u64>().ok()) {
-            Some(0) => None,
-            Some(secs) => Some(Duration::from_secs(secs)),
-            None => Some(self.default_timeout()),
-        }
-    }
-}
-
-/// The tool outlived its deadline and was killed.
-#[derive(Debug)]
-pub(crate) struct TimedOut {
-    tool: String,
-    after: Duration,
-}
-
-impl std::fmt::Display for TimedOut {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "'{}' timed out after {}s and was killed (set POLY_TOOL_TIMEOUT_SECS to raise the limit, 0 for none)",
-            self.tool,
-            self.after.as_secs()
-        )
-    }
-}
-
-impl std::error::Error for TimedOut {}
-
-/// What a finished invocation produced.
-#[derive(Debug)]
-pub(crate) struct ToolOutput {
-    pub(crate) status: ExitStatus,
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: Vec<u8>,
-    /// A failure feeding stdin; only meaningful when the tool otherwise succeeded.
-    pub(crate) stdin_error: Option<std::io::Error>,
-    /// A pipe was still held open by a leftover process after the grace period,
-    /// so the captured output may be cut short.
-    pub(crate) drain_incomplete: bool,
-}
-
-impl ToolOutput {
-    /// The first non-empty stderr line, for naming why a tool refused.
-    pub(crate) fn stderr_first_line(&self) -> String {
-        String::from_utf8_lossy(&self.stderr)
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("")
-            .to_owned()
-    }
-
-    /// An error naming the tool, how it ended and what it said, for a run that
-    /// must not be mistaken for a clean pass.
-    pub(crate) fn failure(&self, tool: &str) -> anyhow::Error {
-        let how = match self.status.code() {
-            Some(code) => format!("exited with status {code}"),
-            None => "was killed by a signal".to_owned(),
-        };
-        match self.stderr_first_line() {
-            line if line.is_empty() => anyhow::anyhow!("'{tool}' {how}"),
-            line => anyhow::anyhow!("'{tool}' {how}: {line}"),
-        }
+/// `raw` as a deadline: an integer number of seconds (`0` means unlimited), else `default`.
+fn resolve_timeout(default: Option<Duration>, raw: Option<&str>) -> Option<Duration> {
+    match raw.and_then(|raw| raw.trim().parse::<u64>().ok()) {
+        Some(0) => None,
+        Some(secs) => Some(Duration::from_secs(secs)),
+        None => default,
     }
 }
 
@@ -209,14 +148,39 @@ impl Sink {
     }
 }
 
-/// Run `command` under `budget`'s deadline; see [`run_for`].
+/// Run `command` as a `kind` call through the executor of the run on this thread, else locally.
+///
+/// The budget is the run's replacement for `kind`, else `POLY_TOOL_TIMEOUT_SECS`, else the kind's
+/// default. A relative working directory is anchored at the run root before the executor sees the
+/// call. The child CPU time the executor reports is noted on the calling thread.
 pub(crate) fn run(
     command: &mut Command,
     tool: &str,
     stdin: Option<Arc<[u8]>>,
-    budget: Budget,
+    kind: Budget,
 ) -> anyhow::Result<ToolOutput> {
-    run_for(command, tool, stdin, budget.timeout())
+    let config = ToolRunConfig::current();
+    let budget = budget_for(kind, config.as_ref());
+    anchor_at_run_root(command);
+    let call = ToolInvocation::from_command(command, tool, stdin, kind, budget);
+    let output = match config.as_ref().and_then(ToolRunConfig::executor) {
+        Some(executor) => executor.run(&call)?,
+        None => LocalProcess.run(&call)?,
+    };
+    note_child(output.cpu);
+    Ok(output)
+}
+
+/// Starts each tool as a local child process in its own process group, under the call's budget,
+/// registering the group so an interrupt can kill it. What a run uses when its context sets no
+/// executor, and what an executor delegates to for the calls it lets through.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LocalProcess;
+
+impl ToolExecutor for LocalProcess {
+    fn run(&self, call: &ToolInvocation) -> anyhow::Result<ToolOutput> {
+        run_for(&mut call.to_command(), &call.tool, call.stdin.clone(), call.budget)
+    }
 }
 
 /// Start `command` where a `poly` child started in the run root would have
@@ -238,7 +202,7 @@ fn anchor_at_run_root(command: &mut Command) {
 }
 
 /// Run `command` with `stdin` fed from a dedicated thread while stdout and
-/// stderr are drained on others, killing it after `timeout` (`None`: never).
+/// stderr are drained on others, killing it after the budget's deadline.
 ///
 /// stdin is written concurrently with draining so a tool that emits while it is
 /// still reading cannot wedge both sides on full pipes. The child is reaped on its
@@ -247,9 +211,11 @@ pub(crate) fn run_for(
     command: &mut Command,
     tool: &str,
     stdin: Option<Arc<[u8]>>,
-    timeout: Option<Duration>,
+    budget: ToolBudget,
 ) -> anyhow::Result<ToolOutput> {
+    poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
     anchor_at_run_root(command);
+    let timeout = budget.timeout;
     command
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -284,35 +250,38 @@ pub(crate) fn run_for(
         children::unregister(pid);
         anyhow::bail!("'{tool}' output pipes were not created");
     };
-    let (stdout, stdout_done) = spawn_drain(out_pipe, STDOUT_CAP);
+    let (stdout, stdout_done) = spawn_drain(out_pipe, budget.stdout_cap);
     let (stderr, stderr_done) = spawn_drain(err_pipe, STDERR_CAP);
     let (exited, reaped) = channel();
     std::thread::spawn(move || {
         let _ = exited.send(reap(&mut child));
     });
-    let waited = match timeout.filter(|limit| Instant::now().checked_add(*limit).is_some()) {
-        Some(limit) => reaped.recv_timeout(limit),
-        None => reaped.recv().map_err(|_| RecvTimeoutError::Disconnected),
-    };
-    let status = match waited {
+    let control = poly_config::run_context::pinned_control();
+    let (status, cpu) = match wait_reaped(&reaped, timeout, control.as_ref()) {
         Ok(waited) => {
             children::unregister(pid);
-            let (status, cpu) = waited.with_context(|| format!("waiting for '{tool}'"))?;
-            note_child(cpu);
-            status
+            waited.with_context(|| format!("waiting for '{tool}'"))?
         }
-        Err(RecvTimeoutError::Timeout) => {
+        Err(WaitEnd::TimedOut) => {
             children::kill_group(pid);
             if let Ok(Ok((_, cpu))) = reaped.recv() {
                 note_child(cpu);
             }
             children::unregister(pid);
-            return Err(anyhow::Error::new(TimedOut {
-                tool: tool.to_owned(),
-                after: timeout.unwrap_or_default(),
-            }));
+            return Err(anyhow::Error::new(TimedOut::new(tool, timeout.unwrap_or_default())));
         }
-        Err(RecvTimeoutError::Disconnected) => {
+        Err(WaitEnd::Stopped(reason)) => {
+            if let Some(control) = &control {
+                children::kill_run(control);
+            }
+            children::kill_group(pid);
+            if let Ok(Ok((_, cpu))) = reaped.recv() {
+                note_child(cpu);
+            }
+            children::unregister(pid);
+            return Err(anyhow::Error::new(reason));
+        }
+        Err(WaitEnd::Lost) => {
             children::unregister(pid);
             anyhow::bail!("lost track of '{tool}' while waiting for it");
         }
@@ -325,7 +294,49 @@ pub(crate) fn run_for(
         stderr,
         stderr_done,
     }
-    .collect(tool, status)
+    .collect(tool, status, cpu, budget.stdout_cap)
+}
+
+/// How long the wait for a tool wakes to look at the run's [`RunControl`].
+const STOP_POLL: Duration = Duration::from_millis(25);
+
+/// What the reaper thread reports for a child it waited for.
+type Reaped = std::io::Result<(ExitStatus, Option<Duration>)>;
+
+/// Why waiting for a tool ended without its exit status.
+enum WaitEnd {
+    TimedOut,
+    Stopped(Stopped),
+    Lost,
+}
+
+/// Wait for the reaper, for at most `timeout` (`None`: forever), waking every [`STOP_POLL`] to
+/// look at `control` when the run has one. Without a control it is one blocking receive.
+fn wait_reaped(
+    reaped: &Receiver<Reaped>,
+    timeout: Option<Duration>,
+    control: Option<&RunControl>,
+) -> Result<Reaped, WaitEnd> {
+    let limit_at = timeout.and_then(|limit| Instant::now().checked_add(limit));
+    loop {
+        if let Some(control) = control {
+            control.check().map_err(WaitEnd::Stopped)?;
+        }
+        let slice = match (limit_at, control) {
+            (None, None) => return reaped.recv().map_err(|_| WaitEnd::Lost),
+            (Some(at), None) => left(at),
+            (Some(at), Some(_)) => left(at).min(STOP_POLL),
+            (None, Some(_)) => STOP_POLL,
+        };
+        match reaped.recv_timeout(slice) {
+            Ok(waited) => return Ok(waited),
+            Err(RecvTimeoutError::Disconnected) => return Err(WaitEnd::Lost),
+            Err(RecvTimeoutError::Timeout) if control.is_none() || limit_at.is_some_and(|at| Instant::now() >= at) => {
+                return Err(WaitEnd::TimedOut);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+    }
 }
 
 /// The threads attached to a finished tool's pipes.
@@ -339,7 +350,13 @@ struct Pipes {
 
 impl Pipes {
     /// Gather what the pipes hold, waiting at most [`DRAIN_GRACE`] for stragglers.
-    fn collect(self, tool: &str, status: ExitStatus) -> anyhow::Result<ToolOutput> {
+    fn collect(
+        self,
+        tool: &str,
+        status: ExitStatus,
+        cpu: Option<Duration>,
+        stdout_cap: usize,
+    ) -> anyhow::Result<ToolOutput> {
         let grace = Instant::now() + DRAIN_GRACE;
         let mut incomplete = false;
         let stdin_error = self
@@ -356,15 +373,13 @@ impl Pipes {
         let (stdout, overflowed) = self.stdout.take();
         let (stderr, _) = self.stderr.take();
         if overflowed {
-            anyhow::bail!("'{tool}' wrote more than {} MiB to stdout", STDOUT_CAP >> 20);
+            anyhow::bail!("'{tool}' wrote more than {} MiB to stdout", stdout_cap >> 20);
         }
-        Ok(ToolOutput {
-            status,
-            stdout,
-            stderr,
-            stdin_error,
-            drain_incomplete: incomplete,
-        })
+        let mut output = ToolOutput::new(status, stdout, stderr);
+        output.stdin_error = stdin_error;
+        output.drain_incomplete = incomplete;
+        output.cpu = cpu;
+        Ok(output)
     }
 }
 
@@ -422,6 +437,7 @@ pub(crate) mod fake_tool {
 mod tests {
     use super::fake_tool::script;
     use super::*;
+    use poly_engine_api::tool_executor::DEFAULT_STDOUT_CAP;
 
     #[test]
     #[cfg(unix)]
@@ -429,14 +445,14 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let tool = script(dir.path(), "tool", "exit 0");
         let before = thread_child_usage();
-        run_for(&mut Command::new(&tool), "tool", None, LONG).expect("run");
+        run(&mut Command::new(&tool), "tool", None, Budget::PerFile).expect("run");
         let after = thread_child_usage();
         assert_eq!(after.spawns, before.spawns + 1);
         assert!(after.cpu.is_some(), "wait4 reports child CPU on unix");
     }
 
-    const SHORT: Option<Duration> = Some(Duration::from_millis(300));
-    const LONG: Option<Duration> = Some(Duration::from_secs(10));
+    const SHORT: ToolBudget = ToolBudget::new(Some(Duration::from_millis(300)), DEFAULT_STDOUT_CAP);
+    const LONG: ToolBudget = ToolBudget::new(Some(Duration::from_secs(10)), DEFAULT_STDOUT_CAP);
 
     #[test]
     fn a_hung_tool_is_killed_at_the_deadline() {
@@ -485,30 +501,123 @@ mod tests {
         let dir = tempfile::tempdir().expect("dir");
         let tool = script(dir.path(), "cat", "cat");
         let input: Arc<[u8]> = Arc::from(&b"abc"[..]);
-        let out = run_for(&mut Command::new(&tool), "cat", Some(input), None).expect("runs");
+        let out = run_for(&mut Command::new(&tool), "cat", Some(input), LONG.with_timeout(None)).expect("runs");
         assert_eq!(out.stdout, b"abc");
     }
 
     #[test]
-    fn budgets_default_by_kind_and_the_env_value_overrides_all_of_them() {
-        assert_eq!(Budget::PerFile.resolve(None), Some(Duration::from_secs(60)));
-        assert_eq!(Budget::Probe.resolve(None), Some(Duration::from_secs(10)));
-        assert_eq!(Budget::Unit.resolve(None), Some(Duration::from_secs(1800)));
-        for budget in [Budget::PerFile, Budget::Probe, Budget::Unit] {
-            assert_eq!(budget.resolve(Some(" 7 ")), Some(Duration::from_secs(7)));
-            assert_eq!(budget.resolve(Some("0")), None);
-            assert_eq!(budget.resolve(Some("soon")), Some(budget.default_timeout()));
-            assert_eq!(budget.resolve(Some("-3")), Some(budget.default_timeout()));
+    fn the_env_value_overrides_every_kinds_default_deadline() {
+        for kind in [Budget::PerFile, Budget::Probe, Budget::Unit] {
+            let default = kind.default_budget().timeout;
+            assert_eq!(resolve_timeout(default, None), default);
+            assert_eq!(resolve_timeout(default, Some(" 7 ")), Some(Duration::from_secs(7)));
+            assert_eq!(resolve_timeout(default, Some("0")), None);
+            assert_eq!(resolve_timeout(default, Some("soon")), default);
+            assert_eq!(resolve_timeout(default, Some("-3")), default);
         }
     }
 
     #[test]
     fn a_huge_timeout_is_clamped_to_no_deadline_instead_of_panicking() {
-        let huge = Budget::Unit.resolve(Some("18446744073709551615"));
+        let huge = resolve_timeout(None, Some("18446744073709551615"));
         assert_eq!(huge, Some(Duration::from_secs(u64::MAX)));
         let dir = tempfile::tempdir().expect("dir");
         let tool = script(dir.path(), "quick", "echo ok");
-        let out = run_for(&mut Command::new(&tool), "quick", None, huge).expect("runs");
+        let out = run_for(&mut Command::new(&tool), "quick", None, LONG.with_timeout(huge)).expect("runs");
         assert_eq!(out.stdout, b"ok\n");
+    }
+
+    fn context_with(control: RunControl) -> Arc<poly_config::RunContext> {
+        Arc::new(
+            poly_config::RunContext::builder(poly_config::trust::TrustMode::Unenforced)
+                .control(control)
+                .build(),
+        )
+    }
+
+    #[test]
+    fn cancelling_the_run_kills_its_tool_and_reports_cancelled() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = script(dir.path(), "hang", "sleep 30");
+        let control = RunControl::default();
+        let context = context_with(control.clone());
+        let canceller = std::thread::spawn({
+            let control = control.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(150));
+                control.cancel();
+            }
+        });
+        let started = Instant::now();
+        let err = {
+            let _entered = context.enter();
+            run_for(&mut Command::new(&tool), "hang", None, LONG).expect_err("must stop")
+        };
+        canceller.join().expect("canceller");
+        assert_eq!(err.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled), "{err:#}");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the tool was not left to run out"
+        );
+    }
+
+    #[test]
+    fn a_deadline_stops_the_runs_tool_with_deadline_exceeded() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = script(dir.path(), "hang", "sleep 30");
+        let control = RunControl::default().with_deadline(Instant::now() + Duration::from_millis(150));
+        let context = context_with(control);
+        let _entered = context.enter();
+        let err = run_for(&mut Command::new(&tool), "hang", None, LONG).expect_err("must stop");
+        assert_eq!(
+            err.downcast_ref::<Stopped>(),
+            Some(&Stopped::DeadlineExceeded),
+            "{err:#}"
+        );
+    }
+
+    #[test]
+    fn a_stopped_run_does_not_start_another_tool() {
+        let dir = tempfile::tempdir().expect("dir");
+        let marker = dir.path().join("ran");
+        let tool = script(dir.path(), "touch", &format!("touch {}", marker.display()));
+        let control = RunControl::default();
+        control.cancel();
+        let context = context_with(control);
+        let _entered = context.enter();
+        let err = run_for(&mut Command::new(&tool), "touch", None, LONG).expect_err("must stop");
+        assert_eq!(err.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled));
+        assert!(!marker.exists(), "the tool was spawned");
+    }
+
+    #[test]
+    fn stopping_one_run_leaves_a_concurrent_runs_tool_alone() {
+        let dir = tempfile::tempdir().expect("dir");
+        let slow = script(dir.path(), "slow", "sleep 1; echo survived");
+        let hang = script(dir.path(), "hang", "sleep 30");
+        let (stopped, spared) = (RunControl::default(), RunControl::default());
+        let survivor = std::thread::spawn({
+            let context = context_with(spared);
+            move || {
+                let _entered = context.enter();
+                run_for(&mut Command::new(&slow), "slow", None, LONG)
+            }
+        });
+        let victim = std::thread::spawn({
+            let context = context_with(stopped.clone());
+            move || {
+                let _entered = context.enter();
+                run_for(&mut Command::new(&hang), "hang", None, LONG)
+            }
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        stopped.cancel();
+        let err = victim.join().expect("victim").expect_err("stopped run");
+        assert_eq!(err.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled));
+        let out = survivor
+            .join()
+            .expect("survivor")
+            .expect("the other run's tool finishes");
+        assert_eq!(out.stdout, b"survived\n");
     }
 }

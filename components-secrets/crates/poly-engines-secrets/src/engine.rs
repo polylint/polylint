@@ -122,24 +122,22 @@ fn to_diagnostic(finding: &Finding, index: &LineIndex<'_>) -> Diagnostic {
         "confidence".to_owned(),
         format!("{:?}", finding.confidence).to_ascii_lowercase(),
     );
-    Diagnostic {
-        engine: ENGINE_NAME.to_owned(),
-        code: Some(format!("{ENGINE_NAME}/{}", finding.rule_id)),
-        severity: Severity::Error,
-        title: format!("{} ({length} bytes, value redacted)", finding.rule_name),
-        description: Some(format!(
-            "Remove the secret from the source and revoke it. A deliberate fixture is allowed with \
+    Diagnostic::new(
+        ENGINE_NAME.to_owned(),
+        Severity::Error,
+        format!("{} ({length} bytes, value redacted)", finding.rule_name),
+    )
+    .with_code(format!("{ENGINE_NAME}/{}", finding.rule_id))
+    .with_description(format!(
+        "Remove the secret from the source and revoke it. A deliberate fixture is allowed with \
              `poly: allow[{ENGINE_NAME}/{}] <reason>` or a `[per_file_ignores]` entry.",
-            finding.rule_id
-        )),
-        span: Some(Span {
-            start_line,
-            start_col,
-            end_line,
-            end_col,
-        }),
-        url: None,
-        fix: Vec::new(),
-        metadata,
-    }
+        finding.rule_id
+    ))
+    .with_span(Span {
+        start_line,
+        start_col,
+        end_line,
+        end_col,
+    })
+    .with_metadata(metadata)
 }
