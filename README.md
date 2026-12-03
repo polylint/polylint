@@ -369,7 +369,7 @@ prints it; the default pretty output is unchanged.
 
 `poly metrics` prints the measurements of every function and type, whatever the thresholds are, as one versioned JSON
 document (`--format json`, the default, or `toon`); see the [CLI reference](https://polylint.github.io/polylint/reference/cli/) and
-[ADR 0095](adrs/0095-poly-metrics-per-symbol-document.md).
+[ADR 0093](adrs/0093-poly-metrics-per-symbol-document.md).
 
 [adrlint](https://github.com/polylint/adrlint) is an opt-in MADR engine for numbered ADR files (`NNNN-*.md`),
 enabled with `[engines.adrlint] enabled = true`; see

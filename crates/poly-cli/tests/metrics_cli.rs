@@ -1,4 +1,4 @@
-//! `poly metrics`: the per-symbol metrics document end to end (ADR 0095).
+//! `poly metrics`: the per-symbol metrics document end to end (ADR 0093).
 #![cfg(unix)]
 
 use std::path::Path;

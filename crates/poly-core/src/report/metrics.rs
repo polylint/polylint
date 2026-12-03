@@ -1,4 +1,4 @@
-//! The `poly metrics` document: every analysed file with its symbols' measurements (ADR 0095).
+//! The `poly metrics` document: every analysed file with its symbols' measurements (ADR 0093).
 //!
 //! Versioned and published like the lint document: a committed JSON Schema, embedded in the
 //! binary, that a test holds the output to. Additive changes keep [`METRICS_SCHEMA_VERSION`]; a

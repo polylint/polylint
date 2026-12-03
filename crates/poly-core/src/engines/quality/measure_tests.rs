@@ -1,5 +1,5 @@
 //! [`measure`]: every symbol is listed regardless of thresholds, with the numbers the lint
-//! findings carry for the symbols over them (ADR 0095).
+//! findings carry for the symbols over them (ADR 0093).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

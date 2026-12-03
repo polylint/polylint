@@ -1,4 +1,4 @@
-//! The per-symbol metrics `poly metrics` reports (ADR 0095).
+//! The per-symbol metrics `poly metrics` reports (ADR 0093).
 //!
 //! The lint rules keep only the measurements over a threshold. This module keeps every one, from
 //! the same sources: [`definitions::collect`] names the functions and types and counts their lines

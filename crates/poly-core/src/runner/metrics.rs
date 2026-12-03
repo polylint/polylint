@@ -1,4 +1,4 @@
-//! The per-symbol metrics run behind `poly metrics` (ADR 0095).
+//! The per-symbol metrics run behind `poly metrics` (ADR 0093).
 //!
 //! It shares discovery, config resolution and the result cache with a lint run but runs no engine:
 //! each file is measured by [`crate::engines::quality::measure`] and the measurement is cached per

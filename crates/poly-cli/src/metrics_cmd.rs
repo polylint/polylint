@@ -1,4 +1,4 @@
-//! `poly metrics`: the per-symbol metrics document (ADR 0095).
+//! `poly metrics`: the per-symbol metrics document (ADR 0093).
 
 use std::path::PathBuf;
 use std::process::ExitCode;

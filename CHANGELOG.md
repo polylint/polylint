@@ -20,7 +20,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   function and type with `lines`, `params`, `cyclomatic` and `max_nesting`, whatever the quality thresholds are, using
   the same measurements the quality findings carry. A language without a structural model is listed with `lines` only.
   Results are cached per file like lint results, and `poly lint` output and speed are unchanged. The document's shape
-  is published as `schemas/metrics-document.v1.schema.json` (ADR 0095).
+  is published as `schemas/metrics-document.v1.schema.json` (ADR 0093).
 
 ### Fixed
 

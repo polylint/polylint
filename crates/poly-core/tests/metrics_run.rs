@@ -1,5 +1,5 @@
 //! `poly_core::metrics_run`: every function of a file is listed, an unchanged file is served from
-//! the result cache, and the document holds to its committed schema (ADR 0095).
+//! the result cache, and the document holds to its committed schema (ADR 0093).
 //! One test per concern; the cache lives in a directory of the test's own.
 #![cfg(feature = "engine-quality")]
 

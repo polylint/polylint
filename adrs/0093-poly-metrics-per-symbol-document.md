@@ -1,4 +1,4 @@
-# 0095 — `poly metrics`: A Per-Symbol Metrics Document
+# 0093 — `poly metrics`: A Per-Symbol Metrics Document
 
 - Status: Accepted
 - Date: 2026-12-02
