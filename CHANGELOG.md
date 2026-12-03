@@ -14,7 +14,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   and `[per-file-ignores]` still apply. Committed changes only: staged, unstaged and untracked edits are not in the range.
   The run is path-scoped (the whole-project phase is skipped unless `--workspace always`). An empty range exits 0 with a
   note; outside a git repository, with an unresolvable revision or in a shallow clone missing the revision or a merge base
-  it exits 2. See ADR 0083.
+  it exits 2. See ADR 0091.
 
 ### Fixed
 
