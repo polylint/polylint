@@ -1,5 +1,5 @@
 //! A run that carries a [`ToolExecutor`] starts its native tools and their probes through it, takes
-//! its budgets from its context, and shares nothing with an overlapping run (ADR 0084).
+//! its budgets from its context, and shares nothing with an overlapping run (ADR 0099).
 #![cfg(feature = "all-engines")]
 
 use std::ffi::OsStr;

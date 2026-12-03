@@ -19,7 +19,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `RunContextToolsExt::tool_executor` and `tool_budgets` on the `RunContext` builder; native, catalog and recipe tools
   and their version and presence probes then go through the executor, a budget replaces the default of its kind
   without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
-  executor. `RunContext` gains `extension::<T>()` (ADR 0084).
+  executor. `RunContext` gains `extension::<T>()` (ADR 0099).
 
 ### Fixed
 

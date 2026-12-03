@@ -6,7 +6,7 @@
 //! cannot leave the real tool running.
 //!
 //! Every tool the runner starts goes through [`run`], which describes the call as a
-//! [`ToolInvocation`] and hands it to the run's [`ToolExecutor`] (ADR 0084); [`LocalProcess`] is the
+//! [`ToolInvocation`] and hands it to the run's [`ToolExecutor`] (ADR 0099); [`LocalProcess`] is the
 //! executor of a run that sets none.
 
 use std::cell::Cell;

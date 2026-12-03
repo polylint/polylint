@@ -1,4 +1,4 @@
-//! The seam through which a run starts the subprocess engines and tools it relies on (ADR 0084).
+//! The seam through which a run starts the subprocess engines and tools it relies on (ADR 0099).
 //!
 //! Native formatters, catalog tools, recipe tools and the version and presence probes all reach
 //! one function in `poly-core`, which describes the call as a [`ToolInvocation`] and hands it to

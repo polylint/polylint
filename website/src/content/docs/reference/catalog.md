@@ -35,7 +35,7 @@ stdout cap of a kind of call without touching the environment. A run with an exe
 as present when the executor can start it, and keeps its own probe results. `LocalProcess` is the
 default executor. Batch mirror files and `$OUTPUT` report files are written on the local filesystem,
 so an executor that runs tools elsewhere must share it. Git lookups and hooks are not routed through
-the executor (ADR 0084).
+the executor (ADR 0099).
 
 ## Tools with a recipe
 
