@@ -216,3 +216,17 @@ fn a_relative_cache_dir_is_one_cache_from_every_directory() {
         .count();
     assert_eq!(default_slots, 0, "no result cache in the default location");
 }
+
+#[test]
+fn help_says_the_commands_operate_on_the_local_store_only() {
+    let output = Command::new(POLY)
+        .args(["cache", "--help"])
+        .output()
+        .expect("run poly cache --help");
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        help.contains("local directory cache only"),
+        "the help must say the commands see the local store only:\n{help}"
+    );
+}

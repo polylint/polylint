@@ -274,28 +274,20 @@ fn map_diagnostic(finding: AdrDiagnostic, fix_offsets: &BTreeMap<usize, usize>) 
     let fix = fix_offsets
         .get(&finding.line)
         .filter(|_| finding.fixable)
-        .map(|offset| {
-            vec![Edit {
-                start_byte: *offset,
-                end_byte: *offset,
-                replacement: "#".to_owned(),
-            }]
-        })
+        .map(|offset| vec![Edit::new(*offset, *offset, "#")])
         .unwrap_or_default();
-    Diagnostic {
-        engine: "adrlint".to_owned(),
-        code: Some(finding.code.to_owned()),
-        severity: match finding.severity {
+    Diagnostic::new(
+        "adrlint",
+        match finding.severity {
             AdrSeverity::Error => Severity::Error,
             AdrSeverity::Warning => Severity::Warning,
         },
-        title: finding.message,
-        description: finding.help,
-        span: Some(span),
-        url: None,
-        fix,
-        metadata: BTreeMap::new(),
-    }
+        finding.message,
+    )
+    .with_code(finding.code.to_owned())
+    .with_description(finding.help)
+    .with_span(span)
+    .with_fix(fix)
 }
 
 /// The `select` / `extend_select` / `ignore` subset of the uniform rule vocabulary.

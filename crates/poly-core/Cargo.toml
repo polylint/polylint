@@ -169,3 +169,7 @@ harness = false
 [[bench]]
 name = "discover_walk"
 harness = false
+
+[[bench]]
+name = "run_control"
+harness = false
