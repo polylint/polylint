@@ -10,6 +10,7 @@ use super::plan::EnginePlan;
 use super::*;
 use crate::engine::{Diagnostic, FormatOutput, SourceFile};
 use crate::language::Language;
+use poly_cache::ResultCache;
 
 #[test]
 fn cache_write_policy_skips_cheap_results() {

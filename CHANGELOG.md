@@ -22,6 +22,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A library host can supply the result cache.** `poly_cache::CacheStore` (`get`, `put`, and an optional local stat fast
+  path) is the storage seam, set per run in `RunOptions::cache_store`. `LocalDirStore` (the former `ResultCache`, which
+  stays as an alias) is the default with an unchanged layout, so existing caches stay valid; `MemoryStore` is a bounded
+  in-process store that writes nothing to disk. A failed write is logged once and the run goes on without a cache. A
+  shared store is a trust boundary the host owns. `poly cache` still operates on the local directory only, and says so
+  (ADR 0084).
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
   `poly_config::RunContext::builder(trust)` and passes it as `RunOptions::context`; the run then reads it instead of
   the process-wide statics, so overlapping runs in one process no longer share those settings. `from_process()` snapshots

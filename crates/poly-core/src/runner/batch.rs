@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use poly_cache::{Namespace, ResultCache};
+use poly_cache::{CacheStore, Namespace, ResultCache};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -138,7 +138,7 @@ struct Candidate {
 pub(super) fn prefill(
     files: &[DiscoveredFile],
     plan: &RunPlan,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     limits: &SizeLimits,
 ) -> BatchPrefill {
     let mut candidates: Vec<Candidate> = files
@@ -531,7 +531,12 @@ fn sole_batchable_engine(plans: &[EnginePlan]) -> Option<&EnginePlan> {
 }
 
 /// Decide whether one discovered file can join a batch, reading it if so.
-fn candidate_for(file: &DiscoveredFile, plan: &RunPlan, cache: &ResultCache, limits: &SizeLimits) -> Option<Candidate> {
+fn candidate_for(
+    file: &DiscoveredFile,
+    plan: &RunPlan,
+    cache: &dyn CacheStore,
+    limits: &SizeLimits,
+) -> Option<Candidate> {
     let engine_plan = sole_batchable_engine(plan.engines(file.config_id, &file.language))?;
     if limits.skip_reason(file.config_id, None, &file.path).is_some() {
         return None;
