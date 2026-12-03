@@ -11,9 +11,12 @@
 #![cfg(all(feature = "dev-lock", not(feature = "engine-sql")))]
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use poly_component_host::{ComponentHost, HostOptions};
-use poly_core::components::{ComponentInjection, LOCK_ENV};
+use poly_config::RunContext;
+use poly_config::trust::TrustMode;
+use poly_core::components::{LOCK_ENV, RunContextComponentsExt};
 use poly_core::{Config, RunOptions};
 
 const KNOWN_BAD: &str = "select a b, id,name from users where id = null\n";
@@ -115,7 +118,12 @@ fn a_component_with_the_wrong_hash_blocks_the_run_as_verify_failed() {
     host_options.gate_loads = true;
     let host = ComponentHost::new(host_options).unwrap();
     let injected = RunOptions {
-        component_injection: Some(ComponentInjection::new(host, poly_component_index::index().clone())),
+        context: Some(Arc::new(
+            RunContext::builder(TrustMode::Unenforced)
+                .component_host(Arc::new(host))
+                .component_index(Arc::new(poly_component_index::index().clone()))
+                .build(),
+        )),
         ..options()
     };
 

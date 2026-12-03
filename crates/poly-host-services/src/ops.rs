@@ -296,11 +296,11 @@ pub fn rules_report_with(
     config: Option<&str>,
     test: bool,
     resolver: Option<&Resolver>,
-    injection: Option<&poly_core::components::ComponentInjection>,
+    services: Option<&poly_core::components::ComponentServices>,
 ) -> anyhow::Result<RulesReport> {
     let mut resolved = (*resolve_config_with(config.map(Path::new), resolver).map_err(config_failure)?).clone();
     resolved.components.install = ComponentInstallPolicy::Never;
-    rules_report_for(&resolved, dirs, test, injection)
+    rules_report_for(&resolved, dirs, test, services)
 }
 
 /// [`rules_report`] over an already resolved config.
@@ -309,12 +309,12 @@ pub fn rules_report_with(
 /// `astgrep` component is made available (honouring `--offline` and `[components] install`)
 /// and answers `Request::Rules`. Either way the answer is the same
 /// [`poly_component_protocol::WireRulesReport`], converted by one function, so the two
-/// flavours cannot drift. `injection` replaces the component host and index (tests).
+/// flavours cannot drift. `services` replaces the component host and index, as a run's context does.
 pub fn rules_report_for(
     resolved: &Config,
     dirs: &[String],
     test: bool,
-    injection: Option<&poly_core::components::ComponentInjection>,
+    services: Option<&poly_core::components::ComponentServices>,
 ) -> anyhow::Result<RulesReport> {
     let engine_config = resolved.engine_config(&Language::Other("astgrep".to_string()), "astgrep", Kind::Lint);
     let dirs = if dirs.is_empty() {
@@ -322,7 +322,7 @@ pub fn rules_report_for(
     } else {
         dirs.to_vec()
     };
-    let wire = rules_wire(resolved, &dirs, &engine_config, test, injection)?;
+    let wire = rules_wire(resolved, &dirs, &engine_config, test, services)?;
     Ok(rules_report_from_wire(dirs, wire))
 }
 
@@ -332,10 +332,10 @@ fn rules_wire(
     dirs: &[String],
     engine_config: &poly_core::config::EngineConfig,
     test: bool,
-    injection: Option<&poly_core::components::ComponentInjection>,
+    services: Option<&poly_core::components::ComponentServices>,
 ) -> anyhow::Result<poly_component_protocol::WireRulesReport> {
-    if injection.is_some() {
-        return rules_wire_via_component(resolved, dirs, engine_config, test, injection);
+    if services.is_some() {
+        return rules_wire_via_component(resolved, dirs, engine_config, test, services);
     }
     poly_core::engines::astgrep::report::rules_report(dirs, engine_config, test)
 }
@@ -346,9 +346,9 @@ fn rules_wire(
     dirs: &[String],
     engine_config: &poly_core::config::EngineConfig,
     test: bool,
-    injection: Option<&poly_core::components::ComponentInjection>,
+    services: Option<&poly_core::components::ComponentServices>,
 ) -> anyhow::Result<poly_component_protocol::WireRulesReport> {
-    rules_wire_via_component(resolved, dirs, engine_config, test, injection)
+    rules_wire_via_component(resolved, dirs, engine_config, test, services)
 }
 
 fn rules_wire_via_component(
@@ -356,7 +356,7 @@ fn rules_wire_via_component(
     dirs: &[String],
     engine_config: &poly_core::config::EngineConfig,
     test: bool,
-    injection: Option<&poly_core::components::ComponentInjection>,
+    services: Option<&poly_core::components::ComponentServices>,
 ) -> anyhow::Result<poly_component_protocol::WireRulesReport> {
     use poly_component_protocol::{Payload, Request};
     use poly_core::components::call_engine_component;
@@ -366,7 +366,7 @@ fn rules_wire_via_component(
         config: poly_engine_api::component_wire::engine_config_to_wire(engine_config),
         test,
     };
-    match call_engine_component(injection, resolved, "astgrep", &request)? {
+    match call_engine_component(services, resolved, "astgrep", &request)? {
         Payload::Rules(report) => Ok(report),
         other => anyhow::bail!("the astgrep component answered Rules with an unexpected payload: {other:?}"),
     }

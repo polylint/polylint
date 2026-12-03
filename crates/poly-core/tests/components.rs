@@ -1,13 +1,15 @@
-//! The pre-plan pass end to end: a fake component serving `.scala`, an injected host and index.
+//! The pre-plan pass end to end: a fake component serving `.scala`, served to a run through the
+//! component host and index its `RunContext` carries.
 //!
 //! The compiled-in index names only components the default build links, so nothing in it is
-//! downloadable; each test injects a one-component index (`demo`, engine `demo`, language
-//! `scala`) and a host whose connector is a counting fake.
+//! downloadable; each test passes a one-component index (`demo`, engine `demo`, language `scala`)
+//! and a host whose connector is a counting fake.
 #![cfg(feature = "all-engines")]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Barrier, Mutex};
+use std::thread;
 
 use alef_component_runtime::{ComponentError, ComponentManager};
 use poly_component_host::{ComponentHost, ComponentTransport, HostOptions, TransportConnector};
@@ -16,8 +18,10 @@ use poly_component_protocol::{
     Describe, PROTOCOL_VERSION, Payload, Request, Response, WireBatchSupport, WireCapabilities, WireDiagnostic,
     WireEngineDesc, WireFormatOutput, WireSeverity, decode_request, encode_describe, encode_response, hooks,
 };
+use poly_config::RunContext;
+use poly_config::trust::TrustMode;
 use poly_config::v2::{ComponentInstallPolicy, ComponentsConfig, OnMissing};
-use poly_core::components::ComponentInjection;
+use poly_core::components::RunContextComponentsExt;
 use poly_core::report::{FormatDocument, LintDocument};
 use poly_core::{Config, RunOptions, is_withdrawal_reason};
 
@@ -222,10 +226,20 @@ fn project() -> tempfile::TempDir {
     dir
 }
 
+/// A context whose component services are exactly `host` and `index`.
+fn services(host: ComponentHost, index: ComponentIndex) -> Arc<RunContext> {
+    Arc::new(
+        RunContext::builder(TrustMode::Unenforced)
+            .component_host(Arc::new(host))
+            .component_index(Arc::new(index))
+            .build(),
+    )
+}
+
 /// Run options that serve `host` and `index` to this run only.
 fn inject(host: ComponentHost, index: ComponentIndex) -> RunOptions {
     RunOptions {
-        component_injection: Some(ComponentInjection::new(host, index)),
+        context: Some(services(host, index)),
         ..options()
     }
 }
@@ -261,16 +275,134 @@ fn first_use_installs_the_component_and_lints_through_it() {
     assert!(json["summary"].get("missing_components").is_none());
 }
 
+/// The host a context carries is used as given and kept: a second run over the same context
+/// loads nothing again, because the component is still loaded in that host (ADR 0103).
 #[test]
-fn a_second_run_makes_no_fetch() {
+fn a_host_shared_by_consecutive_runs_loads_its_component_once() {
     let f = fixture(Mode::Works, false);
     let dir = project();
     let options = inject(f.host, index());
-    lint(dir.path(), &default_config(), &options);
-    let first = f.connector.connects.load(Ordering::SeqCst);
+    let first = lint(dir.path(), &default_config(), &options);
+    assert_eq!(first.components.used, ["demo"]);
+    assert_eq!(f.connector.connects.load(Ordering::SeqCst), 1);
     let second = lint(dir.path(), &default_config(), &options);
     assert_eq!(second.components.used, ["demo"]);
-    assert_eq!((first, f.connector.connects.load(Ordering::SeqCst)), (1, 1));
+    assert_eq!(
+        f.connector.connects.load(Ordering::SeqCst),
+        1,
+        "the component was loaded again instead of reusing the passed host"
+    );
+    assert_eq!(second.checked, 1);
+}
+
+/// The index is separate from the host: a run with an index and no host resolves what it needs
+/// from that index, then builds a host of its own — it does not fall back to the compiled-in
+/// index, which names no `demo` component.
+#[test]
+fn an_index_without_a_host_still_decides_what_the_run_needs() {
+    let dir = project();
+    let context = Arc::new(
+        RunContext::builder(TrustMode::Unenforced)
+            .component_index(Arc::new(index()))
+            .build(),
+    );
+    let options = RunOptions {
+        only: vec!["demo".to_owned()],
+        context: Some(context),
+        ..options()
+    };
+    let run = lint(dir.path(), &default_config(), &options);
+    assert_eq!(
+        run.components.missing.len(),
+        1,
+        "the given index, not the compiled-in one, selected the component: {:?}",
+        run.components
+    );
+    assert_eq!(run.components.missing[0].name, "demo");
+    assert_eq!(run.checked, 0);
+}
+
+/// One engine that answers every lint with a finding titled after its host.
+struct Titled(&'static str);
+
+impl ComponentTransport for Titled {
+    fn describe(&self) -> anyhow::Result<Vec<u8>> {
+        Demo.describe()
+    }
+
+    fn call(&self, header: &[u8], body: &[u8]) -> anyhow::Result<Vec<u8>> {
+        if !matches!(decode_request(header)?, Request::Lint { .. }) {
+            return Demo.call(header, body);
+        }
+        // Held long enough for the two runs of the test below to be in flight together.
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        Ok(encode_response(&Response {
+            result: Ok(Payload::Diagnostics(vec![WireDiagnostic {
+                engine: None,
+                code: Some("D001".into()),
+                severity: WireSeverity::Warning,
+                title: self.0.into(),
+                description: None,
+                span: None,
+                url: None,
+                fix: Vec::new(),
+                metadata: Default::default(),
+            }])),
+            logs: Vec::new(),
+        })?)
+    }
+}
+
+struct TitledConnector(&'static str);
+
+impl TransportConnector for TitledConnector {
+    fn connect(&self, _: &ComponentManager, _: &str) -> anyhow::Result<Arc<dyn ComponentTransport>> {
+        Ok(Arc::new(Titled(self.0)))
+    }
+}
+
+fn titled_fixture(title: &'static str) -> (ComponentHost, tempfile::TempDir) {
+    let cache = tempfile::tempdir().unwrap();
+    let mut options = HostOptions::new(lock(), PathBuf::from(cache.path()));
+    options.allow_unsigned = true;
+    options.target = Some(TARGET.into());
+    options.gate_loads = true;
+    let host = ComponentHost::new(options)
+        .unwrap()
+        .with_connector(Arc::new(TitledConnector(title)));
+    (host, cache)
+}
+
+/// Two runs in flight at once, each with its own host, see only their own host's component.
+#[test]
+fn two_overlapping_runs_with_different_hosts_see_only_their_own_components() {
+    let barrier = Arc::new(Barrier::new(2));
+    let handles: Vec<_> = ["first host", "second host"]
+        .into_iter()
+        .map(|title| {
+            let barrier = Arc::clone(&barrier);
+            thread::spawn(move || {
+                let dir = project();
+                let (host, _cache) = titled_fixture(title);
+                let options = inject(host, index());
+                barrier.wait();
+                let run = lint(dir.path(), &default_config(), &options);
+                assert!(run.errors.is_empty(), "{:?}", run.errors);
+                let titles: Vec<String> = run
+                    .results
+                    .iter()
+                    .flat_map(|result| &result.diagnostics)
+                    .map(|diagnostic| diagnostic.title.clone())
+                    .collect();
+                (run, titles)
+            })
+        })
+        .collect();
+    for (handle, expected) in handles.into_iter().zip(["first host", "second host"]) {
+        let (run, titles) = handle.join().expect("run thread");
+        assert_eq!(run.components.used, ["demo"]);
+        assert_eq!(titles, [expected], "a run saw another run's host");
+    }
 }
 
 #[test]

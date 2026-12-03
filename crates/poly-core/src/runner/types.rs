@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use crate::components::{ComponentInjection, ComponentsReport};
+use crate::components::ComponentsReport;
 use crate::discover::DiscoveryReport;
 use crate::engine::Diagnostic;
 use crate::language::Language;
@@ -121,11 +121,11 @@ pub struct RunOptions {
     /// context pinned, so overlapping runs in one process cannot see each other's. A caller that
     /// loads the run's [`Config`](crate::Config) should do so with the context entered
     /// ([`RunContext::enter`](poly_config::RunContext::enter)), so the load reads it too.
+    ///
+    /// The context also carries the component host and index a run uses, when it sets them: see
+    /// [`ComponentServices`](crate::components::ComponentServices). `None` — the CLI's default —
+    /// builds a host per run from the embedded lock, as before.
     pub context: Option<Arc<poly_config::RunContext>>,
-    /// A host and index standing in for the embedded ones. Test seam; not part of the supported
-    /// API.
-    #[doc(hidden)]
-    pub component_injection: Option<ComponentInjection>,
 }
 
 /// Per-engine debug record for one file. Collected only when debug output is

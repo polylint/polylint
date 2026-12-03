@@ -12,7 +12,7 @@ use poly_config::network;
 use poly_config::v2::ComponentInstallPolicy;
 
 use super::preplan::expected_describe;
-use super::seam::ComponentInjection;
+use super::seam::ComponentServices;
 use super::select::{default_cache_root, host_options};
 use crate::config::Config;
 
@@ -21,19 +21,20 @@ use crate::config::Config;
 /// The component is installed first when it is not cached, unless the process is offline
 /// (`--offline`, `POLY_OFFLINE`) or `[components] install = "never"`. There is no skip policy
 /// here: the caller asked for this component's answer, so an unavailable component is an error
-/// whatever `on_missing` says. `injection` replaces the embedded index and lock (tests).
+/// whatever `on_missing` says. `services` replaces the compiled-in index and the host built from
+/// the embedded lock, as a run's context does.
 ///
 /// # Errors
 ///
 /// When no component hosts `engine`, `[components] disable` names it, it cannot be made
 /// available, or the call fails.
 pub fn call_engine_component(
-    injection: Option<&ComponentInjection>,
+    services: Option<&ComponentServices>,
     config: &Config,
     engine: &str,
     request: &Request,
 ) -> anyhow::Result<Payload> {
-    call_engine_component_with_body(injection, config, engine, request, &[])
+    call_engine_component_with_body(services, config, engine, request, &[])
 }
 
 /// [`call_engine_component`] for a request whose file slices point into `body` (`Request::Adr`).
@@ -42,14 +43,14 @@ pub fn call_engine_component(
 ///
 /// As [`call_engine_component`].
 pub fn call_engine_component_with_body(
-    injection: Option<&ComponentInjection>,
+    services: Option<&ComponentServices>,
     config: &Config,
     engine: &str,
     request: &Request,
     body: &[u8],
 ) -> anyhow::Result<Payload> {
-    let index: &ComponentIndex = match injection {
-        Some(injected) => &injected.index,
+    let index: &ComponentIndex = match services.and_then(ComponentServices::index) {
+        Some(index) => index,
         None => poly_component_index::index(),
     };
     let component = index
@@ -68,8 +69,8 @@ pub fn call_engine_component_with_body(
         "the `{name}` component is disabled by `[components] disable`"
     );
 
-    let host = match injection {
-        Some(injected) => std::sync::Arc::clone(&injected.host),
+    let host = match services.and_then(ComponentServices::host) {
+        Some(host) => std::sync::Arc::clone(host),
         None => {
             let mut options = host_options()
                 .with_context(|| format!("this build embeds no component lock, so `{name}` cannot be fetched"))?;
@@ -91,11 +92,12 @@ pub fn call_engine_component_with_body(
 /// What `engine` declared in `ProjectAnalysis::project_inputs`, as the component index records it: the option
 /// keys naming its directories and side files, and their defaults. `None` when no component hosts
 /// `engine`. Read from the index in every build, so a host that never loads the engine still resolves
-/// the same directories a run's project check does. `injection` replaces the embedded index (tests).
+/// the same directories a run's project check does. `services` replaces the compiled-in index, as
+/// a run's context does.
 #[must_use]
-pub fn engine_project_inputs(injection: Option<&ComponentInjection>, engine: &str) -> Option<WireProjectInputs> {
-    let index: &ComponentIndex = match injection {
-        Some(injected) => &injected.index,
+pub fn engine_project_inputs(services: Option<&ComponentServices>, engine: &str) -> Option<WireProjectInputs> {
+    let index: &ComponentIndex = match services.and_then(ComponentServices::index) {
+        Some(index) => index,
         None => poly_component_index::index(),
     };
     index
