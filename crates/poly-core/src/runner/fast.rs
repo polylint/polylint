@@ -43,7 +43,7 @@ use crate::engine::{Diagnostic, SourceFile};
 use crate::language::Language;
 
 use super::plan::{EnginePlan, RunPlan, provides_language_lint};
-use super::skips::{SizeLimits, SkippedFile, Withdrawal};
+use super::skips::{NEEDS_FILESYSTEM_SKIP, SizeLimits, SkippedFile, Withdrawal};
 use super::types::LintResult;
 use crate::filter::suppressed::SuppressedDiagnostic;
 
@@ -595,6 +595,12 @@ pub(super) fn flush_stat_indexes(cache: &dyn CacheStore) {
 /// it does not.
 pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_linted: &[Language]) -> Option<String> {
     let engine_plans = plan.engines(f.config_id, &f.language);
+    // A run over an in-memory tree planned no engine that can read a path only it holds. Say so
+    // before "no lint rules": poly does have rules for the language, it just cannot reach a path
+    // this run does not have (ADR 0102).
+    if plan.fs_withdrawn(f.config_id, &f.language) {
+        return Some(NEEDS_FILESYSTEM_SKIP.to_owned());
+    }
     // A language nothing holds rules for is not a clean file: the cross-cutting
     // backends still run and can still report findings, but no rule in this run
     // knows the language, so the file must not be counted as linted.

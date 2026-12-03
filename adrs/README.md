@@ -113,6 +113,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0098](0098-grammars-are-verified-against-digests-the-release-embeds.md) | Grammars Are Verified Against Digests the Release Embeds | Accepted |
 | [0099](0099-tool-executor.md) | A `ToolExecutor` Seam for the Tools a Run Starts | Accepted |
 | [0100](0100-run-cancellation-and-deadline.md) | Run Cancellation and Deadline | Accepted |
+| [0102](0102-source-tree.md) | A `SourceTree` for Runs That Have No Checkout | Accepted |
 | [0101](0101-per-run-timings-and-events.md) | A Run Reports Its Own Timings and Streams Its Progress | Accepted |
 
 ## Conventions

@@ -132,7 +132,12 @@ fn read_input(
     if let Some(skip) = ctx.limits.skip_reason(f.config_id, probe.map(|p| p.size()), &f.path) {
         return Ok(ControlFlow::Break(format_skip_result(f, Some(skip))));
     }
-    let bytes = std::fs::read(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    let bytes = crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    if !crate::source_tree::has_filesystem()
+        && let Some(skip) = ctx.limits.skip_reason(f.config_id, Some(bytes.len() as u64), &f.path)
+    {
+        return Ok(ControlFlow::Break(format_skip_result(f, Some(skip))));
+    }
     // See the same guard on the lint path: a binary file is a skip, malformed
     // text is an error, and only a pre-decode check can distinguish them.
     if is_binary(&bytes) {
@@ -158,6 +163,12 @@ fn read_input(
 
 /// The content-based reasons a file is left unformatted before any engine runs.
 fn early_skip(ctx: &FormatCtx, f: &DiscoveredFile, original: &str) -> Option<FormatResult> {
+    if ctx.plan.fs_withdrawn(f.config_id, &f.language) {
+        return Some(format_skip_result(
+            f,
+            Some(super::skips::NEEDS_FILESYSTEM_SKIP.to_owned()),
+        ));
+    }
     if is_format_ignored(original, &f.language) {
         return Some(format_skip_result(f, None));
     }

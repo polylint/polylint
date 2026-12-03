@@ -64,6 +64,13 @@ pub(super) struct RunPlan {
     plans: PlanMap,
     withdrawn: WithdrawnMap,
     missing_tools: MissingToolMap,
+    /// The `(config, language)` pairs whose every engine that would have covered them needs a real
+    /// filesystem path, so a run over an in-memory tree has nothing left to run (ADR 0102).
+    ///
+    /// Kept apart from [`withdrawn`](Self::withdrawn): that map records a caller instruction, which
+    /// [`is_withdrawal_reason`](super::skips::is_withdrawal_reason) exempts from `--deny-skips`;
+    /// this one is a limit of the run and must be charged.
+    fs_withdrawn: FxHashSet<(usize, Language)>,
     components: ComponentsReport,
     /// The components' engines, for the project-check phase, which plans separately from the per-file tier.
     resolved: ResolvedComponents,
@@ -90,6 +97,12 @@ impl RunPlan {
     /// The instruction that withdrew this pair's engines, if one did.
     pub(super) fn withdrawal(&self, config_id: usize, language: &Language) -> Option<&Withdrawal> {
         self.withdrawn.get(&(config_id, language.clone()))
+    }
+
+    /// Whether every engine that would have covered this pair needs a real filesystem path, so a
+    /// run over an in-memory tree has nothing left that can check it (ADR 0102).
+    pub(super) fn fs_withdrawn(&self, config_id: usize, language: &Language) -> bool {
+        self.fs_withdrawn.contains(&(config_id, language.clone()))
     }
 
     /// The wanted native tools this pair's plan found absent, or an empty slice when none.
@@ -123,6 +136,7 @@ impl RunPlan {
             plans,
             withdrawn: WithdrawnMap::default(),
             missing_tools: MissingToolMap::default(),
+            fs_withdrawn: FxHashSet::default(),
             components: ComponentsReport::default(),
             resolved: ResolvedComponents::default(),
         }
@@ -842,6 +856,8 @@ pub(super) fn plan_by_config_language(
     let mut plans: PlanMap = FxHashMap::default();
     let mut withdrawn: WithdrawnMap = FxHashMap::default();
     let mut missing_tools: MissingToolMap = FxHashMap::default();
+    let mut fs_withdrawn: FxHashSet<(usize, Language)> = FxHashSet::default();
+    let tree_has_filesystem = crate::source_tree::has_filesystem();
     for f in files {
         let key = (f.config_id, f.language.clone());
         if plans.contains_key(&key) {
@@ -849,7 +865,7 @@ pub(super) fn plan_by_config_language(
         }
         let mut withdrawal = None;
         let components = resolved.engines(f.config_id, &f.language);
-        let plan = plan_engines_with(
+        let mut plan = plan_engines_with(
             &f.language,
             configs.config(f.config_id),
             kind,
@@ -857,6 +873,15 @@ pub(super) fn plan_by_config_language(
             components,
             &mut withdrawal,
         );
+        if !tree_has_filesystem {
+            let covered = kind == Kind::Lint && provides_language_lint(&plan);
+            let ran_something = kind == Kind::Format && !plan.is_empty();
+            plan.retain(|engine| !engine.engine.needs_filesystem());
+            let still_covered = kind == Kind::Lint && provides_language_lint(&plan);
+            if (covered && !still_covered) || (ran_something && plan.is_empty()) {
+                fs_withdrawn.insert(key.clone());
+            }
+        }
         if withdrawal.is_none()
             && let Some(reason) = components.iter().find_map(|engine| engine.declining_reason())
         {
@@ -878,6 +903,7 @@ pub(super) fn plan_by_config_language(
         plans,
         withdrawn,
         missing_tools,
+        fs_withdrawn,
         components: resolved.report().clone(),
         resolved,
     }

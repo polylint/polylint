@@ -59,6 +59,7 @@ pub mod report;
 pub mod resolve;
 pub mod rule_listing;
 pub mod runner;
+pub mod source_tree;
 pub mod tempreg;
 pub mod timings;
 pub(crate) mod tool_run;
@@ -81,9 +82,10 @@ pub use resolve::{ConfigSet, ExcludeRule};
 pub use runner::{
     COMPONENT_MISSING_SKIP_PREFIX, DISABLED_SKIP_PREFIX, DegradedKind, DegradedTool, EngineDebug, ErrorKind,
     FILTERED_SKIP, FileOutcome, FormatError, FormatResult, FormatRun, GENERATED_SKIP, LOCKFILE_SKIP, LintError,
-    LintResult, LintRun, MISSING_TOOL_REASON, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, Phase, PhaseEvent, RunDebug,
-    RunEvents, RunOptions, SkipKind, SkippedFile, SuppressedDiagnostic, SuppressionReason, format, format_run,
-    is_withdrawal_reason, lint, lint_run, needs_components,
+    LintResult, LintRun, MISSING_TOOL_REASON, NEEDS_FILESYSTEM_SKIP, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, Phase,
+    PhaseEvent, RunDebug, RunEvents, RunOptions, SkipKind, SkippedFile, SuppressedDiagnostic, SuppressionReason,
+    format, format_run, is_withdrawal_reason, lint, lint_run, needs_components,
 };
 #[cfg(feature = "engine-quality")]
 pub use runner::{FileMetrics, MetricsRun, metrics_run};
+pub use source_tree::{FsTree, MemTree, SourceTree};
