@@ -7,7 +7,7 @@ use std::sync::{Arc, Once};
 
 use crate::config::{Config, Kind};
 use crate::discover::{DiscoveredFile, DiscoveryReport, discover_reporting};
-use crate::filter::{PerFileIgnores, is_generated_lockfile, match_bases};
+use crate::filter::is_generated_lockfile;
 use crate::resolve::ConfigSet;
 use crate::timings::{self, RunTimings, TimingsReport};
 use poly_cache::{CacheStore, LocalDirStore, LogOnceStore, Namespace};
@@ -37,6 +37,7 @@ mod rooted;
 mod schedule;
 pub(crate) mod selection;
 mod served;
+mod setup;
 mod skips;
 mod stop;
 mod types;
@@ -58,6 +59,7 @@ pub use metrics::{FileMetrics, MetricsRun, metrics_run};
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
+use setup::{lint_setup, source_rule_packs};
 pub use skips::{
     BINARY_SKIP, COMPONENT_MISSING_SKIP_PREFIX, DISABLED_SKIP_PREFIX, FILTERED_SKIP, GENERATED_SKIP, LOCKFILE_SKIP,
     NEEDS_FILESYSTEM_SKIP, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX,
@@ -271,54 +273,6 @@ fn lint_run_here(
     );
     drop(reporting);
     Ok(run)
-}
-
-/// The run's host-supplied ast-grep rule packs (ADR 0105), or an empty slice when
-/// its context carries no source.
-fn source_rule_packs(opts: &RunOptions) -> anyhow::Result<&[poly_config::RulePack]> {
-    match &opts.context {
-        Some(context) => context.rule_packs(),
-        None => Ok(&[]),
-    }
-}
-
-/// Per-config lint inputs, resolved once per run rather than once per file.
-fn lint_setup(
-    configs: &ConfigSet,
-    paths: &[PathBuf],
-    opts: &RunOptions,
-    source_packs: &[poly_config::RulePack],
-) -> LintSetup {
-    // Rule-declared `ignores:` globs (the built-in ast-grep pack's, a
-    // host-supplied pack's, plus any a user rule file declares) layer in beneath
-    // the config's own `[per-file-ignores]`, resolved once per config rather
-    // than per file.
-    let ignores: Vec<PerFileIgnores> = configs
-        .iter()
-        .map(|c| {
-            // Host-side, so a core build serving ast-grep from a component drops the same findings.
-            let defaults = poly_engine_api::host_hooks::astgrep_rules::default_path_ignores_with_packs(
-                &c.rules_dirs,
-                source_packs,
-                c.rules_builtin_pack,
-            );
-            PerFileIgnores::compile_with_defaults(&c.per_file_ignores, &defaults)
-        })
-        .collect();
-    // Resolved once per config rather than once per file: `ignore_bases` clones
-    // a `PathBuf` per run root, and the answer depends only on the config id.
-    let run_bases = match_bases(paths);
-    let ignore_bases: Vec<Vec<PathBuf>> = (0..configs.len())
-        .map(|config_id| configs.ignore_bases(config_id, &run_bases))
-        .collect();
-    LintSetup {
-        ignores,
-        ignore_bases,
-        // `[discovery] generated`, resolved once per config and once per run rather
-        // than per file. See `generated::acts_on_generated`.
-        act_on_generated: acts_on_generated(configs, opts.generated),
-        size_limits: SizeLimits::of(configs),
-    }
 }
 
 /// Stat every file against the fast path; `Unavailable` for all of them when
