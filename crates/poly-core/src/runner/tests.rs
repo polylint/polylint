@@ -191,17 +191,7 @@ mod panic_containment {
     }
 
     fn finding() -> Diagnostic {
-        Diagnostic {
-            engine: "panicking-parser".to_owned(),
-            code: Some("T001".to_owned()),
-            severity: Severity::Warning,
-            title: "a real finding".to_owned(),
-            description: None,
-            url: None,
-            span: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }
+        Diagnostic::new("panicking-parser", Severity::Warning, "a real finding").with_code("T001".to_owned())
     }
 
     fn plans() -> Vec<EnginePlan> {
@@ -336,17 +326,7 @@ mod lint_batching {
     }
 
     fn finding(title: &str) -> Diagnostic {
-        Diagnostic {
-            engine: "batching".to_owned(),
-            code: Some("B001".to_owned()),
-            severity: Severity::Warning,
-            title: title.to_owned(),
-            description: None,
-            url: None,
-            span: None,
-            fix: Vec::new(),
-            metadata: std::collections::BTreeMap::new(),
-        }
+        Diagnostic::new("batching", Severity::Warning, title.to_owned()).with_code("B001".to_owned())
     }
 
     impl Engine for BatchingStub {
@@ -723,17 +703,9 @@ mod lint_cache_salt {
 
         fn lint(&self, src: &SourceFile, _cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
             self.lints.fetch_add(1, Ordering::SeqCst);
-            Ok(vec![Diagnostic {
-                engine: "sibling-reader".to_owned(),
-                code: Some("S001".to_owned()),
-                severity: Severity::Warning,
-                title: sibling(&src.path),
-                description: None,
-                url: None,
-                span: None,
-                fix: Vec::new(),
-                metadata: BTreeMap::new(),
-            }])
+            Ok(vec![
+                Diagnostic::new("sibling-reader", Severity::Warning, sibling(&src.path)).with_code("S001".to_owned()),
+            ])
         }
     }
 

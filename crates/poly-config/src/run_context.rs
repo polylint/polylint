@@ -12,7 +12,9 @@
 //! ([`RunContext::enter`]). Where nothing is pinned every reader answers the process statics, so a
 //! run without a context behaves exactly as before.
 
+use std::any::{Any, TypeId};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -50,6 +52,27 @@ pub struct RunContext {
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
     control: RunControl,
+    extensions: Extensions,
+}
+
+/// Typed values that crates above `poly-config` attach to a [`RunContext`], one per type.
+///
+/// `poly-config` is the lowest crate that every layer reads, so a seam whose type lives higher up
+/// (the tool executor of `poly-engine-api`) cannot be a named field here. It is stored by its
+/// `TypeId` instead and read back with [`RunContext::extension`].
+#[derive(Clone, Default)]
+struct Extensions(HashMap<TypeId, Arc<dyn Any + Send + Sync>>);
+
+impl std::fmt::Debug for Extensions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Extensions({})", self.0.len())
+    }
+}
+
+impl Extensions {
+    fn get<T: Any>(&self) -> Option<&T> {
+        self.0.get(&TypeId::of::<T>())?.downcast_ref()
+    }
 }
 
 impl RunContext {
@@ -63,6 +86,7 @@ impl RunContext {
             offline: false,
             layers: Vec::new(),
             control: RunControl::default(),
+            extensions: Extensions::default(),
         }
     }
 
@@ -76,6 +100,7 @@ impl RunContext {
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
             control: RunControl::default(),
+            extensions: Extensions::default(),
         }
     }
 
@@ -102,6 +127,19 @@ impl RunContext {
     #[must_use]
     pub fn control(&self) -> &RunControl {
         &self.control
+    }
+
+    /// The value of type `T` a higher layer attached with [`RunContextBuilder::extension_with`].
+    #[must_use]
+    pub fn extension<T: Any + Send + Sync>(&self) -> Option<&T> {
+        self.extensions.get::<T>()
+    }
+
+    /// The context pinned on the calling thread, if any: what [`enter`](Self::enter) or a run's
+    /// worker pool put there.
+    #[must_use]
+    pub fn current() -> Option<Arc<Self>> {
+        PINNED.with(|slot| slot.borrow().clone())
     }
 
     pub(crate) fn overrides_shared(&self) -> Option<Arc<toml::Table>> {
@@ -136,6 +174,7 @@ pub struct RunContextBuilder {
     offline: bool,
     layers: Vec<toml::Table>,
     control: RunControl,
+    extensions: Extensions,
 }
 
 impl RunContextBuilder {
@@ -161,6 +200,17 @@ impl RunContextBuilder {
         self
     }
 
+    /// Attach a value of type `T`, one per type, for a layer above this crate to read back with
+    /// [`RunContext::extension`]. `change` receives the value attached so far, or `T::default()`,
+    /// so several builder methods of that layer compose into one value.
+    #[must_use]
+    pub fn extension_with<T: Any + Clone + Default + Send + Sync>(mut self, change: impl FnOnce(&mut T)) -> Self {
+        let mut value = self.extensions.get::<T>().cloned().unwrap_or_default();
+        change(&mut value);
+        self.extensions.0.insert(TypeId::of::<T>(), Arc::new(value));
+        self
+    }
+
     /// The finished context.
     #[must_use]
     pub fn build(self) -> RunContext {
@@ -173,6 +223,7 @@ impl RunContextBuilder {
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
             control: self.control,
+            extensions: self.extensions,
         }
     }
 }

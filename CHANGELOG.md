@@ -7,6 +7,19 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- **`Diagnostic`, `Edit` and the report structs are `#[non_exhaustive]`.** `poly_engine_api::engine::{Diagnostic, Edit}`
+  and `poly_core::{SkippedFile, LintError, DegradedTool, SuppressedDiagnostic}` plus `report::{RunSummary,
+  LintDocument, FormatDocument}` can no longer be built with a struct literal or matched exhaustively outside their
+  crate, so a field added later is not a breaking change. Build them with the new constructors:
+  `Diagnostic::new(engine, severity, title)` with `with_code`, `with_description`, `with_span`, `with_url`, `with_fix`
+  and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored, missing_components)`;
+  and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
+  `Diagnostic { engine, code, severity, title, description, span, url, fix, metadata }` with
+  `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
+  `Span` stays a plain struct.
+
 ### Added
 
 - **`RunContext` carries a run's trust mode, offline mode and `--set` overrides.** A library caller builds one with
@@ -23,6 +36,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   report. A single in-process engine call, a project engine mid-run and an in-flight sidecar call are not
   interruptible. An async host (#245) bridges its token by calling `RunControl::cancel()`, for example from a guard
   dropped with the request future. The default control never stops (ADR 0100).
+- **A run can start its tools through its own `ToolExecutor` and set its own tool budgets.** A library caller sets
+  `RunContextToolsExt::tool_executor` and `tool_budgets` on the `RunContext` builder; native, catalog and recipe tools
+  and their version and presence probes then go through the executor, a budget replaces the default of its kind
+  without touching `POLY_TOOL_TIMEOUT_SECS`, and the run keeps its own probe memo. `LocalProcess` is the default
+  executor. `RunContext` gains `extension::<T>()` (ADR 0099).
 
 ### Fixed
 

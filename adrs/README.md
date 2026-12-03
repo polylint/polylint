@@ -98,6 +98,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0081](0081-polylint-js-types-published-type-facts.md) | skif's Type-Aware Analysis Is the Published Crate `polylint-js-types` | Accepted |
 | [0082](0082-poly-lock-follows-moved-hook-source-tags.md) | `poly lock` Follows Moved Hook Source Tags | Accepted |
 | [0083](0083-run-context.md) | One Per-Run `RunContext` for Run State and Injected Services | Accepted |
+| [0099](0099-tool-executor.md) | A `ToolExecutor` Seam for the Tools a Run Starts | Accepted |
 | [0100](0100-run-cancellation-and-deadline.md) | Run Cancellation and Deadline | Accepted |
 
 ## Conventions
