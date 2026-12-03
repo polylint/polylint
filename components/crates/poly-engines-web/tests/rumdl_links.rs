@@ -1,7 +1,6 @@
 //! Link and anchor checking in the rumdl backend: what the per-file pass already reports
 //! (`MD057`, same-file `MD051`), and the opt-in cross-file `MD051` project check, first driven
 //! through the engine and then through the pipeline to prove the cached result follows the target file.
-#![allow(unsafe_code, reason = "POLY_CACHE_HOME is set once, before any thread reads it")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -168,19 +167,10 @@ fn run(root: &Path) -> Vec<(String, u32)> {
 /// check saw, so a stale entry would keep reporting the old verdict.
 #[test]
 fn editing_the_target_file_invalidates_the_cached_result() {
-    static CACHE_HOME: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
-    CACHE_HOME.get_or_init(|| {
-        let dir = tempfile::tempdir().expect("cache dir");
-        // SAFETY: set once, from the `OnceLock` initialiser, before any run in this binary reads it.
-        unsafe {
-            std::env::set_var("POLY_CACHE_HOME", dir.path());
-        }
-        dir
-    });
     let project = tempfile::tempdir().expect("project");
     fs::write(
         project.path().join("poly.toml"),
-        "[workspace]\nroot = true\n\n[engines.rumdl]\ncross_file_links = true\n",
+        "[workspace]\nroot = true\n\n[cache]\ndir = \"cache\"\n\n[engines.rumdl]\ncross_file_links = true\n",
     )
     .expect("write config");
     fs::write(
@@ -214,4 +204,56 @@ fn editing_the_target_file_invalidates_the_cached_result() {
         [("index.md".to_owned(), 3)],
         "removing it brings the finding back"
     );
+}
+
+fn md057(root: &Path) -> Vec<(String, u32)> {
+    common::register();
+    let config = poly_core::Config::default();
+    let options = poly_core::RunOptions {
+        jobs: Some(1),
+        ..poly_core::RunOptions::default()
+    };
+    let run = poly_core::lint_run(&[root.to_path_buf()], &config, &options, false, false).expect("lint run");
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    let mut found: Vec<(String, u32)> = run
+        .results
+        .iter()
+        .flat_map(|result| {
+            let name = result
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            result
+                .diagnostics
+                .iter()
+                .filter(|d| d.engine == "rumdl" && d.code.as_deref() == Some("MD057"))
+                .map(move |d| (name.clone(), d.span.map_or(0, |span| span.start_line)))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// `MD057` reads the filesystem, so its cached verdict must follow the link target being created or deleted.
+#[test]
+fn creating_or_deleting_a_link_target_invalidates_the_cached_md057_verdict() {
+    let project = tempfile::tempdir().expect("project");
+    fs::write(
+        project.path().join("poly.toml"),
+        "[workspace]\nroot = true\n\n[cache]\ndir = \"cache\"\n",
+    )
+    .expect("write config");
+    fs::write(project.path().join("a.md"), "# A\n\nSee [b](b.md).\n").expect("write");
+    let broken = [("a.md".to_owned(), 3)];
+
+    assert_eq!(md057(project.path()), broken, "the target is missing");
+    assert_eq!(md057(project.path()), broken, "and stays reported from the cache");
+
+    fs::write(project.path().join("b.md"), "# B\n").expect("create target");
+    assert_eq!(md057(project.path()), [], "creating the target clears the finding");
+
+    fs::remove_file(project.path().join("b.md")).expect("delete target");
+    assert_eq!(md057(project.path()), broken, "deleting it brings the finding back");
 }
