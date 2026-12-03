@@ -2,9 +2,9 @@
 # Refresh it with `ai-rulez lock`; `ai-rulez generate --locked` fails when it is stale.
 
 version = 1
-ai_rulez_version = '5.14.0'
+ai_rulez_version = '5.16.0'
 scope = 'all'
-tree = 'sha256:756b7a81e588b048431131d7a5342cca22f514a7d70075d7c38bb8719e1d48d1'
+tree = 'sha256:a5297b6d80989451989f529a860c0b2f8277cb4e1ef2218d74da6fbe7a381f74'
 
 [[served]]
 name = 'adr-workflow'
@@ -142,7 +142,7 @@ digest = 'sha256:3d498724e137d0c1b35182b3ddb2c0f31354d2c41907f62c239bf3d3986ff7f
 kind = 'context'
 id = 'poly-ci'
 path = 'context/poly-ci.md'
-digest = 'sha256:a990db02a0f705e889a3ef936125dcbd64c74cea4a95d38163d464e781c9e30b'
+digest = 'sha256:458043b781eefa3271d15d49bf19bb33ca482572a280390963ec0f8a7539e86a'
 
 [[item]]
 kind = 'context'
