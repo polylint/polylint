@@ -6334,6 +6334,7 @@ dependencies = [
  "globset",
  "insta",
  "poly-component-protocol",
+ "poly-config",
  "poly-engine-api",
  "poly-grammar",
  "serde",

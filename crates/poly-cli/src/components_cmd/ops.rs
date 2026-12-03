@@ -92,6 +92,15 @@ impl State {
     }
 }
 
+/// The root a component is served from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ServingRootRow {
+    /// `store` (read-only, `POLY_COMPONENT_STORE`) or `cache`.
+    pub kind: &'static str,
+    /// The root directory.
+    pub path: PathBuf,
+}
+
 /// One component in a [`Listing`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ComponentRow {
@@ -117,6 +126,9 @@ pub struct ComponentRow {
     /// Where the installed archive lives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<PathBuf>,
+    /// The root that serves it: a read-only store or the writable cache.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<ServingRootRow>,
     /// Whether the installed archive passed re-verification (`status --verify`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verified: Option<bool>,
@@ -138,6 +150,9 @@ pub struct Listing {
     pub offline: bool,
     /// Where components are cached.
     pub cache_root: String,
+    /// The read-only stores searched before the cache, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub store_roots: Vec<String>,
     /// Why no component lock is available, when none is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock: Option<String>,
@@ -280,7 +295,19 @@ fn host_tool_note(component: &Component) -> Option<String> {
 
 fn row(env: &Env<'_>, component: &Component, cached: &[alef_component_runtime::CachedObject]) -> ComponentRow {
     let (state, detail) = state_of(env, component);
-    let object = matches!(state, State::Installed | State::Corrupt)
+    let installed = matches!(state, State::Installed | State::Corrupt);
+    let root = installed
+        .then(|| env.host.and_then(|host| host.serving_root(&component.name)))
+        .flatten()
+        .map(|root| ServingRootRow {
+            kind: root.kind(),
+            path: root.path().to_path_buf(),
+        });
+    let from_store = root.as_ref().is_some_and(|root| root.kind == "store");
+    // A cache object is reported only when the host actually serves that copy. A store that
+    // rejected the component leaves `serving_root` empty, and pairing the rejection with a
+    // same-name cache object would claim a copy the run will not load.
+    let object = (installed && !from_store && root.is_some())
         .then(|| {
             cached
                 .iter()
@@ -300,7 +327,12 @@ fn row(env: &Env<'_>, component: &Component, cached: &[alef_component_runtime::C
         engines: engine_names(component),
         needed: None,
         size_bytes: object.map(|o| o.size_bytes),
-        path: object.map(|o| o.path.clone()),
+        path: if from_store {
+            env.host.and_then(|host| host.object_path(&component.name))
+        } else {
+            object.map(|o| o.path.clone())
+        },
+        root,
         verified: None,
         detail,
     }
@@ -308,7 +340,7 @@ fn row(env: &Env<'_>, component: &Component, cached: &[alef_component_runtime::C
 
 fn cached_objects(env: &Env<'_>) -> Vec<alef_component_runtime::CachedObject> {
     env.host
-        .and_then(|host| host.manager().list_cached().ok())
+        .and_then(|host| host.manager().ok().and_then(|manager| manager.list_cached().ok()))
         .unwrap_or_default()
 }
 
@@ -324,6 +356,10 @@ fn listing(
         flavor: flavor(env),
         offline: env.offline,
         cache_root: env.cache_root.display().to_string(),
+        store_roots: env
+            .host
+            .map(|host| host.store_roots().iter().map(|p| p.display().to_string()).collect())
+            .unwrap_or_default(),
         lock: env.no_host.clone(),
         components,
         missing,
@@ -460,7 +496,7 @@ pub fn uninstall(env: &Env<'_>, components: &[&Component]) -> anyhow::Result<Act
             actions.push(&component.name, "bundled", host_tool_note(component));
             continue;
         }
-        let report = env.host()?.manager().remove(&component.name)?;
+        let report = env.host()?.manager()?.remove(&component.name)?;
         freed += report.freed_bytes;
         let skipped = report
             .skipped
@@ -508,7 +544,7 @@ pub fn prune_with(
 ) -> anyhow::Result<Actions> {
     let host = env.host()?;
     let mut actions = Actions::new("prune", env);
-    let objects = host.manager().list_cached()?;
+    let objects = host.manager()?.list_cached()?;
     let referenced = prune::locked_digests(env.lock_json);
     let candidates = prune::plan(
         &env.cache_root,
@@ -570,7 +606,7 @@ pub fn import(env: &Env<'_>, archive: &Path) -> anyhow::Result<Actions> {
     let lock_json = env.lock_json.context("no component lock is available for this build")?;
     let bytes = std::fs::read(archive).with_context(|| format!("cannot read {}", archive.display()))?;
     let digest = hex(&Sha256::digest(&bytes));
-    let manager = host.manager();
+    let manager = host.manager()?;
     let entry = manager
         .lock_entries()
         .into_iter()

@@ -122,13 +122,17 @@ struct Fixture {
 
 impl Fixture {
     fn new(offline: bool) -> Self {
-        let tmp = TempDir::new().unwrap();
+        Self::in_dir(TempDir::new().unwrap(), offline, &[])
+    }
+
+    fn in_dir(tmp: TempDir, offline: bool, stores: &[PathBuf]) -> Self {
         let lock = lock();
         let mut options = HostOptions::new(lock.clone(), tmp.path().join("cache"));
         options.allow_unsigned = true;
         options.target = Some(TARGET.into());
         options.offline = offline;
         options.gate_loads = true;
+        options.stores = stores.to_vec();
         let connects = Arc::new(AtomicUsize::new(0));
         let host = ComponentHost::new(options)
             .unwrap()
@@ -156,7 +160,7 @@ impl Fixture {
     }
 
     fn root(&self) -> PathBuf {
-        self.host.manager().cache_root().to_path_buf()
+        self.host.manager().unwrap().cache_root().to_path_buf()
     }
 
     fn object(&self, sha: &str) -> PathBuf {
@@ -678,4 +682,34 @@ fn a_linked_sidecar_says_it_runs_the_host_tool() {
     let detail = row.detail.as_deref().expect("a linked sidecar carries a note");
     assert!(detail.contains("host `"), "{detail}");
     assert!(detail.contains("tree-sitter tier"), "{detail}");
+}
+
+#[cfg(unix)]
+#[test]
+fn status_names_the_read_only_store_that_serves_a_component() {
+    // Under the crate, so no world-writable parent (such as `/tmp`) is on the path of the store.
+    let in_crate = || {
+        tempfile::Builder::new()
+            .prefix(".store-test-")
+            .tempdir_in(env!("CARGO_MANIFEST_DIR"))
+            .unwrap()
+    };
+    let seeded = Fixture::in_dir(in_crate(), true, &[]);
+    seeded.seed(DEMO_SHA);
+    let store = seeded.root().canonicalize().unwrap();
+
+    let fixture = Fixture::in_dir(in_crate(), true, std::slice::from_ref(&store));
+    let env = fixture.env();
+    let status = ops::status(&env, &names(&["demo"]), true);
+    assert!(status.ok(), "{status:?}");
+    let demo = &status.components[0];
+    assert_eq!(demo.state, State::Installed);
+    let root = demo.root.as_ref().expect("the serving root is named");
+    assert_eq!((root.kind, &root.path), ("store", &store));
+    assert_eq!(
+        demo.path.as_deref(),
+        Some(store.join("sha256").join(DEMO_SHA).as_path())
+    );
+    assert_eq!(status.store_roots, [store.display().to_string()]);
+    assert_eq!(fixture.connects.load(Ordering::SeqCst), 0, "status never loads");
 }

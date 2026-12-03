@@ -88,7 +88,7 @@ Options:
           `--debug`.
 
   -j, --jobs <JOBS>
-          Number of parallel jobs (default: all logical cores)
+          Number of parallel jobs (default: all logical cores). `POLY_JOBS` caps it when set
 
   -v, --verbose
           Show extra per-finding detail in `pretty` output: description, rule URL, and metadata, and

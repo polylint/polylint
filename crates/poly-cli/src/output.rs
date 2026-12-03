@@ -3,7 +3,7 @@
 //! Kept out of the crate root so its docs and the format enum do not crowd the
 //! command arguments that live there.
 
-use crate::global::{ColorChoice, global};
+use crate::global::{ColorChoice, LogFormat, global};
 use crate::progress;
 
 /// Install the process-wide `tracing` subscriber for the CLI binaries at the
@@ -48,12 +48,21 @@ pub fn init_logging_at(debug: bool, quiet: bool) {
         std::io::IsTerminal::is_terminal(&std::io::stderr()),
         std::env::var_os("NO_COLOR").is_some(),
     );
-    let _ = fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(ansi)
-        .with_writer(progress::LogWriter)
-        .try_init();
+    let _ = match global().log_format {
+        LogFormat::Text => fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_ansi(ansi)
+            .with_writer(progress::LogWriter)
+            .try_init(),
+        // One object per line: a log collector parses it, so nothing is styled and the event
+        // target is kept to say where a line came from.
+        LogFormat::Json => fmt()
+            .json()
+            .with_env_filter(filter)
+            .with_writer(progress::LogWriter)
+            .try_init(),
+    };
 }
 
 /// Whether log lines on stderr carry ANSI styling.

@@ -39,13 +39,14 @@ mod host;
 mod integrity;
 mod loaded;
 mod slot;
+mod store;
 mod transport;
 mod trust;
 
 pub use artifact_source::{ArtifactRequest, ArtifactSource, DirSource, OfflineSource};
 pub use engine::{ComponentEngine, component_version};
 pub use ensure::{Availability, Unavailable, UnavailableKind};
-pub use host::{ComponentHost, HostOptions};
+pub use host::{ComponentHost, HostOptions, ServingRoot};
 pub use integrity::CacheCheck;
 pub use loaded::loaded_components;
 pub use slot::{ComponentSlot, Connection, InitParams, RetryPolicy, SlotStatus, wire_error_to_anyhow};

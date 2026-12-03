@@ -27,7 +27,7 @@ use poly_core::components::{
 use crate::OutputFormat;
 use ops::Env;
 
-pub use ops::{Actions, ComponentRow, DEFAULT_KEEP_DAYS, Listing, SCHEMA, State};
+pub use ops::{Actions, ComponentRow, DEFAULT_KEEP_DAYS, Listing, SCHEMA, ServingRootRow, State};
 pub use service::HostComponents;
 
 /// `poly components` arguments.
@@ -131,9 +131,9 @@ fn is_mcp_frontend(component: &Component) -> bool {
 }
 
 fn cache_root_of(host: Option<&ComponentHost>) -> PathBuf {
-    host.map_or_else(
+    host.and_then(|host| host.manager().ok()).map_or_else(
         || poly_config::network::component_cache_dir().unwrap_or_else(default_cache_root),
-        |host| host.manager().cache_root().to_path_buf(),
+        |manager| manager.cache_root().to_path_buf(),
     )
 }
 

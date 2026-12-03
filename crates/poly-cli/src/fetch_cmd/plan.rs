@@ -165,7 +165,9 @@ pub fn components(
 }
 
 fn component_artifact(host: &ComponentHost, name: &str, platform: &str) -> Result<Artifact, String> {
-    let manager = host.manager();
+    let manager = host
+        .manager()
+        .map_err(|error| format!("the component cache is unavailable: {error:#}"))?;
     let entry = manager
         .lock_entry(name)
         .map_err(|_| format!("the component lock publishes no `{name}` for {platform}"))?;

@@ -673,6 +673,7 @@ mod lint_cache_salt {
     use super::*;
     use crate::config::{EngineConfig, GlobalDefaults};
     use crate::engine::{Capabilities, Engine, Severity};
+    use crate::filter::PerFileIgnores;
     use crate::filter::SeverityRemap;
     use poly_engine_api::desc::hooks;
 

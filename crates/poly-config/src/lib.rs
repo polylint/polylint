@@ -28,6 +28,7 @@ pub mod network;
 mod overrides;
 mod oxfmt_native;
 mod oxlint_native;
+pub mod rule_packs;
 pub mod run_context;
 pub mod run_control;
 pub mod sandbox;
@@ -37,6 +38,7 @@ mod tools;
 pub mod trust;
 mod typos_native;
 pub mod v2;
+pub mod worker_budget;
 
 use merge::merge_tables;
 
@@ -55,12 +57,14 @@ pub use overrides::{parse_set, run_overrides, set_run_overrides};
 pub use oxfmt_native::{OxfmtNative, OxfmtOverride, resolve_oxfmt_native};
 pub use oxlint_native::OxlintNative;
 use oxlint_native::resolve_oxlint_native;
+pub use rule_packs::{DirectoryRulePackSource, RulePack, RulePackSource};
 pub use run_context::{RunContext, RunContextBuilder};
 pub use run_control::{FilesExamined, RunControl, Stopped, stopped_after};
 pub use source::{ConfigSource, FsConfigSource};
 pub use tools::{InstallPolicy, ToolConfig, ToolsConfig};
 pub use typos_native::TyposNative;
 use typos_native::resolve_typos_native;
+pub use worker_budget::{JOBS_ENV, WorkerBudget, WorkerSlots};
 
 /// The config file name poly discovers. A single-element list so the discovery
 /// loops that iterate it stay unchanged if more names are ever added.

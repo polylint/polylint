@@ -217,6 +217,7 @@ archive against the digests the binary embeds (see [Grammars](#grammars)).
 | --- | --- |
 | `POLY_COMPONENT_MIRROR` | Base URL that replaces the origin (`scheme://host[:port]`) of each component download. The original path is kept, so mirror the release's directory layout. Integrity never depends on the URL, because the lock pins each archive's SHA-256. |
 | `POLY_COMPONENT_CACHE` | Component cache root. Default: `components/` inside poly's cache home (`POLY_CACHE_HOME`, else the per-user cache directory). On Unix an override must be owned by you and not group- or world-writable (`chmod 700`), or poly refuses it; an override also drops the fast stamp check, so each load re-verifies the component's digest. |
+| `POLY_COMPONENT_STORE` | Read-only component stores, separated like `PATH` (`:` on Unix, `;` on Windows). See [Read-only stores](#read-only-stores). |
 | `POLY_GRAMMAR_MIRROR` | Base URL that replaces the origin of the tree-sitter grammar manifest fetch; the path is kept (`<mirror>/xberg-io/tree-sitter-language-pack/releases/download/v<version>/parsers.json`). The mirror's manifest must name its own archives (`http(s)://` or `file://` URLs): poly cannot rewrite the URLs inside it. Not applied offline. |
 | `POLY_GRAMMAR_CACHE` | Grammar cache root. Default: `grammars/` inside poly's cache home. It is created owner-only and vetted like `POLY_COMPONENT_CACHE`: a directory another user owns is refused, a shared one of yours is tightened. |
 | `POLY_OFFLINE` | Same as `--offline`. |
@@ -224,6 +225,45 @@ archive against the digests the binary embeds (see [Grammars](#grammars)).
 ```sh
 POLY_COMPONENT_MIRROR=https://artifacts.example.com/poly poly components sync .
 ```
+
+- `poly components status` and `list` print each store, and name the root that serves each
+  component (`root` in the JSON output). `remove` and `prune` act on the writable cache only.
+
+## Read-only stores
+
+An image or CI cache often installs components once and runs poly later as another user, with the
+store mounted read-only. The cache directory policy refuses such a directory, because it belongs to
+someone else. A read-only store is searched before the writable cache and has its own policy:
+
+```sh
+# build, as root: seed the store
+POLY_COMPONENT_CACHE=/opt/poly/components poly components install all
+# the install creates the directory 0700 when it did not exist; let the runtime user read it
+chmod -R a+rX /opt/poly/components
+# run, as an unprivileged user
+POLY_COMPONENT_STORE=/opt/poly/components poly components status
+```
+
+- A component found in a store is verified against the lock the binary carries (size, SHA-256,
+  signature) when it is first used, never trusted for being there. The fast stamp check stays off
+  for stores, and a library is hashed once per process.
+- Poly creates, changes and writes nothing in a store, and never installs into one. A component no
+  store holds comes from the writable cache as usual, and is downloaded there when allowed.
+- A store is accepted when it is owned by you or by root, is not writable by group or others, and
+  so is every parent directory, and so is every file and directory of a component inside it. A
+  store, parent or component that another user could write is refused. A store whose directory
+  fails this check stops poly at start; one whose component fails it (or fails verification) makes
+  that component unavailable instead of falling back to the cache, and `status` shows it as
+  `corrupt` with the reason.
+- `/tmp` and other sticky world-writable directories are refused as a parent. Mount the store
+  elsewhere.
+- The writable cache is created (mode `0700`) when absent. When it cannot be created, or fails the
+  ownership check, a run with a store still starts and serves from its stores: nothing is read from
+  that cache, and a component no store holds is reported unavailable (as `offline` when the run is
+  offline). A deployment that installs at runtime still needs a writable cache, so set
+  `POLY_COMPONENT_CACHE` when its default location is read-only.
+- `poly components status` and `list` print each store, and name the root that serves each
+  component (`root` in the JSON output). `remove` and `prune` act on the writable cache only.
 
 ## Supplying archives from elsewhere (embedding)
 
@@ -238,7 +278,8 @@ for an `ArtifactRequest` (component id, version, lock URL, SHA-256 and size). Th
 A source only supplies bytes. The host streams them through the same verified install a download uses,
 so size, SHA-256, signature and manifest are checked against the lock before anything is installed, and a
 tampered archive is rejected. A source is never called under `--offline`, under `[components] install =
-"never"`, or for a component that is already cached and intact. With no source set, downloads, the
+"never"`, for a component that is already cached and intact, or when the writable cache cannot be
+created and read-only stores alone serve the run. With no source set, downloads, the
 mirror and the cache work as described above. The `poly` command line sets none.
 
 ### Tree-sitter grammars

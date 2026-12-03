@@ -23,6 +23,25 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Read-only component stores for pre-seeded installs.** `POLY_COMPONENT_STORE=<dir>[:<dir>...]` (and
+  `HostOptions::with_stores`) names roots searched before the writable cache, so an image that ran
+  `poly components install all` as root serves a run as an unprivileged user with the store mounted read-only. A
+  stored component is verified against the lock on use and never trusted by location; nothing in a store is created,
+  tightened or written. A store is accepted when it, its parents and the files of a component are owned by you or root
+  and are not writable by group or others. A component whose copy fails that check or verification is unavailable
+  instead of replaced from the cache. A library is hashed once per process under a store, and `check_cache` hashes
+  once under a `POLY_COMPONENT_CACHE` override. A host with a store starts even when its writable cache cannot be made
+  or is refused; nothing is then read from that cache, and a component no store holds stays unavailable.
+  `poly components status` and `list` print the stores and name the root that serves each component. Default behaviour
+  is unchanged (ADR 0095).
+- **A process-wide worker budget for concurrent runs (ADR 0103).** `RunContext::builder(trust).workers(n)` bounds
+  the sum of the worker pools that runs carrying the context build, reserving slots before a rooted run builds its
+  pool and releasing them when it ends, so concurrent rooted runs never exceed the budget together. The new
+  `POLY_JOBS` environment variable caps that budget and an unrooted run's `-j`, so the CLI honours one operator
+  limit with no config change; a host can also lend an `Arc<rayon::ThreadPool>` through `RunOptions::pool`, and a
+  later unrooted run's differing `jobs` now gets a pool of its own instead of being silently ignored. With no budget
+  and one run, the global pool and its thread count are unchanged. `RunOptions` gains the `pool` field, which breaks
+  exhaustive struct literals.
 - **Per-run engine sources: a host can add engines to one run (ADR 0104).** `poly_engine_api::EngineSource`
   (`identity`, `engines_for`) is a per-run supply of `Engine`s that carries whatever state the host needs, attached
   with `RunContext::builder(..).engine_source(Arc::new(MyEngines))` through the `EngineSourceBuilder` extension trait
@@ -178,6 +197,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **ast-grep rule packs can come from a host, not only from directories.** A library caller supplies a
+  `poly_config::RulePackSource` on its `RunContext`; its packs lint exactly like a `[rules] dirs` pack — a source rule
+  wins over a built-in rule of the same id, `[per-file-ignores]` and in-source suppression apply, and a rule's own
+  `ignores:` plus the pack's path-ignore globs are honoured. The pack's id and a content digest enter the result cache
+  key, so an edited pack never serves a stale result. With no source, behaviour is unchanged (ADR 0105).
 - **A configuration can be loaded from a TOML table or string, not only a file.** `PolyConfig::from_table` /
   `PolyConfig::from_toml_str` (and the `Config::from_table` / `Config::from_toml_str` wrappers) run the same
   validation, v1/v2 detection and `extends` resolution as `load_file`, with every relative path anchored at a

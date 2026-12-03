@@ -7,7 +7,7 @@ use std::sync::{Arc, Once};
 
 use crate::config::{Config, Kind};
 use crate::discover::{DiscoveredFile, DiscoveryReport, discover_reporting};
-use crate::filter::{PerFileIgnores, is_generated_lockfile, match_bases};
+use crate::filter::is_generated_lockfile;
 use crate::resolve::ConfigSet;
 use crate::timings::{self, RunTimings, TimingsReport};
 use poly_cache::{CacheStore, LocalDirStore, LogOnceStore, Namespace};
@@ -37,6 +37,7 @@ mod rooted;
 mod schedule;
 pub(crate) mod selection;
 mod served;
+mod setup;
 mod skips;
 mod stop;
 mod types;
@@ -58,6 +59,7 @@ pub use metrics::{FileMetrics, MetricsRun, metrics_run};
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
+use setup::{lint_setup, source_rule_packs};
 pub use skips::{
     BINARY_SKIP, COMPONENT_MISSING_SKIP_PREFIX, DISABLED_SKIP_PREFIX, FILTERED_SKIP, GENERATED_SKIP, LOCKFILE_SKIP,
     NEEDS_FILESYSTEM_SKIP, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX,
@@ -147,6 +149,10 @@ fn lint_run_here(
     let cache = open_cache(config, opts)?;
     let phase = timings::phase_in(run_timings, "config resolve");
     let configs = build_config_set(paths, config, opts)?;
+    // Evaluated once per run, before planning: a source that fails fails the
+    // run, and the same packs feed both the engine's options and the runner's
+    // per-file ignore defaults.
+    let source_packs = source_rule_packs(opts)?;
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
@@ -169,7 +175,7 @@ fn lint_run_here(
     drop(phase);
     checkpoint(|| 0)?;
     drop(planning);
-    let setup = lint_setup(&configs, paths, opts);
+    let setup = lint_setup(&configs, paths, opts, source_packs);
     // One relaxed increment per file, so the summary can state how many files
     // were genuinely linted rather than how many were handed to the pipeline.
     // Negligible next to reading and parsing the file it counts.
@@ -269,36 +275,6 @@ fn lint_run_here(
     );
     drop(reporting);
     Ok(run)
-}
-
-/// Per-config lint inputs, resolved once per run rather than once per file.
-fn lint_setup(configs: &ConfigSet, paths: &[PathBuf], opts: &RunOptions) -> LintSetup {
-    // Rule-declared `ignores:` globs (the built-in ast-grep pack's, plus any a
-    // user rule file declares) layer in beneath the config's own
-    // `[per-file-ignores]`, resolved once per config rather than per file.
-    let ignores: Vec<PerFileIgnores> = configs
-        .iter()
-        .map(|c| {
-            // Host-side, so a core build serving ast-grep from a component drops the same findings.
-            let defaults =
-                poly_engine_api::host_hooks::astgrep_rules::default_path_ignores(&c.rules_dirs, c.rules_builtin_pack);
-            PerFileIgnores::compile_with_defaults(&c.per_file_ignores, &defaults)
-        })
-        .collect();
-    // Resolved once per config rather than once per file: `ignore_bases` clones
-    // a `PathBuf` per run root, and the answer depends only on the config id.
-    let run_bases = match_bases(paths);
-    let ignore_bases: Vec<Vec<PathBuf>> = (0..configs.len())
-        .map(|config_id| configs.ignore_bases(config_id, &run_bases))
-        .collect();
-    LintSetup {
-        ignores,
-        ignore_bases,
-        // `[discovery] generated`, resolved once per config and once per run rather
-        // than per file. See `generated::acts_on_generated`.
-        act_on_generated: acts_on_generated(configs, opts.generated),
-        size_limits: SizeLimits::of(configs),
-    }
 }
 
 /// Stat every file against the fast path; `Unavailable` for all of them when
@@ -926,6 +902,9 @@ where
 const WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 
 static POOL_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Whether this process installed its own global pool. `build_global` fails when a host already
+/// did, and that pool's size is not ours to claim.
+static POOL_OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The result store of the run: the one the caller supplied in [`RunOptions::cache_store`], unless
 /// the cache is off (`--no-cache`, `[cache] enabled = false`); else the local directory cache,
@@ -951,27 +930,34 @@ fn open_cache(config: &Config, opts: &RunOptions) -> anyhow::Result<Arc<dyn Cach
 /// Size the global pool once. A rooted run brings a pool of its own ([`rooted`]).
 fn configure_pool(opts: &RunOptions) {
     if !rooted::owns_pool(opts) {
-        configure_global_pool(opts.jobs);
+        ensure_global_pool(poly_config::sandbox::effective_jobs(opts.jobs));
     }
 }
 
-fn configure_global_pool(jobs: Option<usize>) {
-    let jobs = poly_config::sandbox::effective_jobs(jobs);
+/// Size the global pool once, for `jobs`, and say whether a run that asked for `jobs` may use it.
+///
+/// The first unrooted run sizes the process's global pool. A later run with a different `jobs`
+/// cannot resize it, so it gets a pool of its own ([`rooted`]) rather than having its request
+/// silently ignored. `POLY_JOBS` has already been applied to `jobs` by the caller.
+pub(super) fn ensure_global_pool(jobs: Option<usize>) -> bool {
     static INIT: Once = Once::new();
     static WARNED: Once = Once::new();
-    if INIT.is_completed() && jobs.unwrap_or(0) != POOL_JOBS.load(std::sync::atomic::Ordering::Relaxed) {
+    if INIT.is_completed() && jobs.unwrap_or(0) != POOL_JOBS.load(Ordering::Relaxed) {
         WARNED.call_once(|| tracing::debug!(?jobs, "the worker pool is already sized; `jobs` is ignored"));
     }
     INIT.call_once(|| {
-        POOL_JOBS.store(jobs.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+        POOL_JOBS.store(jobs.unwrap_or(0), Ordering::Release);
         let mut builder = rayon::ThreadPoolBuilder::new().stack_size(WORKER_STACK_SIZE);
         if let Some(n) = jobs
             && n > 0
         {
             builder = builder.num_threads(n);
         }
-        let _ = builder.build_global();
+        // A host that already built the process pool makes this fail; its size is whatever the host
+        // chose, so the request cannot be honoured and the run gets a pool of its own.
+        POOL_OURS.store(builder.build_global().is_ok(), Ordering::Release);
     });
+    POOL_OURS.load(Ordering::Acquire) && POOL_JOBS.load(Ordering::Acquire) == jobs.unwrap_or(0)
 }
 
 // These tests lint real Python/JS/... sources, so they need every engine family.

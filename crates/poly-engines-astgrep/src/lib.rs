@@ -56,7 +56,10 @@
 //! `EngineConfig.options` (via `Config::build_astgrep_options`) so that
 //! editing a rule file, or toggling `[rules] builtin`, propagates through
 //! `serialized_args` into the content-hash cache key without requiring
-//! `version()` to change dynamically.
+//! `version()` to change dynamically. A run's host-supplied packs
+//! ([`poly_config::RulePackSource`], ADR 0105) travel in the same options as
+//! `rule_packs` plus a `rule_packs_digest`, so a changed pack invalidates the
+//! cache exactly as an edited rule file does.
 
 pub mod exclusions;
 mod go_arch;
@@ -135,7 +138,12 @@ pub fn engines_for(_language: &Language) -> Vec<Box<dyn Engine>> {
 /// `engine-5` marks a seventh: the configurable Go architecture rules
 /// (`go-forbidden-call`, `go-forbidden-import`, `go-layer-violation`, see [`go_arch`]) run
 /// after the scan, and a Go file's findings now depend on its `go.mod`.
-const ENGINE_VERSION: &str = "ast-grep-core-0.51.3-engine-5+tslp1.28.0+builtin-pack-5";
+///
+/// `engine-6` marks an eighth: a run may carry host-supplied rule packs
+/// ([`poly_config::RulePackSource`], ADR 0105) in its options. A run without
+/// one is byte-identical to before, but the engine now reads the `rule_packs`
+/// options at all, and the pack digest is part of its cache key.
+const ENGINE_VERSION: &str = "ast-grep-core-0.51.3-engine-6+tslp1.28.0+builtin-pack-5";
 
 /// Cross-cutting custom-rule engine backed by ast-grep + TSLP grammars.
 ///
@@ -273,7 +281,11 @@ impl PlanPolicy for AstGrepEngine {
     /// backing both sources are cached (user rules by content hash, the pack
     /// forever), so this shares the load the per-file pass is about to do.
     fn provides_language_lint(&self, language: &Language, cfg: &EngineConfig) -> bool {
-        resolved_for(grammar_for_language_id(language.id()), cfg).is_ok_and(|r| r.scan.is_some() || r.go_arch.is_some())
+        // A source that failed is reported by `lint` on every file rather than
+        // making the run claim no coverage and skip the file instead.
+        cfg.options.opt_str("rule_packs_error").is_some()
+            || resolved_for(grammar_for_language_id(language.id()), cfg)
+                .is_ok_and(|r| r.scan.is_some() || r.go_arch.is_some())
     }
 }
 
@@ -301,13 +313,20 @@ fn resolved_memo() -> &'static Mutex<ResolvedMemo> {
 }
 
 /// The memoised [`Resolved`] for `lang_name` under `cfg`, keyed by the config
-/// fingerprint (which covers the rules hash, dirs and selection keys).
+/// fingerprint (which covers the rules hash, dirs, host-supplied packs and
+/// selection keys).
 ///
 /// A config with rule dirs but no `rules_hash` is never memoised: without the
-/// hash the fingerprint cannot see an edit to the rule files.
+/// hash the fingerprint cannot see an edit to the rule files. A host-supplied
+/// pack's content is in the options themselves, so its fingerprint already sees
+/// an edit.
 fn resolved_for(lang_name: &str, cfg: &EngineConfig) -> anyhow::Result<Arc<Resolved>> {
+    if let Some(error) = cfg.options.opt_str("rule_packs_error") {
+        anyhow::bail!("the run's ast-grep rule pack source failed: {error}");
+    }
     let content_hash = cfg.options.opt_str("rules_hash").unwrap_or("");
     let dirs = dirs_from_options(&cfg.options);
+    let packs = rules::packs_from_options(&cfg.options)?;
     let memoise = !(content_hash.is_empty() && !dirs.is_empty());
     let key = memoise.then(|| cfg.fingerprint());
     if let Some(key) = &key
@@ -320,13 +339,14 @@ fn resolved_for(lang_name: &str, cfg: &EngineConfig) -> anyhow::Result<Arc<Resol
         return Ok(Arc::clone(hit));
     }
 
-    let user_rule_map = load_user_rule_map(&dirs, content_hash)?;
+    let dir_map = load_user_rule_map(&dirs, content_hash)?;
+    let pack_map = load_pack_rule_map(&packs)?;
     // The scan borrows its rules for as long as it lives in the process-wide
-    // memo, so the (already never-evicted) rule map is pinned for `'static`.
-    let user_rules: Option<&'static RuleMap> = user_rule_map.map(|arc| {
-        let pinned: &'static Arc<RuleMap> = Box::leak(Box::new(arc));
-        &**pinned
-    });
+    // memo, so the (already never-evicted) rule maps are pinned for `'static`.
+    let user_rules = UserRules {
+        dirs: dir_map.map(leak_rule_map),
+        packs: pack_map.map(leak_rule_map),
+    };
     let (rule_refs, selection) = resolve_rules(lang_name, user_rules, cfg);
     let go_arch = if lang_name == "go" {
         go_arch_for(&cfg.options)?.map(Arc::new)
@@ -370,14 +390,77 @@ fn go_arch_for(options: &toml::Table) -> anyhow::Result<Option<GoArch>> {
     .map_err(|error| anyhow::anyhow!("invalid ast-grep Go architecture config: {error}"))
 }
 
-/// Load the user rule map for `dirs`, or `None` when no `[rules] dirs` are
-/// configured — kept as a thin wrapper so both trait methods share the exact
-/// same "no dirs configured" short-circuit.
+/// Load the directory rule map for `dirs`, or `None` when no `[rules] dirs` are
+/// configured.
 fn load_user_rule_map(dirs: &[String], content_hash: &str) -> anyhow::Result<Option<std::sync::Arc<RuleMap>>> {
     if dirs.is_empty() {
         return Ok(None);
     }
     Ok(Some(load_rules(dirs, content_hash)?))
+}
+
+/// Parse the run's host-supplied packs, or `None` when it has none (ADR 0105).
+fn load_pack_rule_map(packs: &[poly_config::RulePack]) -> anyhow::Result<Option<std::sync::Arc<RuleMap>>> {
+    if packs.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(std::sync::Arc::new(rules::load_packs(packs)?)))
+}
+
+/// Pin an `Arc<RuleMap>` for the process, for a scan that outlives the call.
+fn leak_rule_map(map: std::sync::Arc<RuleMap>) -> &'static RuleMap {
+    Box::leak(Box::new(map))
+}
+
+/// The user rule layers for one language, highest precedence first: `[rules]
+/// dirs`, then the run's host-supplied packs. Both sit above the built-in pack.
+#[derive(Clone, Copy, Default)]
+struct UserRules<'a> {
+    dirs: Option<&'a RuleMap>,
+    packs: Option<&'a RuleMap>,
+}
+
+impl<'a> UserRules<'a> {
+    fn dirs_for(&self, lang_name: &str) -> &'a [RuleConfig<TslpLanguage>] {
+        self.dirs.and_then(|map| map.get(lang_name)).map_or(&[], Vec::as_slice)
+    }
+
+    fn packs_for(&self, lang_name: &str) -> &'a [RuleConfig<TslpLanguage>] {
+        self.packs.and_then(|map| map.get(lang_name)).map_or(&[], Vec::as_slice)
+    }
+
+    /// A directory rule wins over a source rule of the same id, as it wins over
+    /// a built-in one; source rules keep their own duplicates, like directories.
+    fn by_precedence(&self, lang_name: &str) -> Vec<&'a RuleConfig<TslpLanguage>> {
+        let dir_rules = self.dirs_for(lang_name);
+        let dir_ids: HashSet<&str> = dir_rules.iter().map(|rule| rule.id.as_str()).collect();
+        let mut rules: Vec<&'a RuleConfig<TslpLanguage>> = self
+            .packs_for(lang_name)
+            .iter()
+            .filter(|rule| !dir_ids.contains(rule.id.as_str()))
+            .collect();
+        rules.extend(dir_rules.iter());
+        rules
+    }
+
+    /// Every id the user layers declare for `lang_name` — the ids that displace
+    /// a built-in pack rule, and that [`list_rules`] reports as user rules.
+    fn ids(&self, lang_name: &str) -> HashSet<&'a str> {
+        self.packs_for(lang_name)
+            .iter()
+            .chain(self.dirs_for(lang_name).iter())
+            .map(|rule| rule.id.as_str())
+            .collect()
+    }
+
+    fn languages(&self) -> BTreeSet<&'a str> {
+        self.dirs
+            .into_iter()
+            .flat_map(RuleMap::keys)
+            .chain(self.packs.into_iter().flat_map(RuleMap::keys))
+            .map(String::as_str)
+            .collect()
+    }
 }
 
 /// Whether `[rules] builtin` (`Config::build_astgrep_options`'s
@@ -397,10 +480,10 @@ pub(crate) fn builtin_pack_enabled(cfg: &EngineConfig) -> bool {
 /// `lint` is about to run.
 fn resolve_rules<'a>(
     lang_name: &str,
-    user_rule_map: Option<&'a RuleMap>,
+    user_rules: UserRules<'a>,
     cfg: &EngineConfig,
 ) -> (Vec<&'a RuleConfig<TslpLanguage>>, RuleSelection) {
-    let mut merged = merge_rules(lang_name, user_rule_map, cfg);
+    let mut merged = merge_rules(lang_name, user_rules, cfg);
     let selection = RuleSelection::from_options(cfg);
     let keep = active_rule_ids(&merged, &selection);
     merged.retain(|r| keep.contains(r.id.as_str()));
@@ -415,11 +498,10 @@ fn resolve_rules<'a>(
 /// [`resolve_rules`] has already dropped — without restating the merge.
 fn merge_rules<'a>(
     lang_name: &str,
-    user_rule_map: Option<&'a RuleMap>,
+    user_rules: UserRules<'a>,
     cfg: &EngineConfig,
 ) -> Vec<&'a RuleConfig<TslpLanguage>> {
-    let user_lang_rules = user_rule_map.and_then(|m| m.get(lang_name)).map(Vec::as_slice);
-    let user_ids = user_rule_ids(user_rule_map, lang_name);
+    let user_ids = user_rules.ids(lang_name);
 
     let mut merged: Vec<&'a RuleConfig<TslpLanguage>> = Vec::new();
     if builtin_pack_enabled(cfg)
@@ -429,20 +511,8 @@ fn merge_rules<'a>(
         // them, so a user rule sharing a pack rule's id wins outright.
         merged.extend(pack_rules.iter().filter(|r| !user_ids.contains(r.id.as_str())));
     }
-    if let Some(user_rules) = user_lang_rules {
-        merged.extend(user_rules.iter());
-    }
+    merged.extend(user_rules.by_precedence(lang_name));
     merged
-}
-
-/// The ids of the user's own rules for `lang_name` — the ids that displace a
-/// pack rule in [`merge_rules`], and therefore also the ids [`list_rules`]
-/// reports as [`RuleSource::User`].
-fn user_rule_ids<'a>(user_rule_map: Option<&'a RuleMap>, lang_name: &str) -> HashSet<&'a str> {
-    user_rule_map
-        .and_then(|m| m.get(lang_name))
-        .map(|rules| rules.iter().map(|r| r.id.as_str()).collect())
-        .unwrap_or_default()
 }
 
 /// The set of rule ids that should participate in the scan: every rule whose
@@ -479,7 +549,8 @@ fn active_rule_ids(rules: &[&RuleConfig<TslpLanguage>], selection: &RuleSelectio
 pub enum RuleSource {
     /// A rule from poly's built-in pack ([`pack`]), embedded in the binary.
     Builtin,
-    /// A user-authored rule loaded from a `[rules] dirs` directory.
+    /// A user-authored rule loaded from a `[rules] dirs` directory or a
+    /// host-supplied rule pack (ADR 0105).
     User,
 }
 
@@ -522,23 +593,29 @@ pub struct RuleListing {
 /// lets a caller override `[rules] dirs`), and `cfg` supplies `[rules] builtin`
 /// plus the `[lint.astgrep]` selection keys.
 pub fn list_rules(dirs: &[String], cfg: &EngineConfig) -> anyhow::Result<Vec<RuleListing>> {
-    let user_rule_map = load_user_rule_map(dirs, &rules::rules_hash(dirs))?;
-    let user_rule_map = user_rule_map.as_deref();
+    if let Some(error) = cfg.options.opt_str("rule_packs_error") {
+        anyhow::bail!("the run's ast-grep rule pack source failed: {error}");
+    }
+    let packs = rules::packs_from_options(&cfg.options)?;
+    let dir_map = load_user_rule_map(dirs, &rules::rules_hash(dirs))?;
+    let pack_map = load_pack_rule_map(&packs)?;
+    let user_rules = UserRules {
+        dirs: dir_map.as_deref(),
+        packs: pack_map.as_deref(),
+    };
 
     let mut languages: BTreeSet<&str> = BTreeSet::new();
     if builtin_pack_enabled(cfg) {
         languages.extend(pack::builtin_pack().keys().map(String::as_str));
     }
-    if let Some(map) = user_rule_map {
-        languages.extend(map.keys().map(String::as_str));
-    }
+    languages.extend(user_rules.languages());
 
     let selection = RuleSelection::from_options(cfg);
     let mut listings = Vec::new();
     for language in languages {
-        let merged = merge_rules(language, user_rule_map, cfg);
+        let merged = merge_rules(language, user_rules, cfg);
         let active = active_rule_ids(&merged, &selection);
-        let user_ids = user_rule_ids(user_rule_map, language);
+        let user_ids = user_rules.ids(language);
         for rule in merged {
             let enabled = active.contains(rule.id.as_str());
             listings.push(RuleListing {
@@ -609,372 +686,4 @@ fn dirs_from_options(options: &toml::Table) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use poly_engine_api::config::GlobalDefaults;
-
-    fn cfg(options: toml::Table) -> EngineConfig {
-        EngineConfig {
-            globals: GlobalDefaults::default(),
-            indent_width: 4,
-            options,
-        }
-    }
-
-    fn make_src(path: &str, language: Language, content: &str) -> SourceFile {
-        SourceFile {
-            path: path.into(),
-            language,
-            content: content.into(),
-        }
-    }
-
-    /// A `match` whose `Err(_)` arm silently discards the error, used across
-    /// these tests to exercise `swallowed-error` — an on-by-default Rust rule
-    /// that survived this pack's default-on audit. (`unwrap-used`,
-    /// `allow-attribute-without-reason`, and `undocumented-unsafe-block`, the
-    /// earlier exemplars, all shipped `off` after that audit; see their YAML
-    /// notes.)
-    const SWALLOWED_ERROR_SRC: &str =
-        "fn f(r: Result<(), ()>) {\n    match r {\n        Ok(_) => {}\n        Err(_) => {}\n    }\n}\n";
-
-    /// With no options at all (mirroring an `EngineConfig` built without going
-    /// through `Config`), the built-in pack is still on: a Rust file with an
-    /// undocumented `unsafe` block gets flagged even though no `[rules]
-    /// dirs`/`select` was ever configured. Reverting `builtin_pack_enabled`'s
-    /// default from `true` to `false` (or removing the pack merge in
-    /// `resolve_rules`) makes this fail with an empty diagnostics vec.
-    #[test]
-    fn builtin_pack_fires_by_default_with_no_config() {
-        let engine = AstGrepEngine;
-        let src = make_src("m.rs", Language::Rust, SWALLOWED_ERROR_SRC);
-        let diags = engine.lint(&src, &cfg(toml::Table::new())).unwrap();
-        assert!(
-            diags.iter().any(|d| d.code.as_deref() == Some("swallowed-error")),
-            "expected the default-on `swallowed-error` built-in rule to fire; got: {diags:?}"
-        );
-    }
-
-    /// `[rules] builtin = false` (`builtin_pack_enabled = false` in the
-    /// resolved options) must silence the pack entirely.
-    #[test]
-    fn builtin_pack_can_be_disabled() {
-        let engine = AstGrepEngine;
-        let mut options = toml::Table::new();
-        options.insert("builtin_pack_enabled".to_string(), toml::Value::Boolean(false));
-        let src = make_src("m.rs", Language::Rust, SWALLOWED_ERROR_SRC);
-        let diags = engine.lint(&src, &cfg(options)).unwrap();
-        assert!(
-            diags.is_empty(),
-            "builtin_pack_enabled = false must disable the pack; got: {diags:?}"
-        );
-    }
-
-    /// `extend_select` turns on a built-in rule that ships `severity: off`
-    /// (opt-in) — here `todo-marker`, which fires on a `// TODO` comment.
-    #[test]
-    fn extend_select_enables_an_off_rule() {
-        let engine = AstGrepEngine;
-        let mut options = toml::Table::new();
-        options.insert(
-            "extend_select".to_string(),
-            toml::Value::Array(vec![toml::Value::String("todo-marker".to_string())]),
-        );
-        let src = make_src("m.rs", Language::Rust, "// TODO: fix this\nfn f() {}\n");
-        let diags = engine.lint(&src, &cfg(options)).unwrap();
-        assert!(
-            diags.iter().any(|d| d.code.as_deref() == Some("todo-marker")),
-            "extend_select must enable the off-by-default todo-marker rule; got: {diags:?}"
-        );
-    }
-
-    /// Without `extend_select`, the same off-by-default rule stays silent.
-    #[test]
-    fn off_rule_stays_silent_without_extend_select() {
-        let engine = AstGrepEngine;
-        let src = make_src("m.rs", Language::Rust, "// TODO: fix this\nfn f() {}\n");
-        let diags = engine.lint(&src, &cfg(toml::Table::new())).unwrap();
-        assert!(
-            !diags.iter().any(|d| d.code.as_deref() == Some("todo-marker")),
-            "todo-marker ships `severity: off` and must not fire unselected; got: {diags:?}"
-        );
-    }
-
-    /// `ignore` turns off a built-in rule that is normally on by default.
-    #[test]
-    fn ignore_disables_an_on_rule() {
-        let engine = AstGrepEngine;
-        let mut options = toml::Table::new();
-        options.insert(
-            "ignore".to_string(),
-            toml::Value::Array(vec![toml::Value::String("swallowed-error".to_string())]),
-        );
-        let src = make_src("m.rs", Language::Rust, SWALLOWED_ERROR_SRC);
-        let diags = engine.lint(&src, &cfg(options)).unwrap();
-        assert!(
-            !diags.iter().any(|d| d.code.as_deref() == Some("swallowed-error")),
-            "ignore must disable the on-by-default swallowed-error rule; got: {diags:?}"
-        );
-    }
-
-    /// `[lint.astgrep.rules.<id>] level` overrides a fired diagnostic's
-    /// severity, same vocabulary as every other backend (ADR 0016).
-    #[test]
-    fn rule_level_override_changes_severity() {
-        let engine = AstGrepEngine;
-        let mut rules_table = toml::Table::new();
-        let mut rule_opts = toml::Table::new();
-        rule_opts.insert("level".to_string(), toml::Value::String("error".to_string()));
-        rules_table.insert("swallowed-error".to_string(), toml::Value::Table(rule_opts));
-        let mut options = toml::Table::new();
-        options.insert("rules".to_string(), toml::Value::Table(rules_table));
-        let src = make_src("m.rs", Language::Rust, SWALLOWED_ERROR_SRC);
-        let diags = engine.lint(&src, &cfg(options)).unwrap();
-        let hit = diags
-            .iter()
-            .find(|d| d.code.as_deref() == Some("swallowed-error"))
-            .unwrap_or_else(|| panic!("expected swallowed-error; got: {diags:?}"));
-        assert_eq!(hit.severity, poly_engine_api::engine::Severity::Error);
-    }
-
-    /// `provides_language_lint` must agree with `lint`: Rust has built-in
-    /// coverage by default, but a language the pack has no rules for (and no
-    /// user dir provides either) must not falsely claim coverage merely
-    /// because the (enabled) pack exists for *other* languages.
-    #[test]
-    fn provides_language_lint_matches_actual_coverage() {
-        let engine = AstGrepEngine;
-        let c = cfg(toml::Table::new());
-        assert!(engine.provides_language_lint(&Language::Rust, &c));
-        assert!(!engine.provides_language_lint(&Language::Other("cobol".to_string()), &c));
-    }
-
-    /// A user rule sharing a built-in rule's id replaces it outright — the
-    /// pack fills gaps, it does not override user intent. A user's own
-    /// `swallowed-error` rule with a distinct pattern (and a
-    /// distinct message) must be the one that fires, not the pack's.
-    #[test]
-    fn user_rule_overrides_builtin_rule_of_same_id() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("swallowed-error.yml"),
-            "id: swallowed-error\nlanguage: rust\nseverity: warning\nmessage: custom override message\nrule:\n  pattern: totally_custom_pattern()\n",
-        )
-        .unwrap();
-        let dirs = vec![dir.path().to_string_lossy().into_owned()];
-        let hash = rules::rules_hash(&dirs);
-        let mut options = toml::Table::new();
-        options.insert(
-            "rules_dirs".to_string(),
-            toml::Value::Array(dirs.iter().cloned().map(toml::Value::String).collect()),
-        );
-        options.insert("rules_hash".to_string(), toml::Value::String(hash));
-
-        let engine = AstGrepEngine;
-        // The pack's own swallowed-error pattern (`Err(_) => {}`) must NOT fire
-        // (proves the user's rule replaced it, rather than both running).
-        let src = make_src("m.rs", Language::Rust, SWALLOWED_ERROR_SRC);
-        let diags = engine.lint(&src, &cfg(options)).unwrap();
-        assert!(
-            !diags.iter().any(|d| d.code.as_deref() == Some("swallowed-error")),
-            "user's swallowed-error rule (which doesn't match `Err(_) => {{}}`) must \
-             fully replace the built-in one, not run alongside it; got: {diags:?}"
-        );
-    }
-    // ── `list_rules`: the rule-listing surface (`poly rules list`, MCP `rules`) ──
-
-    /// Look up one listed rule by (language, id) — an id alone is ambiguous,
-    /// since the pack ships `todo-marker` once per language.
-    fn listed<'a>(listings: &'a [RuleListing], language: &str, id: &str) -> &'a RuleListing {
-        listings
-            .iter()
-            .find(|listing| listing.language == language && listing.id == id)
-            .unwrap_or_else(|| panic!("expected {language}/{id} in the listing; got: {listings:?}"))
-    }
-
-    /// An options table pointing at a temp dir holding one user rule file.
-    fn user_rule_options(dir: &std::path::Path) -> (Vec<String>, toml::Table) {
-        let dirs = vec![dir.to_string_lossy().into_owned()];
-        let mut options = toml::Table::new();
-        options.insert(
-            "rules_dirs".to_string(),
-            toml::Value::Array(dirs.iter().cloned().map(toml::Value::String).collect()),
-        );
-        options.insert("rules_hash".to_string(), toml::Value::String(rules::rules_hash(&dirs)));
-        (dirs, options)
-    }
-
-    /// The built-in pack is listed with no config at all — the defect this
-    /// listing exists to close was a user who could not find out where a
-    /// `force-cast` warning came from.
-    #[test]
-    fn list_rules_includes_builtin_pack_rules() {
-        let listings = list_rules(&[], &cfg(toml::Table::new())).unwrap();
-        let rule = listed(&listings, "rust", "swallowed-error");
-        assert_eq!(rule.source, RuleSource::Builtin);
-        assert_eq!(rule.default_severity, "warning");
-        assert_eq!(rule.severity, "warning");
-        assert!(rule.enabled, "swallowed-error ships on by default");
-        assert_eq!(listed(&listings, "swift", "force-cast").source, RuleSource::Builtin);
-        assert_eq!(
-            listings.len(),
-            42,
-            "every pack rule must be listed, not only the active ones"
-        );
-    }
-
-    /// An opt-in (`severity: off`) rule is listed rather than hidden, and is
-    /// marked off in both the declared and the effective column.
-    #[test]
-    fn list_rules_lists_an_off_rule_and_marks_it_off() {
-        let listings = list_rules(&[], &cfg(toml::Table::new())).unwrap();
-        let rule = listed(&listings, "rust", "todo-marker");
-        assert_eq!(rule.default_severity, "off");
-        assert_eq!(rule.severity, "off");
-        assert!(!rule.enabled);
-    }
-
-    /// `[rules] builtin = false` removes the pack from the listing, exactly as
-    /// it removes it from a scan.
-    #[test]
-    fn list_rules_omits_the_pack_when_builtin_is_disabled() {
-        let mut options = toml::Table::new();
-        options.insert("builtin_pack_enabled".to_string(), toml::Value::Boolean(false));
-        let listings = list_rules(&[], &cfg(options)).unwrap();
-        assert!(
-            listings.is_empty(),
-            "builtin = false with no user dirs must list nothing; got: {listings:?}"
-        );
-    }
-
-    /// A user rule sharing a pack rule's id is listed **once**, as the user's —
-    /// the merge semantics `resolve_rules` applies, not two rows.
-    #[test]
-    fn list_rules_shows_a_user_override_once_and_as_the_users() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("swallowed-error.yml"),
-            "id: swallowed-error\nlanguage: rust\nseverity: error\nmessage: custom\nrule:\n  pattern: custom_pattern()\n",
-        )
-        .unwrap();
-        let (dirs, options) = user_rule_options(dir.path());
-
-        let listings = list_rules(&dirs, &cfg(options)).unwrap();
-        let matching: Vec<&RuleListing> = listings
-            .iter()
-            .filter(|listing| listing.id == "swallowed-error")
-            .collect();
-        assert_eq!(matching.len(), 1, "one row per id, not one per source: {matching:?}");
-        assert_eq!(matching[0].source, RuleSource::User);
-        assert_eq!(
-            matching[0].default_severity, "error",
-            "the user's severity, not the pack's"
-        );
-    }
-
-    /// `ignore` moves an on-by-default pack rule to off in the listing.
-    #[test]
-    fn list_rules_reflects_ignore() {
-        let mut options = toml::Table::new();
-        options.insert(
-            "ignore".to_string(),
-            toml::Value::Array(vec![toml::Value::String("swallowed-error".to_string())]),
-        );
-        let listings = list_rules(&[], &cfg(options)).unwrap();
-        let rule = listed(&listings, "rust", "swallowed-error");
-        assert!(!rule.enabled, "ignored rule must not read as enabled");
-        assert_eq!(rule.severity, "off");
-        assert_eq!(rule.default_severity, "warning", "the declared default is unchanged");
-    }
-
-    /// `extend_select` moves an off-by-default pack rule to on, reported at the
-    /// `warning` an opted-in rule actually fires at.
-    #[test]
-    fn list_rules_reflects_extend_select() {
-        let mut options = toml::Table::new();
-        options.insert(
-            "extend_select".to_string(),
-            toml::Value::Array(vec![toml::Value::String("todo-marker".to_string())]),
-        );
-        let listings = list_rules(&[], &cfg(options)).unwrap();
-        let rule = listed(&listings, "rust", "todo-marker");
-        assert!(rule.enabled);
-        assert_eq!(rule.severity, "warning");
-        assert_eq!(rule.default_severity, "off");
-    }
-
-    /// `select` replaces the default active set outright.
-    #[test]
-    fn list_rules_reflects_select_replacing_the_default_set() {
-        let mut options = toml::Table::new();
-        options.insert(
-            "select".to_string(),
-            toml::Value::Array(vec![toml::Value::String("todo-marker".to_string())]),
-        );
-        let listings = list_rules(&[], &cfg(options)).unwrap();
-        assert!(listed(&listings, "rust", "todo-marker").enabled);
-        assert!(
-            !listed(&listings, "rust", "swallowed-error").enabled,
-            "select replaces the default set, so an unselected on-by-default rule is off"
-        );
-    }
-
-    /// `[lint.astgrep.rules.<id>] level` moves a rule's reported severity.
-    #[test]
-    fn list_rules_reflects_a_level_override() {
-        let mut rule_opts = toml::Table::new();
-        rule_opts.insert("level".to_string(), toml::Value::String("error".to_string()));
-        let mut rules_table = toml::Table::new();
-        rules_table.insert("swallowed-error".to_string(), toml::Value::Table(rule_opts));
-        let mut options = toml::Table::new();
-        options.insert("rules".to_string(), toml::Value::Table(rules_table));
-
-        let listings = list_rules(&[], &cfg(options)).unwrap();
-        let rule = listed(&listings, "rust", "swallowed-error");
-        assert_eq!(rule.severity, "error", "the level override is the effective severity");
-        assert_eq!(rule.default_severity, "warning");
-    }
-
-    /// The listing's effective severity must equal the severity a real
-    /// diagnostic carries. `effective_severity_name` mirrors
-    /// `map::resolve_severity` (a private fn in another module); this is the
-    /// guard that keeps the two from drifting apart.
-    #[test]
-    fn listing_severity_matches_the_reported_diagnostic() {
-        let engine = AstGrepEngine;
-
-        let mut level_opts = toml::Table::new();
-        let mut rule_opts = toml::Table::new();
-        rule_opts.insert("level".to_string(), toml::Value::String("info".to_string()));
-        let mut rules_table = toml::Table::new();
-        rules_table.insert("swallowed-error".to_string(), toml::Value::Table(rule_opts));
-        level_opts.insert("rules".to_string(), toml::Value::Table(rules_table));
-
-        let mut opt_in_opts = toml::Table::new();
-        opt_in_opts.insert(
-            "extend_select".to_string(),
-            toml::Value::Array(vec![toml::Value::String("todo-marker".to_string())]),
-        );
-
-        for (options, id, source) in [
-            (toml::Table::new(), "swallowed-error", SWALLOWED_ERROR_SRC),
-            (level_opts, "swallowed-error", SWALLOWED_ERROR_SRC),
-            (opt_in_opts, "todo-marker", "// TODO: fix this\nfn f() {}\n"),
-        ] {
-            let config = cfg(options);
-            let listing = list_rules(&[], &config).unwrap();
-            let listed_rule = listed(&listing, "rust", id);
-            let src = make_src("m.rs", Language::Rust, source);
-            let diags = engine.lint(&src, &config).unwrap();
-            let diagnostic = diags
-                .iter()
-                .find(|d| d.code.as_deref() == Some(id))
-                .unwrap_or_else(|| panic!("expected {id} to fire; got: {diags:?}"));
-            assert_eq!(
-                listed_rule.severity,
-                severity_name(diagnostic.severity),
-                "listing severity for {id} must match the reported diagnostic"
-            );
-        }
-    }
-}
+mod tests;
