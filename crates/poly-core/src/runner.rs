@@ -10,7 +10,7 @@ use crate::discover::{DiscoveredFile, DiscoveryReport, discover_reporting};
 use crate::filter::{PerFileIgnores, is_generated_lockfile, match_bases};
 use crate::resolve::ConfigSet;
 use crate::timings;
-use poly_cache::{Namespace, ResultCache};
+use poly_cache::{CacheStore, LocalDirStore, LogOnceStore, Namespace};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
@@ -34,6 +34,7 @@ mod schedule;
 pub(crate) mod selection;
 mod served;
 mod skips;
+mod stop;
 mod types;
 mod write;
 
@@ -55,6 +56,7 @@ pub use skips::{
     NO_LINT_RULES_SKIP_PREFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX, is_withdrawal_reason,
 };
 use skips::{SizeLimits, unmatched_explicit_paths};
+use stop::{checkpoint, examined};
 // The suppression record lives beside the filters that produce it; re-exported
 // here so a consumer reaches it next to `SkippedFile`, the accounting it
 // completes.
@@ -131,15 +133,17 @@ fn lint_run_here(
 ) -> anyhow::Result<LintRun> {
     start_timings(opts);
     configure_pool(opts);
-    let cache = open_cache(config, !opts.no_cache)?;
+    let cache = open_cache(config, opts)?;
     let phase = timings::phase("config resolve");
     let configs = build_config_set(paths, config, opts)?;
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("discovery");
     let (files, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("planning");
     let plan = plan_by_config_language(
         &files,
@@ -151,6 +155,7 @@ fn lint_run_here(
     );
     prefetch_tier2_grammars(&plan);
     drop(phase);
+    checkpoint(|| 0)?;
     let setup = lint_setup(&configs, paths, opts);
     // One relaxed increment per file, so the summary can state how many files
     // were genuinely linted rather than how many were handed to the pipeline.
@@ -174,6 +179,7 @@ fn lint_run_here(
     let phase = timings::phase("batch prefill");
     let prefilled = lint_prefill(&files, &resolutions, &plan, &setup.size_limits);
     drop(phase);
+    checkpoint(|| prefilled.examined.len())?;
     let ctx = LintCtx {
         plan: &plan,
         fix,
@@ -188,8 +194,17 @@ fn lint_run_here(
     let (mut linted, errs) = lint_files(&ctx, &files, resolutions, &checked);
     drop(phase);
     let phase = timings::phase("cache flush");
-    flush_stat_indexes(&cache);
+    flush_stat_indexes(&*cache);
     drop(phase);
+    checkpoint(|| {
+        examined(
+            &prefilled.examined,
+            linted
+                .iter()
+                .map(|result| result.path.as_path())
+                .chain(errs.iter().map(|error| error.path.as_path())),
+        )
+    })?;
     log_fast_path(fast.as_ref(), "lint");
     let env = RunEnv {
         paths,
@@ -203,6 +218,15 @@ fn lint_run_here(
     let phase = timings::phase("project phase");
     let project_reports = project_phase(&env, &setup, fix, &mut linted);
     drop(phase);
+    checkpoint(|| {
+        examined(
+            &prefilled.examined,
+            linted
+                .iter()
+                .map(|result| result.path.as_path())
+                .chain(errs.iter().map(|error| error.path.as_path())),
+        )
+    })?;
     Ok(assemble_lint_run(
         &env,
         linted,
@@ -525,13 +549,14 @@ fn format_run_here(
 ) -> anyhow::Result<FormatRun> {
     start_timings(opts);
     configure_pool(opts);
-    let cache = open_cache(config, !opts.no_cache)?;
+    let cache = open_cache(config, opts)?;
     let explicit: FxHashSet<&std::path::Path> = paths.iter().map(PathBuf::as_path).collect();
     let phase = timings::phase("config resolve");
     let configs = build_config_set(paths, config, opts)?;
     let selection = EngineSelection::new(&opts.only, &opts.skip);
     validate_selection(&configs, crate::components::run_index(opts), &opts.only, &opts.skip)?;
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("discovery");
     let (discovered, discovery) = discover_reporting(paths, &configs, &opts.exclude, opts.force_exclude);
     let files: Vec<DiscoveredFile> = discovered
@@ -539,10 +564,12 @@ fn format_run_here(
         .filter(|f| explicit.contains(f.path.as_path()) || !is_generated_lockfile(&f.path))
         .collect();
     drop(phase);
+    checkpoint(|| 0)?;
     let phase = timings::phase("planning");
     let plan = plan_by_config_language(&files, &configs, Kind::Format, selection, opts, &[]);
     prefetch_tier2_grammars(&plan);
     drop(phase);
+    checkpoint(|| 0)?;
     // Same key, same resolution, same phase-agnostic answer as `lint_run`.
     let act_on_generated = acts_on_generated(&configs, opts.generated);
     let size_limits = SizeLimits::of(&configs);
@@ -566,6 +593,7 @@ fn format_run_here(
     let phase = timings::phase("batch prefill");
     let prefilled = format_prefill(&files, &resolutions, &plan, &cache, &size_limits);
     drop(phase);
+    checkpoint(|| prefilled.examined.len())?;
     let ctx = FormatCtx {
         plan: &plan,
         cache: &cache,
@@ -581,8 +609,17 @@ fn format_run_here(
     let (results, errors) = format_files(&ctx, &files, resolutions);
     drop(phase);
     let phase = timings::phase("cache flush");
-    flush_stat_indexes(&cache);
+    flush_stat_indexes(&*cache);
     drop(phase);
+    checkpoint(|| {
+        examined(
+            &prefilled.examined,
+            results
+                .iter()
+                .map(|result| result.path.as_path())
+                .chain(errors.iter().map(|error| error.path.as_path())),
+        )
+    })?;
     log_fast_path(fast.as_ref(), "format");
     let env = RunEnv {
         paths,
@@ -601,7 +638,7 @@ fn format_prefill(
     files: &[DiscoveredFile],
     resolutions: &[Resolution],
     plan: &RunPlan,
-    cache: &ResultCache,
+    cache: &dyn CacheStore,
     limits: &SizeLimits,
 ) -> batch::BatchPrefill {
     let unresolved: Vec<DiscoveredFile> = files
@@ -686,7 +723,7 @@ fn assemble_format_run(
     }
 }
 
-fn digest_if_enabled<T>(cache: &ResultCache, compute: impl FnOnce() -> T) -> Option<T> {
+fn digest_if_enabled<T>(cache: &dyn CacheStore, compute: impl FnOnce() -> T) -> Option<T> {
     cache.enabled().then(compute)
 }
 
@@ -738,15 +775,25 @@ const WORKER_STACK_SIZE: usize = 16 * 1024 * 1024;
 
 static POOL_JOBS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// The result cache of the run: `[cache] dir` when the config names one, else the cache of the run's
-/// root, the process working directory or the root [`rooted`] entered (a child started there would
-/// have opened that one).
-fn open_cache(config: &Config, enabled: bool) -> anyhow::Result<ResultCache> {
+/// The result store of the run: the one the caller supplied in [`RunOptions::cache_store`], unless
+/// the cache is off (`--no-cache`, `[cache] enabled = false`); else the local directory cache,
+/// at `[cache] dir` when the config names one and otherwise at the cache of the run's root, the
+/// process working directory or the root [`rooted`] entered (a child started there would have
+/// opened that one).
+fn open_cache(config: &Config, opts: &RunOptions) -> anyhow::Result<Arc<dyn CacheStore>> {
+    let enabled = !opts.no_cache && config.cache_enabled;
+    if enabled && let Some(store) = &opts.cache_store {
+        return Ok(Arc::new(LogOnceStore::new(Arc::clone(store))));
+    }
     let start = match poly_engine_api::run_root::get() {
         Some(root) => root.to_path_buf(),
         None => std::env::current_dir().map_err(|e| anyhow::anyhow!("could not read current directory: {e}"))?,
     };
-    ResultCache::open_for_run(config.cache_dir.as_deref(), &start, enabled && config.cache_enabled)
+    Ok(Arc::new(LocalDirStore::open_for_run(
+        config.cache_dir.as_deref(),
+        &start,
+        enabled,
+    )?))
 }
 
 /// Size the global pool once. A rooted run brings a pool of its own ([`rooted`]).

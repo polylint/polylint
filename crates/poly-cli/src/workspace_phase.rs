@@ -43,44 +43,41 @@ pub(crate) fn overlapped<R>(
     })
 }
 
-/// Run `poly lint`'s whole-project phase and render its report.
+/// Run `poly lint`'s whole-project phase, without rendering it.
 ///
 /// `overlapped` is the outcome of a phase [`overlapped`] already ran; otherwise
-/// the phase runs here from `plan`. Returns whether the phase passed (the caller
-/// folds a `false` into a non-zero exit code). The `--workspace never`
-/// short-circuit is handled by the caller, before this runs.
-pub(crate) fn run(
+/// the phase runs here from `plan`. The `--workspace never` short-circuit is
+/// handled by the caller, before this runs.
+pub(crate) fn execute(
     config: &PolyConfig,
     plan: Option<Plan>,
     overlapped: Option<anyhow::Result<WorkspaceLintOutcome>>,
     options: &WorkspaceLintOptions,
     animate: bool,
-) -> anyhow::Result<bool> {
-    let outcome = match overlapped {
-        Some(outcome) => outcome?,
-        None => {
-            // `cargo clippy` over a cold target directory is the longest silence poly
-            // ever produces, and the phase renders only once every tool has finished.
-            // With live per-tool bars on, indicatif owns the lines; a second spinner would overdraw them.
-            let live_bars = poly_workspace::show_progress();
-            let spinner = progress::Progress::start("running whole-project checks", animate && !live_bars);
-            let outcome = match plan {
-                Some(plan) => plan.and_then(|planned| {
-                    poly_workspace::run_planned_workspace_lint(
-                        config,
-                        planned,
-                        options,
-                        poly_workspace::show_progress(),
-                    )
-                }),
-                None => poly_workspace::run_workspace_lint(config, options),
-            };
-            spinner.finish();
-            outcome?
-        }
+) -> anyhow::Result<WorkspaceLintOutcome> {
+    if let Some(outcome) = overlapped {
+        return outcome;
+    }
+    // `cargo clippy` over a cold target directory is the longest silence poly
+    // ever produces, and the phase renders only once every tool has finished.
+    // With live per-tool bars on, indicatif owns the lines; a second spinner would overdraw them.
+    let live_bars = poly_workspace::show_progress();
+    let spinner = progress::Progress::start("running whole-project checks", animate && !live_bars);
+    let outcome = match plan {
+        Some(plan) => plan.and_then(|planned| {
+            poly_workspace::run_planned_workspace_lint(config, planned, options, poly_workspace::show_progress())
+        }),
+        None => poly_workspace::run_workspace_lint(config, options),
     };
-    poly_workspace::render_workspace_outcome(&outcome, options.report_to_stdout);
-    Ok(outcome.passed)
+    spinner.finish();
+    outcome
+}
+
+/// Render an executed phase's human report. Returns whether the phase passed
+/// (the caller folds a `false` into a non-zero exit code).
+pub(crate) fn render(outcome: &WorkspaceLintOutcome, options: &WorkspaceLintOptions) -> bool {
+    poly_workspace::render_workspace_outcome(outcome, options.report_to_stdout);
+    outcome.passed
 }
 
 #[cfg(test)]

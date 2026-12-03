@@ -60,6 +60,7 @@ pub mod runner;
 pub mod tempreg;
 pub mod timings;
 pub(crate) mod tool_run;
+pub use tool_run::LocalProcess;
 
 pub use config::{Config, Kind};
 pub use discover::{DiscoveryReport, ExcludedDirectory, ExcludedRule};

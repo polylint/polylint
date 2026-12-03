@@ -6085,6 +6085,7 @@ dependencies = [
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -6246,6 +6247,7 @@ dependencies = [
  "poly-engines-sql",
  "poly-engines-typos",
  "poly-engines-uncomment",
+ "poly-frontend-api",
  "poly-grammar",
  "proptest",
  "rayon",
@@ -6713,6 +6715,7 @@ dependencies = [
  "poly-cache",
  "poly-catalog",
  "poly-config",
+ "poly-frontend-api",
  "poly-hooks",
  "serde_json",
  "tempfile",

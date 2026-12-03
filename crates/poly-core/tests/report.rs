@@ -27,38 +27,23 @@ fn sample_lint_results() -> Vec<LintResult> {
             skipped: None,
             error: None,
             diagnostics: vec![
-                Diagnostic {
-                    engine: "ruff".to_string(),
-                    code: Some("E501".to_string()),
-                    severity: Severity::Warning,
-                    title: "line too long".to_string(),
-                    description: Some("the line exceeds the configured width".to_string()),
-                    span: Some(Span {
+                Diagnostic::new("ruff", Severity::Warning, "line too long")
+                    .with_code("E501".to_owned())
+                    .with_description("the line exceeds the configured width".to_owned())
+                    .with_span(Span {
                         start_line: 12,
                         start_col: 80,
                         end_line: 12,
                         end_col: 95,
-                    }),
-                    url: Some("https://example.test/rules/E501".to_string()),
-                    fix: vec![],
-                    metadata,
-                },
-                Diagnostic {
-                    engine: "ruff".to_string(),
-                    code: None,
-                    severity: Severity::Error,
-                    title: "syntax error".to_string(),
-                    description: None,
-                    span: Some(Span {
-                        start_line: 1,
-                        start_col: 1,
-                        end_line: 1,
-                        end_col: 1,
-                    }),
-                    url: None,
-                    fix: vec![],
-                    metadata: BTreeMap::new(),
-                },
+                    })
+                    .with_url("https://example.test/rules/E501".to_owned())
+                    .with_metadata(metadata),
+                Diagnostic::new("ruff", Severity::Error, "syntax error").with_span(Span {
+                    start_line: 1,
+                    start_col: 1,
+                    end_line: 1,
+                    end_col: 1,
+                }),
             ],
             debug: None,
         },
@@ -142,37 +127,16 @@ fn lint_pretty_reports_autofixable_count() {
         skipped: None,
         error: None,
         diagnostics: vec![
-            Diagnostic {
-                engine: "ruff".to_string(),
-                code: Some("F401".to_string()),
-                severity: Severity::Warning,
-                title: "unused import".to_string(),
-                description: None,
-                span: Some(Span {
+            Diagnostic::new("ruff", Severity::Warning, "unused import")
+                .with_code("F401".to_owned())
+                .with_span(Span {
                     start_line: 1,
                     start_col: 1,
                     end_line: 1,
                     end_col: 20,
-                }),
-                url: None,
-                fix: vec![Edit {
-                    start_byte: 0,
-                    end_byte: 20,
-                    replacement: String::new(),
-                }],
-                metadata: BTreeMap::new(),
-            },
-            Diagnostic {
-                engine: "ruff".to_string(),
-                code: None,
-                severity: Severity::Error,
-                title: "syntax error".to_string(),
-                description: None,
-                span: None,
-                url: None,
-                fix: vec![],
-                metadata: BTreeMap::new(),
-            },
+                })
+                .with_fix(vec![Edit::new(0, 20, String::new())]),
+            Diagnostic::new("ruff", Severity::Error, "syntax error"),
         ],
         debug: None,
     }];
@@ -192,20 +156,10 @@ fn lint_pretty_reports_autofixable_count() {
 #[test]
 fn lint_pretty_reports_all_findings_fixable_when_every_diagnostic_has_a_fix() {
     owo_colors::set_override(false);
-    let fixable_diagnostic = |code: &str| Diagnostic {
-        engine: "ruff".to_string(),
-        code: Some(code.to_string()),
-        severity: Severity::Warning,
-        title: "unused import".to_string(),
-        description: None,
-        span: None,
-        url: None,
-        fix: vec![Edit {
-            start_byte: 0,
-            end_byte: 1,
-            replacement: String::new(),
-        }],
-        metadata: BTreeMap::new(),
+    let fixable_diagnostic = |code: &str| {
+        Diagnostic::new("ruff", Severity::Warning, "unused import")
+            .with_code(code.to_string())
+            .with_fix(vec![Edit::new(0, 1, String::new())])
     };
     let results = vec![LintResult {
         suppressed: Vec::new(),
@@ -307,17 +261,9 @@ fn unrenderable_lint_results() -> Vec<LintResult> {
         suppressed: Vec::new(),
         config: 0,
         path: unrenderable_path(),
-        diagnostics: vec![Diagnostic {
-            engine: "ruff".to_string(),
-            code: Some("F401".to_string()),
-            severity: Severity::Warning,
-            title: "`os` imported but unused".to_string(),
-            description: None,
-            span: None,
-            url: None,
-            fix: vec![],
-            metadata: BTreeMap::new(),
-        }],
+        diagnostics: vec![
+            Diagnostic::new("ruff", Severity::Warning, "`os` imported but unused").with_code("F401".to_owned()),
+        ],
         fix_withheld_generated: false,
         fixed: 0,
         skipped: None,
@@ -445,22 +391,16 @@ fn lint_pretty_debug_renders_engine_timing_block() {
         fixed: 0,
         skipped: None,
         error: None,
-        diagnostics: vec![Diagnostic {
-            engine: "ruff".to_string(),
-            code: Some("E501".to_string()),
-            severity: Severity::Warning,
-            title: "line too long".to_string(),
-            description: None,
-            span: Some(Span {
-                start_line: 12,
-                start_col: 80,
-                end_line: 12,
-                end_col: 95,
-            }),
-            url: None,
-            fix: vec![],
-            metadata: BTreeMap::new(),
-        }],
+        diagnostics: vec![
+            Diagnostic::new("ruff", Severity::Warning, "line too long")
+                .with_code("E501".to_owned())
+                .with_span(Span {
+                    start_line: 12,
+                    start_col: 80,
+                    end_line: 12,
+                    end_col: 95,
+                }),
+        ],
         debug: Some(RunDebug {
             engines: vec![
                 EngineDebug {
@@ -536,17 +476,9 @@ fn lint_pretty_debug_prefixes_v_only_to_a_bare_version_number() {
         fixed: 0,
         skipped: None,
         error: None,
-        diagnostics: vec![Diagnostic {
-            engine: "quality".to_string(),
-            code: Some("file-too-long".to_string()),
-            severity: Severity::Warning,
-            title: "file too long".to_string(),
-            description: None,
-            span: None,
-            url: None,
-            fix: vec![],
-            metadata: BTreeMap::new(),
-        }],
+        diagnostics: vec![
+            Diagnostic::new("quality", Severity::Warning, "file too long").with_code("file-too-long".to_owned()),
+        ],
         debug: Some(RunDebug {
             engines: vec![
                 engine("ruff", "ruff-0.17.4+pkgroot"),
@@ -876,10 +808,10 @@ fn lint_summary_names_paths_that_matched_no_engine() {
         errors: Vec::new(),
         results: Vec::new(),
         checked: 4,
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("packages/csharp/App.csproj"),
-            reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("packages/csharp/App.csproj"),
+            poly_core::runner::NO_ENGINE_SKIP.to_string(),
+        )],
         discovery: DiscoveryReport::default(),
     };
 
@@ -909,10 +841,7 @@ fn format_summary_reports_skips_alongside_changed_files() {
         checked: 0,
         errors: Vec::new(),
         results: sample_format_results(),
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("gen.py"),
-            reason: "hash-stamped generated file".to_string(),
-        }],
+        skipped: vec![SkippedFile::new(PathBuf::from("gen.py"), "hash-stamped generated file")],
         discovery: DiscoveryReport::default(),
     };
 
@@ -929,10 +858,7 @@ fn format_summary_reports_skips_alongside_changed_files() {
 /// `n` skips sharing one reason, named `<stem>0` … `<stem>n-1`.
 fn skips_with(stem: &str, reason: &str, count: usize) -> Vec<SkippedFile> {
     (0..count)
-        .map(|i| SkippedFile {
-            path: PathBuf::from(format!("{stem}{i}.py")),
-            reason: reason.to_string(),
-        })
+        .map(|i| SkippedFile::new(PathBuf::from(format!("{stem}{i}.py")), reason.to_string()))
         .collect()
 }
 
@@ -964,10 +890,10 @@ fn a_bulk_skip_reason_collapses_to_a_count_and_a_sample() {
 fn a_bulk_reason_cannot_crowd_out_a_one_off() {
     owo_colors::set_override(false);
     let mut skipped = skips_with("gen", "hash-stamped generated file", 25);
-    skipped.push(SkippedFile {
-        path: PathBuf::from("packages/csharp/App.csproj"),
-        reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-    });
+    skipped.push(SkippedFile::new(
+        PathBuf::from("packages/csharp/App.csproj"),
+        poly_core::runner::NO_ENGINE_SKIP.to_string(),
+    ));
 
     let note = report::render_skip_note(&skipped, Verbosity::default()).expect("a note for 26 skips");
 
@@ -1042,10 +968,10 @@ fn lint_json_run_appends_skipped_paths_as_entries() {
         errors: Vec::new(),
         results: sample_lint_results(),
         checked: 2,
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("App.csproj"),
-            reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("App.csproj"),
+            poly_core::runner::NO_ENGINE_SKIP.to_string(),
+        )],
         discovery: DiscoveryReport::default(),
     };
 
@@ -1086,14 +1012,11 @@ fn format_json_run_does_not_duplicate_declined_files() {
         errors: Vec::new(),
         results: vec![declined],
         skipped: vec![
-            SkippedFile {
-                path: PathBuf::from("Taskfile.yaml"),
-                reason: "Go/Helm template syntax".to_string(),
-            },
-            SkippedFile {
-                path: PathBuf::from("App.csproj"),
-                reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-            },
+            SkippedFile::new(PathBuf::from("Taskfile.yaml"), "Go/Helm template syntax"),
+            SkippedFile::new(
+                PathBuf::from("App.csproj"),
+                poly_core::runner::NO_ENGINE_SKIP.to_string(),
+            ),
         ],
         discovery: DiscoveryReport::default(),
     };
@@ -1115,10 +1038,10 @@ fn format_json_run_does_not_duplicate_declined_files() {
 #[test]
 fn a_run_whose_only_file_was_skipped_does_not_read_as_clean() {
     owo_colors::set_override(false);
-    let skipped = vec![SkippedFile {
-        path: PathBuf::from("App.csproj"),
-        reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-    }];
+    let skipped = vec![SkippedFile::new(
+        PathBuf::from("App.csproj"),
+        poly_core::runner::NO_ENGINE_SKIP.to_string(),
+    )];
 
     let lint = LintRun {
         components: Default::default(),
@@ -1165,10 +1088,10 @@ fn lint_summary_names_a_file_the_engine_could_not_process() {
         results: Vec::new(),
         checked: 1,
         skipped: Vec::new(),
-        errors: vec![LintError {
-            path: PathBuf::from("bad.py"),
-            message: "stream did not contain valid UTF-8".to_string(),
-        }],
+        errors: vec![LintError::new(
+            PathBuf::from("bad.py"),
+            "stream did not contain valid UTF-8",
+        )],
         discovery: DiscoveryReport::default(),
     };
 
@@ -1201,14 +1124,14 @@ fn lint_summary_keeps_errors_and_skips_apart() {
         configs: Vec::new(),
         results: Vec::new(),
         checked: 1,
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("App.csproj"),
-            reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-        }],
-        errors: vec![LintError {
-            path: PathBuf::from("bad.py"),
-            message: "stream did not contain valid UTF-8".to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("App.csproj"),
+            poly_core::runner::NO_ENGINE_SKIP.to_string(),
+        )],
+        errors: vec![LintError::new(
+            PathBuf::from("bad.py"),
+            "stream did not contain valid UTF-8",
+        )],
         discovery: DiscoveryReport::default(),
     };
 
@@ -1251,10 +1174,10 @@ fn lint_summary_does_not_let_fixes_imply_success_when_a_file_errored() {
         }],
         checked: 1,
         skipped: Vec::new(),
-        errors: vec![LintError {
-            path: PathBuf::from("bad.py"),
-            message: "stream did not contain valid UTF-8".to_string(),
-        }],
+        errors: vec![LintError::new(
+            PathBuf::from("bad.py"),
+            "stream did not contain valid UTF-8",
+        )],
         discovery: DiscoveryReport::default(),
     };
 
@@ -1306,14 +1229,14 @@ fn lint_json_run_carries_errors_separately_from_skips() {
         configs: Vec::new(),
         results: Vec::new(),
         checked: 1,
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("App.csproj"),
-            reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-        }],
-        errors: vec![LintError {
-            path: PathBuf::from("bad.py"),
-            message: "stream did not contain valid UTF-8".to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("App.csproj"),
+            poly_core::runner::NO_ENGINE_SKIP.to_string(),
+        )],
+        errors: vec![LintError::new(
+            PathBuf::from("bad.py"),
+            "stream did not contain valid UTF-8",
+        )],
         discovery: DiscoveryReport::default(),
     };
 
@@ -1350,14 +1273,8 @@ fn lint_json_run_carries_errors_separately_from_skips() {
 fn lint_error_note_names_every_failing_path() {
     owo_colors::set_override(false);
     let errors = vec![
-        LintError {
-            path: PathBuf::from("a.py"),
-            message: "boom".to_string(),
-        },
-        LintError {
-            path: PathBuf::from("b.py"),
-            message: "bang".to_string(),
-        },
+        LintError::new(PathBuf::from("a.py"), "boom"),
+        LintError::new(PathBuf::from("b.py"), "bang"),
     ];
 
     assert_eq!(
@@ -1394,10 +1311,10 @@ fn format_json_run_carries_errors_separately_from_skips() {
             error: None,
             debug: None,
         }],
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("App.csproj"),
-            reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("App.csproj"),
+            poly_core::runner::NO_ENGINE_SKIP.to_string(),
+        )],
         errors: vec![FormatError {
             path: PathBuf::from("bad.py"),
             message: "stream did not contain valid UTF-8".to_string(),
@@ -1456,10 +1373,10 @@ fn format_json_run_never_downgrades_an_errored_file_to_a_skip() {
         configs: Vec::new(),
         checked: 0,
         results: Vec::new(),
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("bad.py"),
-            reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("bad.py"),
+            poly_core::runner::NO_ENGINE_SKIP.to_string(),
+        )],
         errors: vec![FormatError {
             path: PathBuf::from("bad.py"),
             message: "stream did not contain valid UTF-8".to_string(),
@@ -1498,10 +1415,10 @@ fn format_json_run_does_not_duplicate_a_declined_file_when_a_file_also_errored()
             error: None,
             debug: None,
         }],
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("Taskfile.yaml"),
-            reason: "Go/Helm template syntax".to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("Taskfile.yaml"),
+            "Go/Helm template syntax",
+        )],
         errors: vec![FormatError {
             path: PathBuf::from("bad.py"),
             message: "stream did not contain valid UTF-8".to_string(),
@@ -1612,10 +1529,10 @@ fn format_summary_names_a_file_the_engine_could_not_process() {
             error: None,
             debug: None,
         }],
-        skipped: vec![SkippedFile {
-            path: PathBuf::from("App.csproj"),
-            reason: poly_core::runner::NO_ENGINE_SKIP.to_string(),
-        }],
+        skipped: vec![SkippedFile::new(
+            PathBuf::from("App.csproj"),
+            poly_core::runner::NO_ENGINE_SKIP.to_string(),
+        )],
         errors: vec![FormatError {
             path: PathBuf::from("bad.py"),
             message: "stream did not contain valid UTF-8".to_string(),

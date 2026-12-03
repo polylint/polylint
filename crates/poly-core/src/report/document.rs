@@ -17,6 +17,7 @@
 //! The document carries a `schema_version` and the producing `poly_version`, and its shape is
 //! published as a committed JSON Schema (ADR 0086).
 
+use poly_frontend_api::dto::WorkspaceReport;
 use serde::Serialize;
 
 use super::schema::{POLY_VERSION, SCHEMA_VERSION};
@@ -41,6 +42,7 @@ use crate::runner::{
 /// [`checked`](Self::checked) against the file count it expected.
 #[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct RunSummary {
     /// Files the run inspected and had rules for.
     ///
@@ -58,6 +60,19 @@ pub struct RunSummary {
     pub missing_components: usize,
 }
 
+impl RunSummary {
+    /// A summary of `checked` inspected files, `skipped` skipped, `errored` failed, and
+    /// `missing_components` downloadable components the run needed and could not use.
+    pub fn new(checked: usize, skipped: usize, errored: usize, missing_components: usize) -> Self {
+        Self {
+            checked,
+            skipped,
+            errored,
+            missing_components,
+        }
+    }
+}
+
 fn is_zero(count: &usize) -> bool {
     *count == 0
 }
@@ -73,6 +88,7 @@ fn no_discovery_notes(report: &DiscoveryReport) -> bool {
 /// A whole lint run, as a machine consumer sees it.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct LintDocument {
     /// Version of this document's shape. Always present; additive changes keep it, a removed or
     /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
@@ -138,9 +154,25 @@ pub struct LintDocument {
     /// Downloadable engine components the run needed. Omitted when it needed none.
     #[serde(skip_serializing_if = "no_components")]
     pub components: ComponentsReport,
+    /// The whole-project phase (`cargo clippy`, `cargo-deny`, `workspace = true` hook jobs): each
+    /// tool's id, failure flag, reason and ANSI-free output, so the document explains an exit code
+    /// a whole-project tool raised. The same type the MCP server's `workspace` result carries.
+    ///
+    /// Omitted when the phase did not run, so a run without it serializes exactly as before. A
+    /// phase withheld from an untrusted repository is present, with no tools and `untrusted` set,
+    /// so a withheld phase reads differently from one that never ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub whole_project: Option<WorkspaceReport>,
 }
 
 impl LintDocument {
+    /// Attach the whole-project phase's report (`None` leaves the document as `from_run` built it).
+    #[must_use]
+    pub fn with_whole_project(mut self, report: Option<WorkspaceReport>) -> Self {
+        self.whole_project = report;
+        self
+    }
+
     /// Build the document from a whole run.
     pub fn from_run(run: &LintRun) -> Self {
         Self {
@@ -152,14 +184,15 @@ impl LintDocument {
             discovery: run.discovery.clone(),
             suppressed: run.suppressed.clone(),
             degraded: run.degraded.clone(),
-            summary: RunSummary {
-                checked: run.checked,
-                skipped: run.skipped.len(),
-                errored: run.errors.len(),
-                missing_components: run.components.missing.len(),
-            },
+            summary: RunSummary::new(
+                run.checked,
+                run.skipped.len(),
+                run.errors.len(),
+                run.components.missing.len(),
+            ),
             configs: run.configs.clone(),
             components: run.components.clone(),
+            whole_project: None,
         }
     }
 }
@@ -168,6 +201,7 @@ impl LintDocument {
 /// [`LintDocument`], field for field and for the same reasons.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct FormatDocument {
     /// Version of this document's shape. Always present; additive changes keep it, a removed or
     /// retyped field bumps it (ADR 0086). Names the committed schema the document validates
@@ -223,12 +257,12 @@ impl FormatDocument {
             skipped: run.skipped.clone(),
             degraded: run.degraded.clone(),
             discovery: run.discovery.clone(),
-            summary: RunSummary {
-                checked: run.checked,
-                skipped: run.skipped.len(),
-                errored: run.errors.len(),
-                missing_components: run.components.missing.len(),
-            },
+            summary: RunSummary::new(
+                run.checked,
+                run.skipped.len(),
+                run.errors.len(),
+                run.components.missing.len(),
+            ),
             configs: run.configs.clone(),
             components: run.components.clone(),
         }

@@ -570,29 +570,18 @@ fn map_warning(w: &LintWarning, engine: &str) -> Diagnostic {
         .fix
         .as_ref()
         .filter(|_| w.rule_name.as_deref() != Some(MD038))
-        .map(|f| Edit {
-            start_byte: f.range.start,
-            end_byte: f.range.end,
-            replacement: f.replacement.clone(),
-        })
+        .map(|f| Edit::new(f.range.start, f.range.end, f.replacement.clone()))
         .into_iter()
         .collect();
-    Diagnostic {
-        engine: engine.to_owned(),
-        code: w.rule_name.clone(),
-        severity,
-        title: w.message.clone(),
-        description: None,
-        url: None,
-        span: Some(Span {
+    Diagnostic::new(engine.to_owned(), severity, w.message.clone())
+        .with_code(w.rule_name.clone())
+        .with_span(Span {
             start_line: w.line as u32,
             start_col: w.column as u32,
             end_line: w.end_line as u32,
             end_col: w.end_column as u32,
-        }),
-        fix,
-        metadata: Default::default(),
-    }
+        })
+        .with_fix(fix)
 }
 
 #[cfg(test)]
