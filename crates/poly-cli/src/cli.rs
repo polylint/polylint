@@ -75,6 +75,28 @@ enum Command {
     Doctor(DoctorArgs),
 }
 
+impl Command {
+    /// Whether this command can reach a grammar lookup, so process-wide grammar setup must succeed
+    /// before it runs.
+    ///
+    /// The diagnostic and maintenance commands are deliberately absent: `poly doctor` and `poly
+    /// config` are how a user inspects an environment whose grammar cache is unusable, so they
+    /// must still run (and neither reads a grammar). Skipping them also keeps the cache directory,
+    /// and a mirror marker, unused by commands that never touch a grammar.
+    fn needs_grammar_cache(&self) -> bool {
+        matches!(
+            self,
+            Self::Lint(_)
+                | Self::Fmt(_)
+                | Self::Hooks(_)
+                | Self::Migrate(_)
+                | Self::Rules(_)
+                | Self::Adr(_)
+                | Self::Mcp(_)
+        )
+    }
+}
+
 /// Arguments for `poly mcp`. The server is the `mcp` component, fetched on first use, unless this
 /// build links it in (`bundled-mcp`). It reads `poly.toml` per request like the
 /// CLI; the global `--config` pins a fallback config file for requests that
@@ -153,8 +175,11 @@ pub fn main() -> ExitCode {
     // the environment. Establish both here, after the flags are parsed (offline is known) and
     // before any worker pool exists, so a later lookup never mutates the environment. A library
     // embedder that calls poly_core directly must call `poly_grammar::prepare()` itself before
-    // starting threads.
-    if let Err(error) = poly_grammar::prepare() {
+    // starting threads. Commands that never read a grammar skip this, so an unusable cache root
+    // cannot stop the diagnostic commands that explain it.
+    if cli.command.needs_grammar_cache()
+        && let Err(error) = poly_grammar::prepare()
+    {
         eprintln!("error: {error}");
         return ExitCode::from(2);
     }
