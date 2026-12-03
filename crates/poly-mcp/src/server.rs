@@ -46,8 +46,8 @@ use std::sync::Arc;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, GetTaskParams, GetTaskResult,
     Implementation, JsonObject, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ResultType, ServerCapabilities, ServerConfig,
-    Tool, UpdateTaskParams,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, RequestMetaObject, ResultType,
+    ServerCapabilities, ServerConfig, Tool, UpdateTaskParams,
 };
 use rmcp::service::RequestContext;
 use rmcp::task_manager::{TaskExit, TaskManager, TaskOptions};
@@ -118,6 +118,22 @@ fn effective_config(request: Option<String>, server: &Option<PathBuf>) -> Option
 /// Whether the client declared the tasks capability.
 fn supports_tasks(context: &RequestContext<RoleServer>) -> bool {
     context.client_capabilities().is_some_and(|caps| caps.supports_tasks())
+}
+
+/// The span one tool call runs under: a bare one normally, or one whose `traceparent` field names
+/// the caller's W3C parent (SEP-414) when `_meta` carries it.
+///
+/// The field is the whole seam. A host that installed an OpenTelemetry layer reads it when the
+/// span starts and parents the exported span there; with no layer the span stays local `tracing`
+/// state, and neither the field nor its value is ever written to a report or logged.
+fn call_span(tool: &str, meta: &RequestMetaObject) -> tracing::Span {
+    match (meta.get_traceparent(), meta.get_tracestate()) {
+        (Some(traceparent), Some(tracestate)) => {
+            tracing::info_span!("poly.mcp.tool", tool = tool, traceparent, tracestate)
+        }
+        (Some(traceparent), None) => tracing::info_span!("poly.mcp.tool", tool = tool, traceparent),
+        (None, _) => tracing::info_span!("poly.mcp.tool", tool = tool),
+    }
 }
 
 /// Run a synchronous operation on a blocking task. Only a panic is an MCP error here: what the
@@ -264,44 +280,52 @@ impl ServerHandler for PolyMcpServer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        // Only a tool that does not exist is a protocol error. Everything wrong with the
-        // arguments of one that does is a `usage` result (see [`arguments`]).
-        let Some(tool) = params::definitions().iter().find(|tool| tool.name == request.name) else {
-            return Err(ErrorData::invalid_params(
-                format!("unknown tool `{}`", request.name),
-                None,
-            ));
+        // A caller that carries a W3C trace (SEP-414) gets its call as a child of its own trace.
+        // The field is inert unless an embedder installed an OpenTelemetry layer, and the layer
+        // that reads it lives in `poly-cli`; this crate links no exporter (ADR 0109).
+        let span = call_span(&request.name, &context.meta);
+        use tracing::Instrument as _;
+        let inner = async move {
+            // Only a tool that does not exist is a protocol error. Everything wrong with the
+            // arguments of one that does is a `usage` result (see [`arguments`]).
+            let Some(tool) = params::definitions().iter().find(|tool| tool.name == request.name) else {
+                return Err(ErrorData::invalid_params(
+                    format!("unknown tool `{}`", request.name),
+                    None,
+                ));
+            };
+            let raw = request.arguments.unwrap_or_default();
+            match tool.name.as_ref() {
+                INFO => {
+                    let args: InfoParams = match arguments::parse(tool, &raw) {
+                        Ok(args) => args,
+                        Err(message) => return Ok(usage(&message, &raw)),
+                    };
+                    // Staleness is answered per topic: `version` is the topic that *explains* a
+                    // stale server, and refusing it would leave a caller with no diagnosis.
+                    self.run_info(args, &raw).await.map(CallToolResponse::Complete)
+                }
+                CHECK | FIX => {
+                    if let Some(refusal) = self.refuse_if_stale(&raw) {
+                        return Ok(refusal);
+                    }
+                    match arguments::parse::<RunParams>(tool, &raw) {
+                        Ok(args) => self.run_tool(args, &raw, &context, tool.name == FIX).await,
+                        Err(message) => Ok(usage(&message, &raw)),
+                    }
+                }
+                _ => {
+                    if let Some(refusal) = self.refuse_if_stale(&raw) {
+                        return Ok(refusal);
+                    }
+                    match arguments::parse::<ManageParams>(tool, &raw) {
+                        Ok(args) => self.run_manage(args, &raw, &context).await,
+                        Err(message) => Ok(usage(&message, &raw)),
+                    }
+                }
+            }
         };
-        let raw = request.arguments.unwrap_or_default();
-        match tool.name.as_ref() {
-            INFO => {
-                let args: InfoParams = match arguments::parse(tool, &raw) {
-                    Ok(args) => args,
-                    Err(message) => return Ok(usage(&message, &raw)),
-                };
-                // Staleness is answered per topic: `version` is the topic that *explains* a
-                // stale server, and refusing it would leave a caller with no diagnosis.
-                self.run_info(args, &raw).await.map(CallToolResponse::Complete)
-            }
-            CHECK | FIX => {
-                if let Some(refusal) = self.refuse_if_stale(&raw) {
-                    return Ok(refusal);
-                }
-                match arguments::parse::<RunParams>(tool, &raw) {
-                    Ok(args) => self.run_tool(args, &raw, &context, tool.name == FIX).await,
-                    Err(message) => Ok(usage(&message, &raw)),
-                }
-            }
-            _ => {
-                if let Some(refusal) = self.refuse_if_stale(&raw) {
-                    return Ok(refusal);
-                }
-                match arguments::parse::<ManageParams>(tool, &raw) {
-                    Ok(args) => self.run_manage(args, &raw, &context).await,
-                    Err(message) => Ok(usage(&message, &raw)),
-                }
-            }
-        }
+        inner.instrument(span).await
     }
 
     async fn list_tools(
@@ -374,5 +398,75 @@ impl ServerHandler for PolyMcpServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<(), ErrorData> {
         self.task_manager.cancel_task(&request.task_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::sync::{Arc, Mutex};
+
+    use tracing::Subscriber;
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::layer::Context;
+    use tracing_subscriber::prelude::*;
+
+    /// Records every field of every span created under it.
+    #[derive(Clone, Default)]
+    struct Fields(Arc<Mutex<Vec<(String, String)>>>);
+
+    impl<S: Subscriber> Layer<S> for Fields {
+        fn on_new_span(&self, attrs: &tracing::span::Attributes<'_>, _id: &tracing::Id, _ctx: Context<'_, S>) {
+            let mut visitor = Capturing(self.0.clone());
+            attrs.record(&mut visitor);
+        }
+    }
+
+    struct Capturing(Arc<Mutex<Vec<(String, String)>>>);
+
+    impl Visit for Capturing {
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.0
+                .lock()
+                .expect("fields")
+                .push((field.name().to_owned(), value.to_owned()));
+        }
+
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.0
+                .lock()
+                .expect("fields")
+                .push((field.name().to_owned(), format!("{value:?}")));
+        }
+    }
+
+    #[test]
+    fn meta_traceparent_becomes_a_span_field() {
+        let mut meta = RequestMetaObject::default();
+        meta.set_traceparent("00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01");
+        meta.set_tracestate("vendor=value");
+        let fields = Fields::default();
+        let subscriber = tracing_subscriber::registry().with(fields.clone());
+
+        tracing::subscriber::with_default(subscriber, || {
+            let span = call_span("check", &meta);
+            span.in_scope(|| {});
+        });
+
+        let fields = fields.0.lock().expect("fields");
+        assert!(
+            fields
+                .iter()
+                .any(|(name, value)| name == "traceparent" && value.ends_with("00f067aa0ba902b7-01")),
+            "traceparent field: {fields:?}"
+        );
+        assert!(
+            fields
+                .iter()
+                .any(|(name, value)| name == "tracestate" && value == "vendor=value"),
+            "tracestate field: {fields:?}"
+        );
     }
 }

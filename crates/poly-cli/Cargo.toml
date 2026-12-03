@@ -54,6 +54,15 @@ dev-lock = ["poly-core/dev-lock"]
 # Link the ast-grep engine family so `poly rules` answers in-process; without it the `astgrep`
 # component answers.
 engine-astgrep = ["poly-core/engine-astgrep", "poly-host-services/engine-astgrep"]
+# Opt-in OpenTelemetry export (traces and metrics over OTLP). Off by default; even compiled in,
+# export starts only when an OTLP endpoint variable is set. See `docs/opentelemetry.md`.
+otel = [
+  "dep:opentelemetry",
+  "dep:opentelemetry-otlp",
+  "dep:opentelemetry_sdk",
+  "dep:tokio",
+  "dep:tracing-opentelemetry",
+]
 
 [dependencies]
 aho-corasick.workspace = true
@@ -65,6 +74,10 @@ fs2.workspace = true
 gitfluff.workspace = true
 ignore.workspace = true
 json5.workspace = true
+# Optional: OTLP export behind the `otel` feature.
+opentelemetry = { workspace = true, optional = true }
+opentelemetry-otlp = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
 owo-colors.workspace = true
 poly-buildinfo.workspace = true
 poly-cache.workspace = true
@@ -85,9 +98,12 @@ serde-saphyr.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
+# Optional: the gRPC OTLP exporter needs a reactor; the batch processor's thread has none.
+tokio = { workspace = true, optional = true }
 toml.workspace = true
 toml_edit.workspace = true
 tracing.workspace = true
+tracing-opentelemetry = { workspace = true, optional = true }
 tracing-subscriber.workspace = true
 walkdir.workspace = true
 which.workspace = true
@@ -100,6 +116,8 @@ optional = true
 insta.workspace = true
 jsonschema.workspace = true
 libc.workspace = true
+# The `otel` span tests install a canned `ToolExecutor` through a `RunContext`.
+poly-engine-api.workspace = true
 
 [[test]]
 # One process per root, driven by `mise run harden`. Declared explicitly so the

@@ -128,7 +128,11 @@ pub fn lint_run(
     collect_debug: bool,
 ) -> anyhow::Result<LintRun> {
     crate::engines::forget_run_memos();
+    let parent = tracing::Span::current();
     rooted::run(opts, paths, |paths| {
+        // The pool's workers are new threads; enter the caller's run span here so the per-file
+        // loop it captures below is the same tree (ADR 0109).
+        let _span = parent.enter();
         lint_run_here(paths, config, opts, fix, collect_debug)
     })
 }
@@ -619,7 +623,9 @@ pub fn format_run(
     collect_debug: bool,
 ) -> anyhow::Result<FormatRun> {
     crate::engines::forget_run_memos();
+    let parent = tracing::Span::current();
     rooted::run(opts, paths, |paths| {
+        let _span = parent.enter();
         format_run_here(paths, config, opts, write, collect_debug)
     })
 }

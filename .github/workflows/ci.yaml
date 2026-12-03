@@ -259,6 +259,10 @@ jobs:
           tool: cargo-hack
       # No --locked: --no-dev-deps rewrites the manifests, which makes cargo re-resolve the lock file.
       - run: cargo hack check -p poly-core --each-feature --no-dev-deps
+      # The opt-in exporter is off in the default build, so nothing else compiles it. The test runs
+      # the real binary and the real OTLP exporter against a closed port.
+      - name: otel feature
+        run: cargo test -p poly-cli --features otel --test otel_export
 
   plugin-tests:
     name: plugin tests

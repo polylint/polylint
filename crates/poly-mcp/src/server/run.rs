@@ -112,10 +112,25 @@ impl PolyMcpServer {
 /// Run `call` on the host. A host that could not answer at all (the service is unreachable or
 /// its reply does not decode) is reported like a failed run, as a pipeline failure.
 fn run(kind: RunKind, backend: &Backend, call: &RunCall) -> RunReply {
-    host_reply(match kind {
+    let started = std::time::Instant::now();
+    let reply = host_reply(match kind {
         RunKind::Lint => backend.lint(call),
         RunKind::Format => backend.format(call),
-    })
+    });
+    // `poly-cli`'s metrics layer turns this into `poly.run.duration`; without an exporter it is a
+    // filtered-out debug event. Only the kind and outcome travel, never a path (ADR 0109).
+    tracing::debug!(
+        target: "poly.telemetry",
+        metric = "run",
+        command = match kind {
+            RunKind::Lint => "mcp.check",
+            RunKind::Format => "mcp.fix",
+        },
+        outcome = if reply.is_error { "error" } else { "ok" },
+        duration_ms = started.elapsed().as_secs_f64() * 1000.0,
+        "run"
+    );
+    reply
 }
 
 /// The host's reply, or a pipeline failure when it could not answer at all.

@@ -35,6 +35,7 @@ pub mod progress;
 pub mod remote;
 pub mod report_scope;
 pub mod rules_cmd;
+mod telemetry;
 mod timings;
 pub mod trust_cmd;
 pub mod workspace_phase;
@@ -404,6 +405,8 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
     let verbosity = Verbosity::from_flags(flags.quiet, flags.verbose, flags.debug);
+    let run_span = crate::telemetry::root_span("poly.lint");
+    let _run_span = run_span.as_ref().map(tracing::Span::enter);
     timings::start(&common);
     let phase = poly_core::timings::phase("config load");
     let prepared = prepare_with_poly(&common);
@@ -413,6 +416,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         Err(code) => return code,
     };
     opts.unsafe_fixes = unsafe_fixes;
+    let mut telemetry = crate::telemetry::begin_run("lint", &mut opts);
 
     // Explicit paths scope the run. Without this, `poly lint some/file.py` looks
     // like a sub-second operation but escalates to an unbounded whole-workspace
@@ -652,6 +656,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // still reported above; only the verdict changes.
     let verdict = Verdict::of_lint(&run, run_request(&common).max_skips, &gate);
     report_gate(&gate, &run, &verdict);
+    telemetry.finish_lint(&run, verdict_label(&verdict));
     match verdict {
         Verdict::Clean if workspace_ok => ExitCode::SUCCESS,
         // A failing whole-project tool is a finding, like an error-severity diagnostic.
@@ -672,6 +677,15 @@ fn report_gate(gate: &Gate, run: &poly_core::LintRun, verdict: &Verdict) {
         .flat_map(|result| result.diagnostics.iter().map(|d| d.severity));
     for reason in gate.widened_reasons(severities) {
         eprintln!("error: {reason}");
+    }
+}
+
+/// The stable label a run's outcome metric carries.
+fn verdict_label(verdict: &Verdict) -> &'static str {
+    match verdict {
+        Verdict::Clean => "clean",
+        Verdict::Findings => "findings",
+        Verdict::NotVerified(_) => "error",
     }
 }
 
@@ -725,14 +739,17 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
     let verbosity = Verbosity::from_flags(flags.quiet, flags.verbose, flags.debug);
+    let run_span = crate::telemetry::root_span("poly.fmt");
+    let _run_span = run_span.as_ref().map(tracing::Span::enter);
     timings::start(common);
     let phase = poly_core::timings::phase("config load");
     let prepared = prepare(common);
     drop(phase);
-    let (paths, config, opts) = match prepared {
+    let (paths, config, mut opts) = match prepared {
         Ok(triple) => triple,
         Err(code) => return code,
     };
+    let mut telemetry = crate::telemetry::begin_run("fmt", &mut opts);
 
     let write = common.fix;
     let spinner = progress::Progress::start("formatting", animations_enabled(common));
@@ -772,6 +789,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             trust_cmd::eprint_untrusted_note();
             report_skip_budget(common, &run.skipped);
             let verdict = Verdict::of_format(&run, run_request(common).max_skips);
+            telemetry.finish_fmt(&run, verdict_label(&verdict));
             (verdict, run.timings)
         }
         Err(e) => {

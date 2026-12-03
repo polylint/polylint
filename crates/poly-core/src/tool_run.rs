@@ -162,13 +162,38 @@ pub(crate) fn run(
     let config = ToolRunConfig::current();
     let budget = budget_for(kind, config.as_ref());
     anchor_at_run_root(command);
+    // One span per tool call, so a trace shows which subprocess a slow run waited on and an
+    // outbound `TRACEPARENT` names this call rather than the file or engine above it. The span
+    // carries the tool and kind only: no path and no output ever reaches an exporter.
+    let span = tracing::info_span!("tool", tool, kind = kind_label(kind), outcome = tracing::field::Empty);
+    let _entered = span.enter();
+    crate::propagation::inject(command);
+    let started = Instant::now();
     let call = ToolInvocation::from_command(command, tool, stdin, kind, budget);
     let output = match config.as_ref().and_then(ToolRunConfig::executor) {
-        Some(executor) => executor.run(&call)?,
-        None => LocalProcess.run(&call)?,
+        Some(executor) => executor.run(&call),
+        None => LocalProcess.run(&call),
     };
-    note_child(output.cpu);
-    Ok(output)
+    let outcome = match &output {
+        Ok(output) => {
+            note_child(output.cpu);
+            "ok"
+        }
+        Err(error) if error.downcast_ref::<TimedOut>().is_some() => "timeout",
+        Err(_) => "failed",
+    };
+    span.record("outcome", outcome);
+    crate::telemetry::tool(tool, kind_label(kind), outcome, started.elapsed());
+    output
+}
+
+/// The stable label a metrics attribute carries for a tool call kind.
+fn kind_label(kind: ToolKind) -> &'static str {
+    match kind {
+        ToolKind::PerFile => "per_file",
+        ToolKind::Probe => "probe",
+        ToolKind::Unit => "unit",
+    }
 }
 
 /// Starts each tool as a local child process in its own process group, under the call's budget,
@@ -438,6 +463,18 @@ mod tests {
     use super::fake_tool::script;
     use super::*;
     use poly_engine_api::tool_executor::DEFAULT_STDOUT_CAP;
+
+    #[test]
+    #[cfg(unix)]
+    fn the_child_sees_the_trace_context_of_the_calling_span() {
+        const TRACEPARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01";
+        // The provider is process-wide and first-install-wins; this test is its only installer.
+        crate::propagation::install(|| Some((TRACEPARENT.to_owned(), None)));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tool = script(dir.path(), "traceparent", "printf '%s' \"$TRACEPARENT\"");
+        let out = run(&mut Command::new(&tool), "traceparent", None, Budget::PerFile).expect("run");
+        assert_eq!(String::from_utf8_lossy(&out.stdout), TRACEPARENT);
+    }
 
     #[test]
     #[cfg(unix)]

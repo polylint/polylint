@@ -23,6 +23,18 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Opt-in OpenTelemetry export (`--features otel`).** `poly-cli` gains an `otel` cargo feature, off by default,
+  that installs a `tracing-opentelemetry` layer beside the text subscriber and exports traces and metrics over
+  OTLP (gRPC or HTTP/protobuf, selected by the standard `OTEL_EXPORTER_OTLP_*_PROTOCOL` variables). Export starts
+  only when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set; `OTEL_SERVICE_NAME`,
+  `OTEL_RESOURCE_ATTRIBUTES`, headers and the sampler are honoured. A run's root span is parented by an inbound W3C
+  `TRACEPARENT`, subprocess tools receive `TRACEPARENT` for their own span, and an MCP call with `_meta.traceparent`
+  joins that trace. The metric set covers run and engine duration, engine file counts, findings by severity and
+  engine, cache hits/misses, tool duration/timeouts/failures, and component downloads/verifications. Exported
+  attributes are allow-listed, so no span or metric carries a path, a diagnostic message or source text. An
+  unreachable collector logs one warning and never changes the exit code, findings or report. Libraries stay
+  exporter-free: with the feature off, `cargo tree -p poly-cli` contains no `opentelemetry*` crate. Variables,
+  metric names and the privacy boundary: `docs/opentelemetry.md`; decision: ADR 0109.
 - **Read-only component stores for pre-seeded installs.** `POLY_COMPONENT_STORE=<dir>[:<dir>...]` (and
   `HostOptions::with_stores`) names roots searched before the writable cache, so an image that ran
   `poly components install all` as root serves a run as an unprivileged user with the store mounted read-only. A
