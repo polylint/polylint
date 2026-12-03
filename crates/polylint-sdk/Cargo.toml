@@ -1,0 +1,36 @@
+[package]
+name = "polylint-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation.workspace = true
+description = "Embed polylint: a reusable Linter handle over poly's lint and format pipeline, with typed errors"
+publish = false
+
+[lib]
+name = "polylint_sdk"
+path = "src/lib.rs"
+
+[features]
+# The dev and test configuration links every engine family poly-core carries. A consumer that
+# builds `--no-default-features` gets the released core shape: the linked quality tier and a
+# downloadable component for every outside engine.
+default = ["all-engines"]
+all-engines = ["poly-core/all-engines"]
+
+[dependencies]
+anyhow.workspace = true
+poly-cache.workspace = true
+poly-config.workspace = true
+poly-core.workspace = true
+poly-engine-api.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"

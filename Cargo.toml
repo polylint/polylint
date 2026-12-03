@@ -44,6 +44,7 @@ members = [
   "crates/poly-host-services",
   "crates/poly-mcp",
   "crates/poly-workspace",
+  "crates/polylint-sdk",
 ]
 
 [workspace.package]
