@@ -25,9 +25,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::merge::merge_tables;
+use crate::rule_packs::{RulePack, RulePackSource};
 use crate::run_control::{RunControl, Stopped};
 use crate::trust::TrustMode;
 use crate::worker_budget::WorkerBudget;
@@ -60,6 +61,11 @@ pub struct RunContext {
     trust: TrustMode,
     offline: bool,
     overrides: Option<Arc<toml::Table>>,
+    rule_pack_source: Option<Arc<dyn RulePackSource>>,
+    // The source's answer, evaluated once per context and shared by clones. The
+    // error is stored as text because a context is cloneable and `anyhow::Error`
+    // is not.
+    rule_packs: Arc<OnceLock<Result<Vec<RulePack>, String>>>,
     worker_budget: Option<Arc<WorkerBudget>>,
     control: RunControl,
     extensions: Extensions,
@@ -102,6 +108,7 @@ impl RunContext {
             trust,
             offline: false,
             layers: Vec::new(),
+            rule_pack_source: None,
             workers: None,
             control: RunControl::default(),
             extensions: Extensions::default(),
@@ -118,6 +125,8 @@ impl RunContext {
             trust: crate::trust::process_mode(),
             offline: crate::network::process_offline(),
             overrides: crate::overrides::process_overrides(),
+            rule_pack_source: None,
+            rule_packs: Arc::new(OnceLock::new()),
             worker_budget: crate::worker_budget::env_budget(),
             control: RunControl::default(),
             extensions: Extensions::default(),
@@ -166,6 +175,32 @@ impl RunContext {
         self.overrides.clone()
     }
 
+    /// The rule-pack source this run carries, if the host supplied one.
+    #[must_use]
+    pub fn rule_pack_source(&self) -> Option<&dyn RulePackSource> {
+        self.rule_pack_source.as_deref()
+    }
+
+    /// The packs this run's [`RulePackSource`] yields, or an empty slice when the host supplied
+    /// none.
+    ///
+    /// The answer is evaluated once per context and cached, so a run that asks from every
+    /// language's config building reads the host once.
+    ///
+    /// # Errors
+    ///
+    /// When the source itself fails; the run reports it rather than linting with no packs.
+    pub fn rule_packs(&self) -> anyhow::Result<&[RulePack]> {
+        let cached = self.rule_packs.get_or_init(|| match &self.rule_pack_source {
+            None => Ok(Vec::new()),
+            Some(source) => source.packs().map_err(|error| format!("{error:#}")),
+        });
+        match cached {
+            Ok(packs) => Ok(packs),
+            Err(error) => Err(anyhow::anyhow!("{error}")),
+        }
+    }
+
     /// The process-wide worker budget this run's pools share, if the context (or `POLY_JOBS`)
     /// asked for one.
     #[must_use]
@@ -212,6 +247,7 @@ pub struct RunContextBuilder {
     trust: TrustMode,
     offline: bool,
     layers: Vec<toml::Table>,
+    rule_pack_source: Option<Arc<dyn RulePackSource>>,
     workers: Option<usize>,
     control: RunControl,
     extensions: Extensions,
@@ -230,6 +266,15 @@ impl RunContextBuilder {
     #[must_use]
     pub fn overrides(mut self, layers: impl IntoIterator<Item = toml::Table>) -> Self {
         self.layers.extend(layers);
+        self
+    }
+
+    /// Supply the ast-grep rule packs this run layers beneath `[rules] dirs` (ADR 0105).
+    ///
+    /// The source is host code, never config: no `poly.toml` key can name one.
+    #[must_use]
+    pub fn rule_pack_source(mut self, source: Arc<dyn RulePackSource>) -> Self {
+        self.rule_pack_source = Some(source);
         self
     }
 
@@ -295,6 +340,8 @@ impl RunContextBuilder {
             trust: self.trust,
             offline: self.offline,
             overrides: (!merged.is_empty()).then(|| Arc::new(merged)),
+            rule_pack_source: self.rule_pack_source,
+            rule_packs: Arc::new(OnceLock::new()),
             worker_budget: crate::worker_budget::effective_capacity(self.workers)
                 .map(crate::worker_budget::process_budget),
             control: self.control,

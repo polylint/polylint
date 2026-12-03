@@ -186,6 +186,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the statics, which stay the CLI's configuration; a run without a context behaves as before. A run with a context
   uses a worker pool of its own. `RunOptions` gains the `context` field, which breaks exhaustive struct literals
   (ADR 0083).
+- **ast-grep rule packs can come from a host, not only from directories.** A library caller supplies a
+  `poly_config::RulePackSource` on its `RunContext`; its packs lint exactly like a `[rules] dirs` pack — a source rule
+  wins over a built-in rule of the same id, `[per-file-ignores]` and in-source suppression apply, and a rule's own
+  `ignores:` plus the pack's path-ignore globs are honoured. The pack's id and a content digest enter the result cache
+  key, so an edited pack never serves a stale result. With no source, behaviour is unchanged (ADR 0105).
 - **A configuration can be loaded from a TOML table or string, not only a file.** `PolyConfig::from_table` /
   `PolyConfig::from_toml_str` (and the `Config::from_table` / `Config::from_toml_str` wrappers) run the same
   validation, v1/v2 detection and `extends` resolution as `load_file`, with every relative path anchored at a

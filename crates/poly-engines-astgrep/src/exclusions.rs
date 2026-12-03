@@ -46,12 +46,32 @@ pub type DefaultPathIgnores = Vec<(String, Vec<globset::Glob>)>;
 /// outright, and a replacement that declares no `ignores:` therefore carries
 /// none — the pack's globs must not survive a rule the user has taken over.
 pub fn default_path_ignores(rules_dirs: &[String], builtin_pack_enabled: bool) -> DefaultPathIgnores {
+    default_path_ignores_with_packs(rules_dirs, &[], builtin_pack_enabled)
+}
+
+/// [`default_path_ignores`] for a run that also carries host-supplied packs
+/// (ADR 0105): the built-in pack first, then each source pack in order (its
+/// `path_ignores` apply to every rule it declares, alongside the rule's own
+/// `ignores:`), then `[rules] dirs` on top.
+pub fn default_path_ignores_with_packs(
+    rules_dirs: &[String],
+    source_packs: &[poly_config::RulePack],
+    builtin_pack_enabled: bool,
+) -> DefaultPathIgnores {
     // Insertion-ordered by construction: pack ids first, then user ids, with a
     // user id overwriting the pack entry in place. A `Vec` beats a map here —
     // there are tens of rules, and the order is part of the contract.
     let mut collected: DefaultPathIgnores = Vec::new();
     if builtin_pack_enabled {
         collect(builtin_pack(), &mut collected);
+    }
+    for pack in source_packs {
+        match super::rules::load_packs(std::slice::from_ref(pack)) {
+            Ok(rules) => collect_with_extra_globs(&rules, &pack.path_ignores, &mut collected),
+            Err(error) => {
+                tracing::debug!(pack = %pack.id, %error, "cannot read a rule pack for its declared path exclusions");
+            }
+        }
     }
     if !rules_dirs.is_empty() {
         match load_rules(rules_dirs, &rules_hash(rules_dirs)) {
@@ -67,8 +87,15 @@ pub fn default_path_ignores(rules_dirs: &[String], builtin_pack_enabled: bool) -
 /// Fold one rule map's declared `ignores:` into `out`, replacing any entry
 /// already there for the same rule id.
 fn collect(rules: &RuleMap, out: &mut DefaultPathIgnores) {
+    collect_with_extra_globs(rules, &[], out);
+}
+
+/// [`collect`] with globs that apply to every rule in `rules`, ahead of the
+/// rule's own `ignores:`.
+fn collect_with_extra_globs(rules: &RuleMap, extra: &[String], out: &mut DefaultPathIgnores) {
     for rule in rules.values().flatten() {
-        let globs: Vec<globset::Glob> = read_globs(&rule.id, rule.ignores.as_deref());
+        let mut globs = read_plain_globs(&rule.id, extra);
+        globs.extend(read_globs(&rule.id, rule.ignores.as_deref()));
         match out.iter_mut().find(|(id, _)| *id == rule.id) {
             // A rule that replaces another and declares no `ignores:` clears
             // the entry rather than inheriting it.
@@ -77,6 +104,20 @@ fn collect(rules: &RuleMap, out: &mut DefaultPathIgnores) {
             None => out.push((rule.id.clone(), globs)),
         }
     }
+}
+
+/// Compile pack-level path-ignore glob strings, skipping ones `globset` rejects.
+fn read_plain_globs(rule_id: &str, globs: &[String]) -> Vec<globset::Glob> {
+    globs
+        .iter()
+        .filter_map(|glob| {
+            globset::Glob::new(glob)
+                .inspect_err(
+                    |error| tracing::warn!(%rule_id, %glob, %error, "skipping an unparseable pack-level ignore glob"),
+                )
+                .ok()
+        })
+        .collect()
 }
 
 /// Read one rule's `ignores:` entries **through serde**, honoring ast-grep's
@@ -223,6 +264,28 @@ mod host_parity {
                 .any(|(id, globs)| id == "unwrap-used" && globs.is_empty()),
             "the override clears the pack's globs"
         );
+    }
+
+    /// A host-supplied pack's rule-level `ignores:` and pack-level
+    /// `path_ignores` must reach the host and the engine identically.
+    #[test]
+    fn the_host_reads_a_source_packs_exclusions_like_the_engine() {
+        let pack = poly_config::RulePack::new(
+            "host",
+            ["id: from-pack\nlanguage: rust\nignores:\n  - \"gen/**\"\nrule:\n  pattern: todo!()\n".to_owned()],
+        )
+        .with_path_ignores(["**/vendor/**".to_owned()]);
+        let packs = [pack];
+        let mut engine = rendered(&default_path_ignores_with_packs(&[], &packs, false));
+        let mut host = rendered(&astgrep_rules::default_path_ignores_with_packs(&[], &packs, false));
+        engine.sort();
+        host.sort();
+        assert_eq!(host, engine);
+        let (_, globs) = host
+            .iter()
+            .find(|(id, _)| id == "from-pack")
+            .unwrap_or_else(|| panic!("expected from-pack, got {host:?}"));
+        assert_eq!(globs.len(), 2, "the rule's own glob plus the pack's: {globs:?}");
     }
 
     /// Each case is one rules directory: `(files, expect user entries)`; host and engine must agree.

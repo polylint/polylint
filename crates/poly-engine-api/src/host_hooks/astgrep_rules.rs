@@ -160,12 +160,28 @@ pub struct RuleIgnores {
 /// rule loading fails as a whole on it.
 #[must_use]
 pub fn default_path_ignores(rules_dirs: &[String], builtin_pack_enabled: bool) -> DefaultPathIgnores {
+    default_path_ignores_with_packs(rules_dirs, &[], builtin_pack_enabled)
+}
+
+/// [`default_path_ignores`] for a run that also carries host-supplied rule packs (ADR 0105).
+///
+/// Layering matches the engine's rule merge: the built-in pack first, then the source packs in
+/// order (a later pack replaces an earlier one by id), then `rules_dirs` on top. A rule's own
+/// `ignores:` and its pack's `path_ignores` both count; a later layer that declares none clears
+/// the earlier entry, exactly as a replacement rule does.
+#[must_use]
+pub fn default_path_ignores_with_packs(
+    rules_dirs: &[String],
+    source_packs: &[poly_config::RulePack],
+    builtin_pack_enabled: bool,
+) -> DefaultPathIgnores {
     let mut collected: DefaultPathIgnores = Vec::new();
     if builtin_pack_enabled {
         let pack: Vec<RuleIgnores> =
             serde_json::from_str(PACK_IGNORES_JSON).expect("data/astgrep_pack_ignores.json is valid");
         collect(&pack, &mut collected);
     }
+    collect_packs(source_packs, &mut collected);
     if !rules_dirs.is_empty() {
         match user_rule_ignores(rules_dirs) {
             Ok(user) => collect(&user, &mut collected),
@@ -175,6 +191,38 @@ pub fn default_path_ignores(rules_dirs: &[String], builtin_pack_enabled: bool) -
         }
     }
     collected
+}
+
+/// Fold the exclusions a host-supplied pack declares into `out`: its pack-level
+/// `path_ignores` apply to every rule, alongside the rule's own `ignores:`.
+fn collect_packs(packs: &[poly_config::RulePack], out: &mut DefaultPathIgnores) {
+    for pack in packs {
+        for document in &pack.documents {
+            match serde_saphyr::from_multiple::<RuleIgnores>(document) {
+                Ok(rules) => collect_pack_rules(pack, &rules, out),
+                Err(error) => tracing::debug!(
+                    pack = %pack.id,
+                    %error,
+                    "cannot read a rule pack's declared path exclusions"
+                ),
+            }
+        }
+    }
+}
+
+fn collect_pack_rules(pack: &poly_config::RulePack, rules: &[RuleIgnores], out: &mut DefaultPathIgnores) {
+    for rule in rules {
+        let mut globs = build_globs(
+            &rule.id,
+            &pack
+                .path_ignores
+                .iter()
+                .map(|glob| IgnoreGlob::Plain(glob.clone()))
+                .collect::<Vec<_>>(),
+        );
+        globs.extend(build_globs(&rule.id, rule.ignores.as_deref().unwrap_or_default()));
+        set(out, &rule.id, globs);
+    }
 }
 
 fn user_rule_ignores(rules_dirs: &[String]) -> anyhow::Result<Vec<RuleIgnores>> {
@@ -193,11 +241,16 @@ fn user_rule_ignores(rules_dirs: &[String]) -> anyhow::Result<Vec<RuleIgnores>> 
 fn collect(rules: &[RuleIgnores], out: &mut DefaultPathIgnores) {
     for rule in rules {
         let globs = build_globs(&rule.id, rule.ignores.as_deref().unwrap_or_default());
-        match out.iter_mut().find(|(id, _)| *id == rule.id) {
-            Some(existing) => existing.1 = globs,
-            None if globs.is_empty() => {}
-            None => out.push((rule.id.clone(), globs)),
-        }
+        set(out, &rule.id, globs);
+    }
+}
+
+/// Replace `id`'s entry, insert it when it has globs, or leave it absent when it has none.
+fn set(out: &mut DefaultPathIgnores, id: &str, globs: Vec<globset::Glob>) {
+    match out.iter_mut().find(|(existing, _)| existing == id) {
+        Some(existing) => existing.1 = globs,
+        None if globs.is_empty() => {}
+        None => out.push((id.to_string(), globs)),
     }
 }
 
@@ -222,6 +275,41 @@ fn build_globs(rule_id: &str, entries: &[IgnoreGlob]) -> Vec<globset::Glob> {
 
 #[cfg(test)]
 mod location_tests {
+    use super::*;
+
+    /// A host-supplied pack's own `ignores:` and its `path_ignores` both reach
+    /// the runner's defaults, even with the built-in pack off.
+    #[test]
+    fn a_source_pack_declares_its_own_path_exclusions() {
+        let pack = poly_config::RulePack::new(
+            "host",
+            [concat!(
+                "id: host-print\n",
+                "language: rust\n",
+                "severity: warning\n",
+                "message: use the host logger\n",
+                "ignores:\n",
+                "  - \"**/generated/**\"\n",
+                "rule:\n",
+                "  pattern: println!($$$)\n"
+            )
+            .to_owned()],
+        )
+        .with_path_ignores(["**/vendor/**".to_owned()]);
+        let ignores = default_path_ignores_with_packs(&[], &[pack], false);
+        let (_, globs) = ignores
+            .iter()
+            .find(|(id, _)| id == "host-print")
+            .unwrap_or_else(|| panic!("expected host-print, got {ignores:?}"));
+        assert_eq!(globs.len(), 2, "the rule's ignores: plus the pack's path_ignores");
+        assert!(
+            globs
+                .iter()
+                .any(|glob| glob.compile_matcher().is_match("src/vendor/out.rs")),
+            "the pack's path_ignores must reach a vendor path: {globs:?}"
+        );
+    }
+
     /// M4: the rules hash names files within their rule directory, so the same rules in another checkout, or
     /// reached through an absolute path, hash alike.
     #[test]
