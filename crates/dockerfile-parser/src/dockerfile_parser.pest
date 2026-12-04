@@ -6,28 +6,28 @@ dockerfile = { SOI ~ meta_step ~ (NEWLINE ~ meta_step)* ~ EOI }
 meta_step = _{ ws* ~ (step | comment)? ~ ws* }
 
 step = _{
-  (
-    from |
-    run |
-    arg |
-    label |
-    copy |
-    entrypoint |
-    cmd |
-    env |
+    (
+        from |
+        run |
+        arg |
+        label |
+        copy |
+        entrypoint |
+        cmd |
+        env |
 
-    // todos:
-    // add | workdir | user
+        // todos:
+        // add | workdir | user
 
-    // things that we probably won't bother supporting
-    // expose | volume | onbuild | stopsignal | healthcheck | shell
+        // things that we probably won't bother supporting
+        // expose | volume | onbuild | stopsignal | healthcheck | shell
 
-    // deprecated: maintainer
+        // deprecated: maintainer
 
-    // catchall for unsupported directives
-    misc
-  )
-}
+        // catchall for unsupported directives
+        misc
+        )
+    }
 
 // insignificant whitespace, not repeated
 ws = _{ " " | "\t" }
@@ -61,16 +61,16 @@ arg_ws_maybe = _{ (ws | line_continuation ~ (comment_line | empty_line)*)* }
 // these tokens need to be preserved in the final tree so they can be handled
 // appropraitely; pest's ignore rules aren't sufficient for our needs
 any_content = @{
-  (
-    !NEWLINE ~
-    !line_continuation ~
-    ANY
-  )+
-}
+    (
+        !NEWLINE ~
+        !line_continuation ~
+        ANY
+        )+
+    }
 any_breakable = ${
-  // some piece of content, optionally continued onto the following lines
-  any_content ~ (line_continuation ~ breakable_tail)?
-}
+    // some piece of content, optionally continued onto the following lines
+    any_content ~ (line_continuation ~ breakable_tail)?
+    }
 
 // after a line continuation, comment lines and empty lines are skipped (as
 // Docker does) before the next piece of content, if there is any
@@ -90,14 +90,14 @@ any_equals = _{ (!(NEWLINE | ws | "=") ~ ANY)+ }
 
 // parses ["foo", "bar", "baz"] with excessive escaping
 string_array = _{
-  (
-    "[" ~
-    arg_ws_maybe ~ string ~
-    (arg_ws_maybe ~ "," ~ arg_ws_maybe ~ string)* ~
-    ","? ~
-    arg_ws_maybe ~ "]"
-  ) | "[" ~ arg_ws_maybe ~ "]"
-}
+    (
+        "[" ~
+        arg_ws_maybe ~ string ~
+        (arg_ws_maybe ~ "," ~ arg_ws_maybe ~ string)* ~
+        ","? ~
+        arg_ws_maybe ~ "]"
+        ) | "[" ~ arg_ws_maybe ~ "]"
+    }
 
 from_flag_name = @{ ASCII_ALPHA+ }
 from_flag_value = @{ any_whitespace }
@@ -118,8 +118,8 @@ label_quoted_name = ${ string }
 label_value = ${ any_whitespace }
 label_quoted_value = ${ string }
 label_pair = {
-  (label_quoted_name | label_name) ~ "=" ~ (label_quoted_value | label_value)
-}
+    (label_quoted_name | label_name) ~ "=" ~ (label_quoted_value | label_value)
+    }
 label_single_name = { any_equals }
 label_single_quoted_name = { string }
 label_single = { arg_ws ~ (label_single_quoted_name | label_single_name) ~ arg_ws ~ (label_quoted_value | label_value) }
