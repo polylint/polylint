@@ -16,6 +16,10 @@
 #   README.md, website/.../installation.mdx, website/.../cli.mdx
 #                                         the pinned-release examples (POLY_VERSION=, the Action's version:, the
 #                                         `poly --version` output); left alone for a pre-release
+#   website/.../cli.mdx, website/.../baselines.mdx
+#                                         the `"poly_version"` field of the JSON examples; left alone for a
+#                                         pre-release. The umbrella npm lock is deliberately not tracked: it
+#                                         would pin the platform packages this release has not published yet.
 #   components/Cargo.toml                 [workspace.package] version (poly-bundled and the poly-engines-* crates
 #                                         inherit it); components/Cargo.lock is refreshed with the root lock.
 #   components-pyrefly/Cargo.toml         the same for the pyrefly workspace and its lock.
@@ -35,6 +39,16 @@ fi
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
+
+# Record a validation failure without aborting, so one run reports every stale surface. Defined
+# here because the `server.json` checks further down use it, long before the wrapper-package
+# validation block that used to declare it (a bad `server.json` then died with `fail: command not
+# found` instead of naming the mismatch).
+validation_failed=0
+fail() {
+  echo "✗ $1"
+  validation_failed=1
+}
 
 echo "→ Cargo.toml [workspace.package] → $VERSION"
 sed -i.bak -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" Cargo.toml
@@ -112,6 +126,16 @@ jq --arg v "$VERSION" '.version = $v | .optionalDependencies |= with_entries(.va
   npm-package/package.json >"$npm_tmp"
 mv "$npm_tmp" npm-package/package.json
 
+# There is no tracked lock in npm-package itself, on purpose: the workspace resolves the five
+# platform packages from the registry at the exact pins rewritten above, and a lock could only
+# record integrity hashes for a version this run is about to publish. A tracked lock would
+# therefore make `pnpm install --frozen-lockfile` fail against the previous release's hashes.
+# Refuse to continue if one is back, rather than bumping into a lock nothing refreshes.
+if git ls-files --error-unmatch npm-package/pnpm-lock.yaml >/dev/null 2>&1; then
+  echo "error: npm-package/pnpm-lock.yaml is tracked; it cannot be regenerated before the platform packages are published" >&2
+  exit 1
+fi
+
 for manifest in npm-package/platforms/*/package.json; do
   npm_tmp="$(mktemp)"
   jq --arg v "$VERSION" '.version = $v' "$manifest" >"$npm_tmp"
@@ -141,6 +165,7 @@ rm pip-package/polylint/__init__.py.bak
 # rc bump leaves them alone. The assertions below fail when an example changes shape and stops matching.
 DOC_INSTALL="website/src/content/docs/start/installation.mdx"
 DOC_CLI="website/src/content/docs/reference/cli.mdx"
+DOC_BASELINES="website/src/content/docs/guides/baselines.mdx"
 if [[ "$VERSION" == *-* ]]; then
   echo "→ documentation examples: left alone for a pre-release"
 else
@@ -152,6 +177,12 @@ else
       -e "s/version: v${semver} # omit for the latest release/version: v${VERSION} # omit for the latest release/" \
       -e "s/poly ${semver} \\((release|dev) build v${semver}/poly ${VERSION} (\\1 build v${VERSION}/g" \
       "$doc"
+    rm "$doc.bak"
+  done
+  # The JSON examples in the reference carry the running binary's version as `"poly_version"`.
+  # They are hand-written, so they are rewritten here and asserted with the other doc pins below.
+  for doc in "$DOC_CLI" "$DOC_BASELINES"; do
+    sed -i.bak -E "s/\"poly_version\": \"${semver}\"/\"poly_version\": \"${VERSION}\"/g" "$doc"
     rm "$doc.bak"
   done
 fi
@@ -207,18 +238,18 @@ AI_RULEZ="${AI_RULEZ:-ai-rulez}"
 "$AI_RULEZ" verify --plugin
 mise run plugin:sync-skills
 
+# The plugin's lock pins the authored skills, commands and generated outputs that the steps above
+# just rewrote. Relock after them (never before): a release commit with a stale plugin lock fails
+# the AI-Rulez validation job, and `--content-only` keeps the network-pinned remote includes as
+# they are.
+"$AI_RULEZ" -C plugin/.ai-rulez lock --content-only
+
 # Every bundle `--plugin` emits is shipped, so nothing is pruned here. The set is
 # controlled by `[plugin] runtimes` in plugin/.ai-rulez/config.plugins.toml, which is the single
 # place a harness is added or dropped.
 
 echo
 echo "Validating wrapper-package versions..."
-validation_failed=0
-
-fail() {
-  echo "✗ $1"
-  validation_failed=1
-}
 
 npm_version="$(jq -r '.version' npm-package/package.json)"
 [[ "$npm_version" == "$VERSION" ]] ||
@@ -263,6 +294,8 @@ if [[ "$VERSION" != *-* ]]; then
     "$DOC_INSTALL:poly ${VERSION} (dev build v${VERSION}-"
     "$DOC_CLI:poly ${VERSION} (release build v${VERSION}, release)"
     "$DOC_CLI:poly ${VERSION} (dev build v${VERSION}-"
+    "$DOC_CLI:\"poly_version\": \"${VERSION}\""
+    "$DOC_BASELINES:\"poly_version\": \"${VERSION}\""
   )
   for entry in "${DOC_PINS[@]}"; do
     file="${entry%%:*}"
