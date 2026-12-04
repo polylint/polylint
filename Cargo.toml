@@ -196,10 +196,9 @@ rustix = { version = "1.1.6", features = ["pty", "process", "fs", "termios"] }
 # takes three arguments, both of which are 0.28.5 behaviour. Keep both salsa-macros and
 # salsa-macro-rules at 0.28.5 in the lock: 0.28.7 renamed `lru` to `eviction_capacity` and
 # calls a cycle initializer with four arguments, and neither ruff release compiles against it.
-# The pins here are documentation; `version_audit`'s salsa test asserts the lock resolves them.
+# Both are caret dependencies of `salsa`, so `version_audit`'s salsa test asserts the lock
+# resolves them; a `[workspace.dependencies]` entry would be inert, since no member uses one.
 salsa = { version = "=0.28.5", default-features = false, features = ["macros", "salsa_unstable", "inventory"] }
-salsa-macro-rules = "=0.28.5"
-salsa-macros = "=0.28.5"
 same-file = "1.0.6"
 schemars = "1.2.3"
 seahash = "4.1.0"
