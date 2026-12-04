@@ -178,7 +178,7 @@ fn strip_verbatim(path: PathBuf) -> PathBuf {
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
         PathBuf::from(format!(r"\\{rest}"))
     } else if let Some(rest) = text.strip_prefix(r"\\?\") {
-        PathBuf::from(rest.into_owned())
+        PathBuf::from(rest)
     } else {
         path
     }
