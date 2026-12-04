@@ -7,6 +7,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-04
+
 ### Breaking changes
 
 - **`Diagnostic`, `Edit` and the report structs are `#[non_exhaustive]`.** `poly_engine_api::engine::{Diagnostic, Edit}`
