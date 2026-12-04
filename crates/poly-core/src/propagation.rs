@@ -36,8 +36,41 @@ pub fn current() -> TraceContext {
 pub(crate) fn inject(command: &mut Command) {
     if let Some((traceparent, tracestate)) = current() {
         command.env("TRACEPARENT", traceparent);
-        if let Some(tracestate) = tracestate {
-            command.env("TRACESTATE", tracestate);
-        }
+        match tracestate {
+            Some(tracestate) => command.env("TRACESTATE", tracestate),
+            // A traceparent without a tracestate is a complete context. Inheriting a stale
+            // TRACESTATE would pair the new parent with the previous trace's vendor state.
+            None => command.env_remove("TRACESTATE"),
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The provider is process-wide and first-install-wins. This test and
+    /// [`crate::tool_run`]'s share one provider and agree on its answer, so whichever installs
+    /// first leaves both correct.
+    const TRACEPARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01";
+
+    #[test]
+    fn a_context_without_tracestate_sheds_the_inherited_one() {
+        install(|| Some((TRACEPARENT.to_owned(), None)));
+        let mut command = Command::new("true");
+        command.env("TRACESTATE", "vendor=old");
+        inject(&mut command);
+
+        let envs: Vec<_> = command.get_envs().collect();
+        assert!(
+            envs.iter().any(|(name, value)| name.to_str() == Some("TRACEPARENT")
+                && value.and_then(|value| value.to_str()) == Some(TRACEPARENT)),
+            "the child receives the current traceparent: {envs:?}"
+        );
+        assert!(
+            envs.iter()
+                .all(|(name, value)| name.to_str() != Some("TRACESTATE") || value.is_none()),
+            "a traceparent with no tracestate must not inherit an old one: {envs:?}"
+        );
     }
 }
