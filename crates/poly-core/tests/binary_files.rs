@@ -9,10 +9,12 @@
 //! a tree therefore made a clean repository un-gateable.
 //!
 //! The distinction has to stay sharp in the other direction too, which is why
-//! the second half of this file asserts the old behaviour is intact: a *text*
-//! file that is genuinely malformed UTF-8 is a real finding, it is what
-//! `tests/invalid_utf8.rs` covers, and widening the binary skip to swallow it
-//! would hide exactly the corruption poly exists to report.
+//! the second half of this file asserts a *text* file that is genuinely
+//! malformed UTF-8 is never silent. `poly lint` still reports it as an
+//! error-severity `invalid-utf8` diagnostic; `poly fmt` declines it as a
+//! charged skip naming the byte offset (the non-UTF-8 reclassification in
+//! #331), never as a clean check. Widening the binary skip to swallow it would
+//! hide exactly the corruption poly exists to report.
 #![cfg(feature = "all-engines")]
 
 use poly_core::{Config, RunOptions};
@@ -22,8 +24,8 @@ use poly_core::{Config, RunOptions};
 /// still being plausible as the artifact the defect was found on.
 const COMPILED_CATALOG: &[u8] = b"\xde\x12\x04\x95\x00\x00\x00\x00\x01\x00\x00\x00\x1c\x00\x00\x00msgid\x00msgstr\x00";
 
-/// Text that is not valid UTF-8 and carries **no** NUL byte — the case that
-/// must keep erroring.
+/// Text that is not valid UTF-8 and carries **no** NUL byte — the case the
+/// binary carve-out must not swallow.
 const MALFORMED_TEXT: &[u8] = b"x = 1\n\xff\xfe not utf-8\n";
 
 fn options() -> RunOptions {
@@ -105,11 +107,14 @@ fn a_binary_file_is_skipped_by_format_rather_than_failing_the_check() {
 }
 
 #[test]
-fn malformed_text_without_nul_bytes_still_errors() {
+fn malformed_text_without_nul_bytes_is_never_silent() {
     let directory = tempfile::tempdir().expect("temporary repository");
     let path = directory.path().join("bad.py");
     std::fs::write(&path, MALFORMED_TEXT).expect("write malformed text");
 
+    // Formatting cannot read the bytes, so #331 made it a charged skip: the file is named with
+    // the byte offset rather than failing the whole run (exit 2). The reason is the whole story —
+    // it must appear in `skipped`, not just as a result with `skipped: None`.
     let format = poly_core::format_run(
         &[directory.path().to_path_buf()],
         &Config::default(),
@@ -118,12 +123,32 @@ fn malformed_text_without_nul_bytes_still_errors() {
         false,
     )
     .expect("format run completes");
-    assert_eq!(
-        format.errors.len(),
-        1,
-        "genuinely corrupt text is still a per-file error, not a binary skip"
+    assert!(
+        format.errors.is_empty(),
+        "undecodable text is a skip, not a run error: {:?}",
+        format.errors
     );
+    assert_eq!(format.skipped.len(), 1, "the decline is accounted for, not silent");
+    assert_eq!(format.skipped[0].path, path);
+    assert!(
+        format.skipped[0].reason.contains("not valid UTF-8 at byte 6"),
+        "the skip locates the bad sequence: {}",
+        format.skipped[0].reason
+    );
+    assert!(
+        format.skipped[0].reason.contains("text formatting was skipped"),
+        "the skip says formatting did not happen: {}",
+        format.skipped[0].reason
+    );
+    assert_eq!(
+        format.results[0].skipped.as_deref(),
+        Some(format.skipped[0].reason.as_str()),
+        "the per-file record carries the same reason"
+    );
+    assert!(!format.results[0].changed, "nothing was written");
 
+    // Linting still reports the corruption as an error-severity finding: the carve-out is for
+    // binary content, not for malformed text.
     let lint = poly_core::lint_run(
         &[directory.path().to_path_buf()],
         &Config::default(),
