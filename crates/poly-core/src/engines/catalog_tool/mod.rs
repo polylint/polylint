@@ -742,7 +742,7 @@ impl CatalogToolEngine {
         let argv = self.argv_with_path("-");
         let output = crate::tool_run::run(
             self.base_command(binary).args(&argv),
-            binary,
+            &self.tool.name,
             Some(Arc::from(src.content.as_bytes())),
             crate::tool_run::Budget::PerFile,
         )?;
@@ -778,7 +778,7 @@ impl CatalogToolEngine {
         let argv = self.argv_with_path(&path);
         let output = crate::tool_run::run(
             self.base_command(binary).args(&argv),
-            binary,
+            &self.tool.name,
             None,
             crate::tool_run::Budget::PerFile,
         )?;
@@ -799,7 +799,7 @@ impl CatalogToolEngine {
         let argv = self.argv_with_path("-");
         let output = crate::tool_run::run(
             self.base_command(binary).args(&argv),
-            binary,
+            &self.tool.name,
             Some(Arc::from(src.content.as_bytes())),
             crate::tool_run::Budget::PerFile,
         )?;
@@ -845,7 +845,7 @@ impl CatalogToolEngine {
         let argv = self.argv_with_path(path);
         let output = crate::tool_run::run(
             self.base_command(binary).args(&argv),
-            binary,
+            &self.tool.name,
             None,
             crate::tool_run::Budget::PerFile,
         )?;

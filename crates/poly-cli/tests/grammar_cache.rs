@@ -52,6 +52,20 @@ fn lint_refuses_an_unusable_grammar_cache() {
     assert!(stderr.contains("grammar cache unavailable"), "{stderr}");
 }
 
+/// Metrics parses each file for its symbols, so it reads grammars like lint does and must set up
+/// the cache (and a mirror) the same way — the allowlist behind [`needs_grammar_cache`] is what
+/// keeps it from silently using the pack's own cache directory instead.
+#[test]
+fn metrics_refuses_an_unusable_grammar_cache() {
+    let repo = repo();
+    std::fs::write(repo.path().join("main.py"), "x = 1\n").expect("write source");
+
+    let output = run(repo.path(), &["metrics", "main.py"]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("grammar cache unavailable"), "{stderr}");
+}
+
 #[test]
 fn config_show_runs_with_an_unusable_grammar_cache() {
     let repo = repo();

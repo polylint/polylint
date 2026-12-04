@@ -127,6 +127,18 @@ mago-text-edit = { version = "1.62" }
 markdown = "1.0.0"
 memchr = "2.8.3"
 mimalloc = { version = "0.1.52", default-features = false }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["trace", "metrics"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = [
+  "trace",
+  "metrics",
+  "http-proto",
+  "reqwest-blocking-client",
+  "reqwest-rustls",
+  "grpc-tonic",
+  "tls-ring",
+  "tls-webpki-roots",
+] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace", "metrics"] }
 owo-colors = { version = "4", features = ["supports-colors"] }
 pest = "2.9.7"
 pest_derive = "2.9.7"
@@ -213,6 +225,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 toml = "1.2"
 toml_edit = "0.25"
 tracing = "0.1"
+tracing-opentelemetry = "0.34.0"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }
 tree-sitter = "0.27"
 tree-sitter-language-pack = "1.28"
