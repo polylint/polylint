@@ -44,6 +44,16 @@ pub fn forget_targets() {
     TARGETS.lock().unwrap_or_else(PoisonError::into_inner).clear();
 }
 
+/// The number of directories a target has been discovered for (`None` included).
+///
+/// Test-observability only: it lets a test prove a run filled the memo and that the boundary
+/// after it emptied it ([`super::memo_entries`]).
+#[doc(hidden)]
+#[must_use]
+pub fn memo_len() -> usize {
+    TARGETS.lock().unwrap_or_else(PoisonError::into_inner).len()
+}
+
 /// The target version the project configuration governing `path` declares,
 /// or `None` when it declares none (ruff's default then applies).
 pub fn discovered_target(path: &Path) -> Option<PyVersion> {

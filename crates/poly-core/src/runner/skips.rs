@@ -403,6 +403,7 @@ pub(super) fn unmatched_explicit_paths(
 /// The explicitly named files a metrics run discovered nothing for: no language was identified, and
 /// the exclude set did not drop them. Reported as `no_engine` skips so the document names a file it
 /// silently left out, exactly as `poly lint` does.
+#[cfg(feature = "engine-quality")]
 pub(super) fn entryless_explicit_paths(
     paths: &[PathBuf],
     files: &[DiscoveredFile],
