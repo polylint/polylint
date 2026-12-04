@@ -36,16 +36,17 @@ an installer (see release-versioning); the exception is the `components-tsrs/cra
 
 ## Workspace root
 
-- `Cargo.toml` — `[workspace]` (resolver 3, edition 2024, `rust-version = "1.100"`). Forty-three
+- `Cargo.toml` — `[workspace]` (resolver 3, edition 2024, `rust-version = "1.100"`). Forty-four
   members (plus five excluded workspaces: `components/`, `components-pyrefly/`, `components-r/`,
   `components-secrets/`, `components-tsrs/` — the last holds `poly-engines-tsrs`, its `-component` build and the
   published `polylint-*` libraries): `poly-core` (the engine library), `poly-cli` (builds the `poly` binary),
   `poly-config`, `poly-cache`, `poly-catalog`, `poly-hooks`, `poly-workspace`, `poly-mcp`,
   `poly-buildinfo`, the engine split (`poly-engine-api`, `poly-engines`, the
   `poly-engines-*` family crates and their `-component` builds, `poly-grammar` and the three `poly-component-*` crates, below),
-  and three that do **not** carry the prefix — `dockerfile-parser` (the vendored Dockerfile parser
+  and four that do **not** carry the prefix — `dockerfile-parser` (the vendored Dockerfile parser
   behind the `dockerfile` engine), `conformance` (a dev-only differential formatter-conformance
-  harness the shipped binary never depends on) and `polylint-sdk` (the embedding facade, ADR 0110).
+  harness the shipped binary never depends on), `polylint-sdk` (the embedding facade, ADR 0110) and
+  `polylint-service` (the `tower::Service` adapter, ADR 0112).
   Engine families are split out as `poly-engines-<family>`
   crates (`sql`, `nix`, `php`, `python`, `lua`, `prose`, `typos`, `astgrep`, `uncomment`, `jsonschema`, `misc` — the last holds
   dockerfile, dotenv, hcl and graphql; `poly-engines-sql-component` is the sql component build),

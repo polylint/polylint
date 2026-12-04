@@ -91,7 +91,10 @@ async fn a_short_timeout_cancels_the_run_and_the_service_stays_usable() {
         .call(format_call(project.path(), &config))
         .await
         .expect_err("the timeout layer elapses");
-    assert!(error.to_string().contains("timed out") || !error.to_string().is_empty());
+    assert!(
+        error.is::<tower::timeout::error::Elapsed>(),
+        "a timed-out call fails with the timeout layer's own error: {error}"
+    );
 
     let stopped = observed
         .recv_timeout(Duration::from_secs(10))

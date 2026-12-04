@@ -32,16 +32,22 @@ pub enum Operation {
 /// # Cancellation
 ///
 /// Each call gets its own [`RunControl`](polylint_sdk::RunControl). Dropping the returned future
-/// before it completes — what `tower`'s `Timeout`, load shedding or a client disconnect do —
-/// cancels that control, so the blocking run stops at its next checkpoint. A call that observes a
-/// stop and completes returns `Error::Run(polylint_sdk::Error::Stopped(..))`; an abandoned future
-/// has no reply at all.
+/// before it completes — what `tower`'s `Timeout` or a client disconnect do — cancels that
+/// control, so the blocking run stops at its next checkpoint. A cancelled call has no reply: the
+/// future is gone, so the caller gets the layer's own error, never a run result. The control is
+/// private to the call and the adapter sets no deadline, so `Error::Run` wrapping the SDK's
+/// `Error::Stopped` is not reachable through a `tower` layer.
+///
+/// Cancellation is cooperative: a call that times out while mutating (`apply: true`) may keep
+/// writing until its next checkpoint, so a retry policy must not wrap one.
 ///
 /// # Concurrency
 ///
 /// Admission control belongs to a layer in front of the service:
 /// `ServiceBuilder::new().concurrency_limit(n).service(adapter)`. The worker budget inside a run is
-/// the SDK's `LinterBuilder::workers`.
+/// the SDK's `LinterBuilder::workers`. Readiness is always immediate, so a `LoadShed` layer needs a
+/// concurrency limit beneath it to have anything to shed:
+/// `ServiceBuilder::new().load_shed().concurrency_limit(n)`.
 #[derive(Debug, Clone)]
 pub struct RunService {
     linter: Linter,
@@ -86,17 +92,31 @@ impl Service<RunCall> for RunService {
     type Future = RunFuture;
 
     /// Always ready: readiness is a concurrency limit's job, not this service's.
+    ///
+    /// There is therefore no backpressure here: a `LoadShed` layer directly above this service
+    /// never sheds, because it only observes this readiness. Stack it over a concurrency limit —
+    /// `load_shed().concurrency_limit(n)` — to shed on that layer's pending readiness.
     fn poll_ready(&mut self, _context: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
         Poll::Ready(Ok(()))
     }
 
+    /// Start one run on a blocking task.
+    ///
+    /// # Panics
+    ///
+    /// Panics when called outside a Tokio runtime, because [`tokio::task::spawn_blocking`] needs
+    /// one. A `tower` host already runs inside a runtime; a synchronous embedder uses the SDK
+    /// directly.
     fn call(&mut self, call: RunCall) -> Self::Future {
         let control = RunControl::default();
         match Job::prepare(self.operation, self.linter.clone(), call, control.clone()) {
             Ok(job) => {
                 // Started before the future is returned, so dropping it without polling still
-                // cancels a run that has already begun.
-                let handle = tokio::task::spawn_blocking(move || job.execute());
+                // cancels a run that has already begun. The blocking thread starts with no span
+                // entered, so the call's span is carried explicitly; without it every span the
+                // run opens would export as a new root.
+                let span = tracing::Span::current();
+                let handle = tokio::task::spawn_blocking(move || span.in_scope(|| job.execute()));
                 RunFuture::spawned(handle, control)
             }
             Err(error) => RunFuture::failed(error),

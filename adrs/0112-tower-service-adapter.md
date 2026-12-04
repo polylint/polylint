@@ -36,26 +36,33 @@ cache store, component host, tool executor and worker budget, and a `RunControl`
   `RunService::format`; everything else is per call, and the service is cheap to clone.
 
 - **`poll_ready` is always ready.** Readiness is admission control's job: a `ConcurrencyLimit`
-  layer in front of the service, not a field on it. The worker budget inside a run stays the SDK's
-  `LinterBuilder::workers` (ADR 0103); the two bound runs in flight and threads inside one run.
+  layer in front of the service, not a field on it. Because readiness carries no backpressure, a
+  `LoadShed` layer needs that limit beneath it (`load_shed().concurrency_limit(n)`) to have a
+  pending readiness to observe; directly above the adapter it never sheds. The worker budget inside
+  a run stays the SDK's `LinterBuilder::workers` (ADR 0103); the two bound runs in flight and
+  threads inside one run.
 
 - **The blocking run executes through `tokio::task::spawn_blocking`** and completes the returned
   future. Starting it in `Service::call`, before the future is polled, is what lets a future dropped
   without polling still cancel a run that already began.
 
 - **Dropping the call future cancels the run.** Each call builds a `RunControl`, puts it on the SDK
-  request, and holds a guard that calls `cancel()` on drop. `tower`'s `Timeout`, load shedding and
-  client disconnects therefore stop the work, which a layer cannot do to a blocking closure on its
-  own. The guard is disarmed when the blocking task reports its result, so a completed call is
-  never cancelled after the fact. A run that observes the stop and completes answers with the SDK's
-  `Error::Stopped`; an abandoned future has no reply because the future is gone.
+  request, and holds a guard that calls `cancel()` on drop. `tower`'s `Timeout` and a client
+  disconnect therefore stop the work, which a layer cannot do to a blocking closure on its own. The
+  guard is disarmed when the blocking task reports its result, so a completed call is never cancelled
+  after the fact. A cancelled call has **no reply**: the future is gone, and the caller gets the
+  layer's own error. The adapter neither exposes the control nor sets a deadline, so a `tower` layer
+  cannot make a live call observe a stop — `Error::Stopped` is mapped for completeness, not produced
+  by this adapter.
 
 - **The request maps field for field onto the SDK's `LintRequest` / `FormatRequest`.** Paths,
-  exclude, explicit config, `only` / `skip`, `no_cache`, `jobs`, `debug`, `apply` (fix / write) and
-  `max_skips` (the reply's budget) carry over. A field with no SDK equivalent that would change
-  what the run does — `workspace`, `include_excluded`, `fix_generated`, `show_suppressed`,
-  `unsafe_fixes`, a non-default `install` or `on_missing` — is refused with a typed error instead
-  of being dropped, so a host cannot receive a green result that verified less than it asked.
+  exclude, explicit config, `only` / `skip`, `no_cache`, `jobs`, `debug` and `apply` (fix / write)
+  carry over. `max_skips` has no SDK request field: it is handed to the reply renderers as the
+  skip budget, so the verdict matches `poly lint --max-skips`. A field with no SDK equivalent that
+  would change what the run does — `workspace`, `include_excluded`, `fix_generated`,
+  `show_suppressed`, `unsafe_fixes`, a non-default `install` or `on_missing` — is refused with a
+  typed error instead of being dropped, so a host cannot receive a green result that verified less
+  than it asked.
 
 - **Replies are rendered by `poly-host-services`'s `lint_reply` / `format_reply`.** They are now
   public, so the adapter and `lint.run` / `format.run` share one renderer and cannot disagree about
@@ -76,6 +83,10 @@ cache store, component host, tool executor and worker budget, and a `RunControl`
   compare its lint and format replies with the ones built from a direct SDK call.
 - Bad, because a hosted adapter must run under Tokio and, for a timeout layer, with the time
   driver enabled; a purely synchronous embedder still uses the SDK directly.
+- Bad, because cancellation is cooperative: a call that times out while mutating (`apply: true`)
+  can keep writing until its next checkpoint after the timeout answered, so a retry policy must not
+  wrap a mutating call. `poly-mcp` awaits its blocking task for this reason; the adapter returns
+  early because a `tower` timeout layer, not the adapter, decides the deadline.
 - Bad, because wire options the SDK does not express are refused, so a host that needs one (for
   example the whole-project phase) cannot use the adapter for that request yet.
 - Neutral, because the crate is unpublished with the rest of the workspace; the surface is stable

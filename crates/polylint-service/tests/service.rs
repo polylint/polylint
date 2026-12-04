@@ -105,21 +105,29 @@ async fn format_replies_match_the_direct_sdk_run() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_unrepresentable_option_is_refused_rather_than_ignored() {
-    let mut service = RunService::lint(linter());
+async fn max_skips_reaches_the_reply_verdict() {
+    // Zig has no lint backend, so its file is a charged skip: a zero budget fails the verdict,
+    // and no budget leaves it alone.
+    let project = common::project(&[("main.zig", "pub fn main() void {}\n")]);
     let (_config_dir, config) = common::config();
-    let mut call = call(Path::new("."), &config, false);
-    call.request.include_excluded = true;
+    let mut service = RunService::lint(linter());
 
-    let error = service.call(call).await.expect_err("an unmapped option fails the call");
+    let mut strict = call(project.path(), &config, false);
+    strict.request.max_skips = Some(0);
+    let reply: RunReply = service.call(strict).await.expect("the lint run");
+    assert_eq!(reply.document["summary"]["skipped"], 1, "{}", reply.document);
     assert!(
-        matches!(
-            error,
-            polylint_service::Error::Unsupported {
-                option: "include_excluded"
-            }
-        ),
-        "{error:?}"
+        reply.is_error,
+        "a charged skip over a zero budget fails: {}",
+        reply.document
+    );
+
+    let relaxed = call(project.path(), &config, false);
+    let reply: RunReply = service.call(relaxed).await.expect("the lint run");
+    assert!(
+        !reply.is_error,
+        "an unset budget accepts the same skip: {}",
+        reply.document
     );
 }
 

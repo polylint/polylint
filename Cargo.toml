@@ -232,7 +232,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 toml = "1.2"
 toml_edit = "0.25"
-tower = { version = "0.5", default-features = false, features = ["timeout", "limit", "util"] }
+tower = { version = "0.5", default-features = false }
 tracing = "0.1"
 tracing-opentelemetry = "0.34.0"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }

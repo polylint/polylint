@@ -64,12 +64,22 @@ layers only stop polling the returned future; they cannot stop that blocking wor
 call therefore carries a `RunControl` and a guard that cancels it when the future is dropped before
 completion:
 
-- a `Timeout` layer, a load-shedding middleware or a dropped client request cancels the run, which
-  stops at its next checkpoint;
+- a `Timeout` layer, or a dropped client request, cancels the run, which stops at its next
+  checkpoint;
 - once the blocking task reports its result, the guard is disarmed, so a completed call is never
   cancelled after the fact;
-- a run that observes a stop and still completes answers with `Error::Run(Error::Stopped(..))`; a
-  future that was dropped has no reply at all, because the future is gone.
+- a cancelled call has **no reply**: the future is gone, and the caller gets whatever the layer that
+  dropped it returns (`tower::timeout::error::Elapsed` for a timeout, or the disconnect's error).
+  The adapter never exposes the control and sets no deadline, so the SDK's `Error::Stopped` is not
+  something a layer here can produce.
+
+### A timed-out `apply` call may still write
+
+Cancellation is cooperative: the run checks the control between files, between phases and before
+every write. A call that times out while mutating (`apply: true`) can keep writing until its next
+checkpoint, after the timeout has already answered. Do not put a retry policy around a mutating
+call: the retry starts a second run over a tree the first may still be changing. `poly-mcp` waits
+for its blocking task for the same reason. Dry runs have no such overlap.
 
 ## Concurrency versus the worker budget
 
@@ -77,6 +87,11 @@ Admission control is a layer in front of the service, not a field on it:
 `ServiceBuilder::new().concurrency_limit(n)`. The worker budget inside a run stays the SDK's
 `LinterBuilder::workers` (ADR 0103). The two bound different resources: runs in flight, and threads
 inside one run.
+
+The service's `poll_ready` is always ready, and readiness is not backpressure: a `LoadShed` layer
+directly above the service never sheds anything, because it only observes that readiness. Stack it
+over the limit — `ServiceBuilder::new().load_shed().concurrency_limit(n)` — so it sheds when the
+limit is at capacity.
 
 ## What the adapter refuses
 

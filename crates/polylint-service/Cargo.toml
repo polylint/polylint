@@ -15,23 +15,47 @@ name = "polylint_service"
 path = "src/lib.rs"
 
 [features]
-# Mirror the SDK's shape: the linked quality tier plus every engine family, which is the dev and
-# test configuration. A consumer that builds this crate `--no-default-features` also builds the
-# SDK core-only.
+# The default is the SDK's dev and test shape: every engine family `poly-core` carries. A consumer
+# that builds this crate `--no-default-features` also builds the SDK with no engine family linked
+# at all — formatting falls to the tree-sitter tier and every outside engine is a component.
+# `core` mirrors the SDK's release shape (the quality tier linked, every other engine a component).
 default = ["all-engines"]
 all-engines = ["polylint-sdk/all-engines"]
+core = ["polylint-sdk/core"]
 
 [dependencies]
 poly-frontend-api.workspace = true
 poly-host-services.workspace = true
 polylint-sdk = { workspace = true, default-features = false }
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["rt", "time"] }
 tower.workspace = true
+tracing.workspace = true
 
+# `timeout`, `limit` and `util` are what the tests compose, not what the adapter needs: the service
+# only names `tower::Service`, which is the crate's core.
 [dev-dependencies]
 anyhow.workspace = true
 poly-config.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tower = { workspace = true, features = ["timeout", "limit", "util"] }
+
+# The cancellation and reply tests drive real engines (`gofmt`, ruff) over fixture files, which
+# only the `all-engines` shape links. `shape` holds the behaviour that needs no engine and runs in
+# every build shape.
+[[test]]
+name = "cancel"
+path = "tests/cancel.rs"
+required-features = ["all-engines"]
+
+[[test]]
+name = "service"
+path = "tests/service.rs"
+required-features = ["all-engines"]
+
+[[test]]
+name = "shape"
+path = "tests/shape.rs"
 
 [lints.rust]
 unsafe_code = "forbid"

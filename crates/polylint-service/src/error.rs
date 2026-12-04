@@ -3,6 +3,8 @@
 use std::error::Error as StdError;
 use std::fmt;
 
+use tokio::task::JoinError;
+
 /// What a service call failed on.
 ///
 /// `#[non_exhaustive]`: a later release may add a variant, so match with a `_` arm.
@@ -21,7 +23,10 @@ pub enum Error {
         option: &'static str,
     },
     /// The blocking task did not report a result — it panicked, or the runtime cancelled it.
-    Join(String),
+    ///
+    /// [`Error::is_cancelled`] tells the two apart, and the payload's own display names the panic
+    /// message or the cancellation.
+    Join(JoinError),
     /// The finished run could not be rendered into a [`RunReply`](poly_frontend_api::wire::RunReply).
     ///
     /// A render failure is an error, never an empty document: a caller cannot tell an empty
@@ -34,12 +39,21 @@ impl Error {
         Self::Unsupported { option }
     }
 
-    pub(crate) fn join(message: String) -> Self {
-        Self::Join(message)
+    pub(crate) fn join(error: JoinError) -> Self {
+        Self::Join(error)
     }
 
     pub(crate) fn reply(message: String) -> Self {
         Self::Reply(message)
+    }
+
+    /// Whether the blocking task was cancelled by its runtime rather than panicking.
+    ///
+    /// A cancelled task is the runtime going away under a call in flight; a panic is the run
+    /// itself failing. Neither reports a run result, but a host logs them differently.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        matches!(self, Self::Join(error) if error.is_cancelled())
     }
 }
 
@@ -57,7 +71,7 @@ impl fmt::Display for Error {
                 formatter,
                 "the `{option}` run option is not supported by the tower service adapter"
             ),
-            Self::Join(message) => write!(formatter, "the blocking run did not complete: {message}"),
+            Self::Join(error) => write!(formatter, "the blocking run did not complete: {error}"),
             Self::Reply(message) => write!(formatter, "failed to render the run reply: {message}"),
         }
     }
@@ -67,7 +81,8 @@ impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Run(error) => Some(error),
-            Self::Unsupported { .. } | Self::Join(_) | Self::Reply(_) => None,
+            Self::Join(error) => Some(error),
+            Self::Unsupported { .. } | Self::Reply(_) => None,
         }
     }
 }

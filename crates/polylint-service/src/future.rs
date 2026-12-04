@@ -61,7 +61,7 @@ impl Future for RunFuture {
                     cancel.disarm();
                     Poll::Ready(match joined {
                         Ok(result) => result,
-                        Err(error) => Err(Error::join(error.to_string())),
+                        Err(error) => Err(Error::join(error)),
                     })
                 }
             },
