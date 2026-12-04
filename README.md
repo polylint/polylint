@@ -365,19 +365,20 @@ see [plugin/README.md](plugin/README.md) and
   run, a child span per engine call and per subprocess tool, and run, engine, finding, cache and tool metrics
   over OTLP (gRPC or HTTP/protobuf). Attributes are allow-listed, so no span or metric carries a file path, a
   diagnostic message or source text; an unreachable collector logs one warning and never changes the result. See
-  [docs/opentelemetry.md](docs/opentelemetry.md).
+  [Observability](https://polylint.github.io/polylint/guides/observability/).
 - **`polylint-sdk`** drives the same lint and format pipeline from Rust: one long-lived, cloneable `Linter` over
   the cache, component host and worker budget; owned request types; and a closed error enum. **`polylint-service`**
   wraps it in a `tower::Service` for a Tokio host that wants its own timeout, concurrency limit and cancellation.
   Neither crate is published to crates.io yet (`publish = false`), so embed them from a path or git dependency.
-  Decisions: ADR 0110 and ADR 0112.
+  See [Embedding polylint](https://polylint.github.io/polylint/guides/embedding/); the decisions are ADR 0110
+  and ADR 0112.
 - **Component process isolation** lets a long-lived host (`poly mcp`, an editor integration, an embedding program)
   set `[components] isolation = "process"` and run a component's executable in a child instead of loading its
   library into the host. A crash or stack overflow then fails only the files in flight; a bounded respawn
   (`sidecar_restarts`, default `0`) serves later files, and other components and concurrent runs keep going. It
   contains a crash; it is **not** a sandbox. No in-tree Rust engine has an executable form yet, so `process`
   reports one through `on_missing` as `no_executable_form` rather than silently loading it in-process. See
-  [Components and offline use](https://polylint.github.io/polylint/guides/components/).
+  [Process isolation](https://polylint.github.io/polylint/guides/components/#process-isolation).
 
 ---
 
