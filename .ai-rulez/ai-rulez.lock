@@ -4,7 +4,7 @@
 version = 1
 ai_rulez_version = '5.16.0'
 scope = 'all'
-tree = 'sha256:97ccbb0307b78f1624602ecb3fc480855831b6030a63583c60dd74666e79ab3c'
+tree = 'sha256:0c93757062979cc7cb41109d315d94104c79fdac9fc0a35a1416f9d009ecfbdb'
 
 [[served]]
 name = 'adr-workflow'
@@ -124,7 +124,7 @@ digest = 'sha256:8015f801079f39f9b3281be7334edccec904d39f2cc44cddd4cb981b486cf8a
 kind = 'context'
 id = 'crate-layout'
 path = 'context/crate-layout.md'
-digest = 'sha256:b1bf6493abdce9fbc6a30286b68baede44e0de593ba2b571376ac613a9415ccf'
+digest = 'sha256:f299fbca5a30c90594c25e2ca77cc70da4bc968ebdf626253803fc58d6ff2cf6'
 
 [[item]]
 kind = 'context'

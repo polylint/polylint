@@ -71,6 +71,11 @@ published baseline, so `mise run check:semver-sdk` refuses to pretend it checked
 exists (ADR 0110).
 
 <Aside>
+To put a long-lived linter behind a `tower::Service` — and compose a timeout, a concurrency limit
+and real cancellation — see [Composing runs with tower](/polylint/guides/tower-service/).
+</Aside>
+
+<Aside>
 The whole decision — the facade's public surface, why the crate is not published yet, and the
 version policy — is ADR 0110.
 </Aside>
