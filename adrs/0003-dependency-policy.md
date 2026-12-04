@@ -302,3 +302,26 @@ The biome pin moved to `fca5c35` (Biome CLI v2.6.5) and rubyfmt to `7c6ddaa` (v0
 date: `oxc_formatter` and `rubyfmt` remain placeholder or ancient releases (last updated 2023-12-08 and
 2024-06-07), `biome_analyze` is still the 2024 `0.5.7` tarball, and `oxc_linter` is not published, so
 all three git pins stand.
+
+## Amendment — 2026-12-04 (dependency refresh for v0.37.0)
+
+The 0.37.0 refresh moved the registry set forward: ruff `0.17.4` -> `0.17.6` with `ruff_db`,
+`ruff_python_*` and `ty_*` `0.0.21` -> `0.0.23`; mago to `1.63.2`; `selene-lib` `0.31.0` -> `0.33.0`,
+which drops the `full_moon_2` alias and leaves both Lua engines on the one exact `full_moon = "=3.1.0"`
+copy; `jsonschema` `0.63` -> `0.64`; `typstyle-core` `0.15.2` -> `0.15.3`; `tree-sitter-language-pack`
+`1.28` -> `1.29`; `uncomment` `3.12.1` -> `3.12.2`; and `typos` / `typos-dict` `0.10.44` / `0.14.5` ->
+`0.10.45` / `0.14.6`. `salsa` stays at `=0.28.5`, and `salsa-macros` and `salsa-macro-rules` are now
+pinned beside it and asserted by `crates/poly-core/tests/version_audit.rs`: both are caret dependencies
+of `salsa`, so only a lock check keeps a `cargo update` from moving them to the 0.28.7 macro change
+ruff and ty do not compile against.
+
+The dead `fancy-regex = "0.21.0"` workspace dependency is removed; nothing referenced it, and the
+`fancy-regex` the lock still carries (`0.19.2`) is a transitive dependency of another crate.
+
+Re-checked against crates.io on this date: the three git pins are unchanged by this refresh and stand at
+biome `ec3b4b2`, oxc `0601085` and rubyfmt `eb5363a`. `oxc_formatter` is still a 2024 `0.4.0` placeholder,
+`rubyfmt` is still the `0.0.0-wip` name reservation, and `oxc_linter` is still unpublished, so those two
+pins stand. biome now publishes `0.7.3` for most of the crates poly links (`biome_analyze`,
+`biome_css_analyze`, `biome_css_parser`, `biome_diagnostics`, `biome_graphql_parser`, `biome_languages`,
+`biome_rowan`), but `biome_graphql_analyze` is still unpublished, so the biome pin stays: cargo treats a
+registry crate and a git crate as distinct instances, and a partial migration does not compile.

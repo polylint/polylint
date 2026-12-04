@@ -106,6 +106,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0107](0107-plugin-launcher-npm-first.md) | The Agent Plugin Resolves poly Through npm Before Any Download | Accepted |
 | [0108](0108-baseline-files.md) | Baseline Files: Record Existing Findings and Gate on New Ones | Accepted |
 | [0109](0109-otel-export.md) | Opt-In OpenTelemetry Export Lives in the CLI | Accepted |
+| [0110](0110-lua-engines-share-one-full-moon.md) | The Lua Engines Share One `full_moon` | Accepted |
 
 ## Conventions
 
