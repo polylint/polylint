@@ -760,6 +760,12 @@ jobs:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
       - name: the released core flavour builds warning-free
         run: cargo clippy --locked -p poly-cli --no-default-features --features core -- -D warnings
+      # The facade documents three build shapes (ADR 0110); only its default is covered by the
+      # workspace test job, so the two reduced shapes get their tests and clippy here.
+      - name: polylint-sdk's reduced shapes pass their tests and clippy
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run check:sdk-shapes
       - name: no git dependencies in the root workspace
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
