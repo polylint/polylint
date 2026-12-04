@@ -40,13 +40,17 @@ therefore the stable *embedding* API now, with publication deferred to a follow-
   `ComponentServices`, `ToolExecutor` (`ToolInvocation` / `ToolOutput` / `ToolKind`) and
   `LinterBuilder::workers`. Everything else stays internal.
 
-- **A re-exported type is part of the surface, fields included.** Adding a public field to one of
-  the report structs re-exported here is a facade-breaking change, so growing one is a semver
-  decision for the facade rather than an internal refactor; the underlying crates stay
-  `publish = false` and free to change only behind that boundary — modules, helpers and types the
-  facade does not name. Marking every report struct `#[non_exhaustive]` was rejected for now: it
-  would freeze struct literals for every in-tree consumer of `poly-core` to protect a crate whose
-  publication is deferred (see the consequences).
+- **A re-exported type is part of the surface, fields included.** Removing or renaming a public
+  field of one is a facade-breaking change, and so is adding a field to one that is not
+  `#[non_exhaustive]`; either is a semver decision for the facade, not an internal refactor. The
+  underlying crates stay `publish = false` and free to change only behind that boundary — modules,
+  helpers and types the facade does not name. `poly-core` marks the core report types
+  `#[non_exhaustive]` from 0.37 (`Diagnostic`, `Edit`, `Fix`, `SkippedFile`, `LintError`,
+  `DegradedTool`, `SuppressedDiagnostic`, `Applicability`), which is what keeps an added field
+  additive there; the structs not yet marked (`LintRun`, `LintResult`, `FormatResult`, and the
+  discovery, component and timing reports) carry the constraint until they are. Marking every
+  report struct at once would have frozen struct literals for every in-tree `poly-core` consumer in
+  one change, so it is being done type by type.
 
 - **`Linter` owns the long-lived parts** — the cache store, the component services, the tool
   executor and the worker-budget size — is `Send + Sync`, cheap to clone, and builds a fresh
@@ -144,9 +148,10 @@ therefore the stable *embedding* API now, with publication deferred to a follow-
 - Bad, because a blocking component turns the call into an `Err`, so the caller does not receive the
   partial run either. A caller that wants the files poly could check sets
   `[components] on_missing = "skip"` and reads the skips instead.
-- Bad, because the report types are re-exported with their public fields, so `poly-core` cannot
-  add a field to one without a facade semver decision; the alternative, `#[non_exhaustive]` on every
-  report struct, would break struct literals for every in-tree consumer today.
+- Bad, because the report types are re-exported with their public fields, so a field removed or
+  renamed — or added to a type `poly-core` has not marked `#[non_exhaustive]` — is a facade semver
+  decision; the 0.37 `#[non_exhaustive]` migration removes the additive half of that constraint type
+  by type.
 - Bad, because that failure is only known once the run has resolved its components, so a `write` or
   `fix` call may already have rewritten files when it returns `Error::Component`, and neither that
   error nor any other names the files. The alternative — a pre-run availability probe — would have

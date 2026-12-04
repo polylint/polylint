@@ -95,9 +95,10 @@
 //!
 //! The crate is not published to crates.io yet; the name is available there and will be claimed
 //! at publication. Everything re-exported here is the surface meant to be stable once it is —
-//! public fields included: adding one to a re-exported report type is a breaking change here, even
-//! though the `poly-*` crates stay `publish = false` and free to change behind that boundary. Do
-//! not depend on them directly in code that embeds the facade.
+//! public fields included: removing or renaming one is a breaking change here, and so is adding one
+//! to a type that is not `#[non_exhaustive]`. The `poly-*` crates stay `publish = false` and free
+//! to change only behind that boundary, so do not depend on them directly in code that embeds the
+//! facade.
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
