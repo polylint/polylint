@@ -143,7 +143,7 @@ pub fn engines_for(_language: &Language) -> Vec<Box<dyn Engine>> {
 /// ([`poly_config::RulePackSource`], ADR 0105) in its options. A run without
 /// one is byte-identical to before, but the engine now reads the `rule_packs`
 /// options at all, and the pack digest is part of its cache key.
-const ENGINE_VERSION: &str = "ast-grep-core-0.51.3-engine-6+tslp1.28.0+builtin-pack-5";
+const ENGINE_VERSION: &str = "ast-grep-core-0.51.3-engine-6+tslp1.29.0+builtin-pack-5";
 
 /// Cross-cutting custom-rule engine backed by ast-grep + TSLP grammars.
 ///

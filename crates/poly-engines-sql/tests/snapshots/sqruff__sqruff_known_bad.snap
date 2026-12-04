@@ -25,6 +25,7 @@ expression: diags
         metadata: {},
         rule_id: None,
         fingerprint: None,
+        baseline: None,
     },
     Diagnostic {
         engine: "sqruff",
@@ -48,5 +49,6 @@ expression: diags
         metadata: {},
         rule_id: None,
         fingerprint: None,
+        baseline: None,
     },
 ]

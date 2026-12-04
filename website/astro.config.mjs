@@ -94,6 +94,7 @@ export default defineConfig({
             { label: "Git hooks", slug: "guides/hooks" },
             { label: "Agents and MCP", slug: "guides/agents-and-mcp" },
             { label: "Repository trust", slug: "guides/trust" },
+            { label: "Embedding polylint", slug: "guides/embedding" },
           ],
         },
         {

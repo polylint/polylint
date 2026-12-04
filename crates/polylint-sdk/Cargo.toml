@@ -1,0 +1,65 @@
+[package]
+name = "polylint-sdk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+documentation.workspace = true
+description = "Embed polylint: a reusable Linter handle over poly's lint and format pipeline, with typed errors"
+publish = false
+
+[lib]
+name = "polylint_sdk"
+path = "src/lib.rs"
+
+[features]
+# The dev and test configuration links every engine family poly-core carries. A consumer that
+# builds `--no-default-features` links none of them: formatting falls to the tree-sitter generic
+# tier and every outside engine is a downloadable component. `core` is the release shape on every
+# triple except the bundled musl build (ADR 0043): poly's own quality rules are linked and every
+# other engine is a component.
+default = ["all-engines"]
+all-engines = ["poly-core/all-engines"]
+core = ["poly-core/core"]
+
+[dependencies]
+anyhow.workspace = true
+poly-cache.workspace = true
+poly-config.workspace = true
+poly-core.workspace = true
+poly-engine-api.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# The integration tests below drive real engines over fixture files, which only the `all-engines`
+# shape links; a reduced build compiles and runs `shape.rs` alone.
+[[test]]
+name = "differential"
+path = "tests/differential.rs"
+required-features = ["all-engines"]
+
+[[test]]
+name = "errors"
+path = "tests/errors.rs"
+required-features = ["all-engines"]
+
+[[test]]
+name = "requests"
+path = "tests/requests.rs"
+required-features = ["all-engines"]
+
+[[test]]
+name = "reuse"
+path = "tests/reuse.rs"
+required-features = ["all-engines"]
+
+[[test]]
+name = "shape"
+path = "tests/shape.rs"
+
+[lints.rust]
+unsafe_code = "forbid"

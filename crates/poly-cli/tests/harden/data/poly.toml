@@ -27,7 +27,7 @@
 # There is deliberately no `[per-file-ignores]` here: this file measures the raw
 # yield, and the suppression a rule ships with is what the run is auditing.
 
-[lint.astgrep]
+[engines.astgrep]
 # The pack rules whose own YAML declares `severity: off`. Keep this list in step
 # with the pack — a rule added `off` and forgotten here is a rule that ships
 # unaudited, which is the failure mode this whole file exists to prevent.
@@ -46,18 +46,18 @@ extend_select = [
   "unwrap-used",
 ]
 
-[lint.quality]
+[engines.quality]
 magic_number = true
 law_of_demeter = true
 
-[fmt.rust.rustfmt]
+[engines.rustfmt]
 enabled = false
 
-[fmt.go.gofmt]
+[engines.gofmt]
 enabled = false
 
-[fmt.shell.shfmt]
+[engines.shfmt]
 enabled = false
 
-[lint.shell.shellcheck]
+[engines.shellcheck]
 enabled = false

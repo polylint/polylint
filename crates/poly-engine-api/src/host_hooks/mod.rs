@@ -162,6 +162,17 @@ pub fn forget_run_memos() {
     }
 }
 
+/// The number of entries the host-hook memos hold now, kept only so a test can prove a long-lived
+/// process drops them after a run.
+///
+/// A test-observability accessor: it counts the ruff target lookup, the one memo a run over a
+/// Python file fills without any host tool installed, and reports nothing else.
+#[doc(hidden)]
+#[must_use]
+pub fn memo_entries() -> usize {
+    ruff_target::memo_len()
+}
+
 /// Inputs specific to one file (see [`Engine::file_context`](crate::engine::Engine::file_context)).
 #[must_use]
 pub fn file_context(hook: HostHook, path: &Path, cfg: &EngineConfig) -> Option<String> {

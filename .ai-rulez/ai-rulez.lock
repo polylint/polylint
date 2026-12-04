@@ -4,7 +4,7 @@
 version = 1
 ai_rulez_version = '5.16.0'
 scope = 'all'
-tree = 'sha256:3937b3a69bb0aa3059ba26c513761dbe4d4ffa994c505dea30e1598a76f50a7a'
+tree = 'sha256:97ccbb0307b78f1624602ecb3fc480855831b6030a63583c60dd74666e79ab3c'
 
 [[served]]
 name = 'adr-workflow'
@@ -100,7 +100,7 @@ digest = 'sha256:f406604437e2998fc756a0a5b6a08cd832b871c188f76ee5ecbfef33184e965
 kind = 'agent'
 id = 'backend-author'
 path = 'agents/backend-author.md'
-digest = 'sha256:9f963e0205d4fb1e7f125828a1b4d07d513a39d02fc0794593448dd031434421'
+digest = 'sha256:73b528b24ec332ac7a84efb005a8fda9353b87d7321441af0b5b767e06bb09ea'
 
 [[item]]
 kind = 'agent'
@@ -118,13 +118,13 @@ digest = 'sha256:cce650aeeb6442614a1867d6f4e64adb1a4181276c70d4d6b71ef5431f952d1
 kind = 'context'
 id = 'code-style'
 path = 'context/code-style.md'
-digest = 'sha256:acade2fbaa6eedc7376a119ad359b051cf3d54377e23c8fcfaf4558adfa49590'
+digest = 'sha256:8015f801079f39f9b3281be7334edccec904d39f2cc44cddd4cb981b486cf8aa'
 
 [[item]]
 kind = 'context'
 id = 'crate-layout'
 path = 'context/crate-layout.md'
-digest = 'sha256:e284a875d8d14cc95dc7786f004437ea4775c347bdc7f48dc2fdf88ea0b67509'
+digest = 'sha256:b1bf6493abdce9fbc6a30286b68baede44e0de593ba2b571376ac613a9415ccf'
 
 [[item]]
 kind = 'context'

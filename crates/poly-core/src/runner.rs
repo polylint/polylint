@@ -57,6 +57,7 @@ use lint_file::lint_one;
 #[cfg(feature = "engine-quality")]
 pub use metrics::{FileMetrics, MetricsRun, metrics_run};
 use plan::{RunPlan, plan_by_config_language, prefetch_tier2_grammars};
+pub use selection::UnknownEngine;
 use selection::{EngineSelection, validate_selection};
 pub use served::project_dir_files;
 use setup::{lint_setup, source_rule_packs};
@@ -70,7 +71,7 @@ use stop::{checkpoint, examined};
 // The suppression record lives beside the filters that produce it; re-exported
 // here so a consumer reaches it next to `SkippedFile`, the accounting it
 // completes.
-pub use crate::filter::suppressed::{SuppressedDiagnostic, SuppressionReason};
+pub use crate::filter::suppressed::{SuppressedDiagnostic, SuppressedFinding, SuppressionReason};
 // Re-exported so `poly_core::runner::LintResult` keeps naming the same type it
 // always has: the split below is a file boundary, not an API one.
 pub use types::{

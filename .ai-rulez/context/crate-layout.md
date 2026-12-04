@@ -19,8 +19,8 @@ tier, and the `poly hooks` engine — see Coverage tiers below).
 
 A tool is consumed as a crate dependency, **from crates.io whenever a usable version is
 published**. That includes ruff, which moved off its git pin on 2026-08-29: `ruff_linter =
-"=0.17.4"` and `ruff_db` / `ruff_formatter` / `ruff_python_ast` / `ruff_python_formatter` /
-`ruff_python_semantic` / `ruff_text_size` = `"=0.0.21"`. The `=` is deliberate — these are unsemvered internals, and an
+"=0.17.6"` and `ruff_db` / `ruff_formatter` / `ruff_python_ast` / `ruff_python_formatter` /
+`ruff_python_semantic` / `ruff_text_size` = `"=0.0.23"`. The `=` is deliberate — these are unsemvered internals, and an
 exact pin preserves the property the git `rev` had. The only remaining **pinned git `rev`** deps
 are **oxc**, **biome**, and **rubyfmt** (oxc and rubyfmt in the separate `components/` workspace), each for a reason recorded in ADR 0003's 2026-08-29
 amendment: four of oxc's crates are `publish = false` and a partial migration is a hard compile
@@ -36,16 +36,17 @@ an installer (see release-versioning); the exception is the `components-tsrs/cra
 
 ## Workspace root
 
-- `Cargo.toml` — `[workspace]` (resolver 3, edition 2024, `rust-version = "1.100"`). Forty-two
+- `Cargo.toml` — `[workspace]` (resolver 3, edition 2024, `rust-version = "1.100"`). Forty-three
   members (plus five excluded workspaces: `components/`, `components-pyrefly/`, `components-r/`,
   `components-secrets/`, `components-tsrs/` — the last holds `poly-engines-tsrs`, its `-component` build and the
   published `polylint-*` libraries): `poly-core` (the engine library), `poly-cli` (builds the `poly` binary),
   `poly-config`, `poly-cache`, `poly-catalog`, `poly-hooks`, `poly-workspace`, `poly-mcp`,
   `poly-buildinfo`, the engine split (`poly-engine-api`, `poly-engines`, the
   `poly-engines-*` family crates and their `-component` builds, `poly-grammar` and the three `poly-component-*` crates, below),
-  and two that do **not** carry the prefix — `dockerfile-parser` (the vendored Dockerfile parser behind the
-  `dockerfile` engine) and `conformance` (a dev-only differential formatter-conformance harness
-  the shipped binary never depends on). Engine families are split out as `poly-engines-<family>`
+  and three that do **not** carry the prefix — `dockerfile-parser` (the vendored Dockerfile parser
+  behind the `dockerfile` engine), `conformance` (a dev-only differential formatter-conformance
+  harness the shipped binary never depends on) and `polylint-sdk` (the embedding facade, ADR 0110).
+  Engine families are split out as `poly-engines-<family>`
   crates (`sql`, `nix`, `php`, `python`, `lua`, `prose`, `typos`, `astgrep`, `uncomment`, `jsonschema`, `misc` — the last holds
   dockerfile, dotenv, hcl and graphql; `poly-engines-sql-component` is the sql component build),
   and

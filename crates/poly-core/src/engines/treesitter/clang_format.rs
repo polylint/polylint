@@ -36,6 +36,12 @@ pub(crate) fn forget() {
         .clear();
 }
 
+/// How many directory answers the memo holds now; test observability only
+/// ([`super::super::memo_entries`]).
+pub(crate) fn len() -> usize {
+    memo().read().unwrap_or_else(std::sync::PoisonError::into_inner).len()
+}
+
 fn has_own(dir: &Path) -> bool {
     dir.join(".clang-format").is_file() || dir.join("_clang-format").is_file()
 }
