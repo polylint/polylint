@@ -9,6 +9,7 @@ use std::path::{Component, Path};
 use std::sync::OnceLock;
 
 use poly_engine_api::finding_id::{fingerprint, normalize_line, rule_id};
+use rayon::prelude::*;
 
 use crate::Diagnostic;
 use crate::Language;
@@ -144,12 +145,11 @@ fn span_line_text(diagnostic: &Diagnostic, lines: &[&str]) -> String {
 /// report order, so the occurrence index of identical findings follows the source order.
 ///
 /// `root` is the run root (the working directory when `None`); the path in the fingerprint is relative to it.
-fn stamp_result(result: &mut LintResult, root: Option<&Path>) {
+fn stamp_result(result: &mut LintResult, base: Option<&Path>) {
     if result.diagnostics.is_empty() {
         return;
     }
-    let cwd = std::env::current_dir().ok();
-    let path = slash_path(&result.path, root.or(cwd.as_deref()));
+    let path = slash_path(&result.path, base);
     let identities = identities_in(result, &path);
     for (diagnostic, (id, identity)) in result.diagnostics.iter_mut().zip(identities) {
         diagnostic.fingerprint = Some(identity);
@@ -202,10 +202,14 @@ pub(crate) fn identities_under(result: &LintResult, base: &Path) -> Vec<(String,
 }
 
 /// [`stamp_result`] for every result of a run.
+///
+/// Stamping a finding reads its file for the normalised line text, so a run with many findings
+/// would otherwise do one serial read per file at the end of the run. The results are independent,
+/// so they are stamped in parallel; the working directory is resolved once, not once per file.
 pub(crate) fn stamp(results: &mut [LintResult], root: Option<&Path>) {
-    for result in results {
-        stamp_result(result, root);
-    }
+    let cwd = root.is_none().then(std::env::current_dir).and_then(Result::ok);
+    let base = root.or(cwd.as_deref());
+    results.par_iter_mut().for_each(|result| stamp_result(result, base));
 }
 
 #[cfg(test)]
