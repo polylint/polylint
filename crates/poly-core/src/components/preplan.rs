@@ -176,7 +176,6 @@ fn open_host(opts: &RunOptions, index: &ComponentIndex, components: &poly_config
         options.gate_loads = true;
         options.sidecars = super::sidecar_names(index);
         options.isolation = isolation;
-        options.control = opts.context.as_deref().map(|context| context.control().clone());
         ComponentHost::new(options)
     });
     match built {

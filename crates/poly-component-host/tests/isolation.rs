@@ -9,6 +9,7 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alef_component_runtime::ComponentManifest;
@@ -17,7 +18,10 @@ use poly_component_host::{ComponentEngine, ComponentHost, HostOptions, Unavailab
 use poly_component_protocol::{
     Describe, PROTOCOL_VERSION, Payload, Response, WireFormatOutput, encode_describe, encode_response,
 };
+use poly_config::RunContext;
+use poly_config::run_context::Entered;
 use poly_config::run_control::{RunControl, Stopped};
+use poly_config::trust::TrustMode;
 use poly_config::v2::Isolation;
 use poly_engine_api::engine::{Engine, FormatOutput, SourceFile};
 use poly_engine_api::language::Language;
@@ -25,6 +29,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 const COMPONENT: &str = "sh";
+const OTHER: &str = "other";
 const TARGET: &str = "test-target";
 const FAKE: &str = include_str!("sidecar/fake.py");
 
@@ -32,12 +37,22 @@ fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-fn package(executable: &[u8], dir: &Path) -> String {
+/// One component's archive, its manifest and the digests the lock records for it.
+struct Packaged {
+    identity: serde_json::Value,
+    provides: serde_json::Value,
+    url: String,
+    sha256: String,
+    size: usize,
+    manifest_sha256: String,
+}
+
+fn package_component(component: &str, executable: &[u8], dir: &Path) -> Packaged {
     let provides = json!([{
         "contract": "poly", "interface_version": 1, "contract_hash": "11".repeat(32), "implementation": "NewShComponent"
     }]);
     let identity = json!({
-        "crate_name": "poly", "component": COMPONENT, "version": "1.2.3", "target": TARGET,
+        "crate_name": "poly", "component": component, "version": "1.2.3", "target": TARGET,
         "feature_hash": "33".repeat(32), "contract_hash": "11".repeat(32)
     });
     let manifest: ComponentManifest = serde_json::from_value(json!({
@@ -58,17 +73,38 @@ fn package(executable: &[u8], dir: &Path) -> String {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     std::io::Write::write_all(&mut gz, &builder.into_inner().unwrap()).unwrap();
     let archive = gz.finish().unwrap();
-    let path = dir.join("component.tar.gz");
+    let path = dir.join(format!("{component}.tar.gz"));
     std::fs::write(&path, &archive).unwrap();
+    Packaged {
+        identity,
+        provides,
+        url: format!("file://{}", path.display()),
+        sha256: digest(&archive),
+        size: archive.len(),
+        manifest_sha256: digest(&manifest_bytes),
+    }
+}
+
+fn lock_with(components: &[Packaged]) -> String {
+    let artifacts: Vec<serde_json::Value> = components
+        .iter()
+        .map(|component| {
+            json!({
+                "identity": component.identity, "provides": component.provides, "mode": "download",
+                "url": component.url, "sha256": component.sha256, "size": component.size,
+                "manifest_sha256": component.manifest_sha256, "key_id": ""
+            })
+        })
+        .collect();
     json!({
         "schema_version": 2, "public_keys": {},
-        "artifacts": [{
-            "identity": identity, "provides": provides, "mode": "download",
-            "url": format!("file://{}", path.display()), "sha256": digest(&archive), "size": archive.len(),
-            "manifest_sha256": digest(&manifest_bytes), "key_id": ""
-        }]
+        "artifacts": artifacts
     })
     .to_string()
+}
+
+fn package(executable: &[u8], dir: &Path) -> String {
+    lock_with(&[package_component(COMPONENT, executable, dir)])
 }
 
 fn shell_desc() -> poly_component_protocol::WireEngineDesc {
@@ -127,15 +163,7 @@ struct Fixture {
     engine: ComponentEngine,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn scripted(
-    scenario: &str,
-    isolation: Isolation,
-    sidecars: Vec<String>,
-    restarts: u32,
-    timeout: Duration,
-    control: Option<RunControl>,
-) -> Fixture {
+fn scripted(scenario: &str, isolation: Isolation, sidecars: Vec<String>, restarts: u32, timeout: Duration) -> Fixture {
     let expected = describe_of(shell_desc());
     let dir = tempfile::tempdir().unwrap();
     let lock = package(&fake(scenario, PROTOCOL_VERSION, &expected), dir.path());
@@ -145,7 +173,6 @@ fn scripted(
     options.sidecar_timeout = Some(timeout);
     options.isolation.mode = isolation;
     options.isolation.sidecar_restarts = restarts;
-    options.control = control;
     let host = ComponentHost::new(options).unwrap();
     let available = host.ensure(COMPONENT, true);
     assert!(available.is_usable(), "{available:?}");
@@ -164,8 +191,35 @@ fn process() -> Fixture {
         vec![COMPONENT.to_owned()],
         0,
         Duration::from_secs(10),
-        None,
     )
+}
+
+/// Pin a run context carrying `control` on the calling thread, for the life of the returned
+/// [`Entered`]. A stop is read from the pinned context, never from the host.
+fn pin(control: RunControl) -> (Arc<RunContext>, Entered) {
+    let context = Arc::new(RunContext::builder(TrustMode::Unenforced).control(control).build());
+    let entered = Arc::clone(&context).enter();
+    (context, entered)
+}
+
+/// A host over two sidecar components of one lock, so a second connection can be established after
+/// the first has recorded its session.
+fn two_components(restarts: u32) -> (tempfile::TempDir, ComponentHost) {
+    let expected = describe_of(shell_desc());
+    let dir = tempfile::tempdir().unwrap();
+    let script = fake("ok", PROTOCOL_VERSION, &expected);
+    let lock = lock_with(&[
+        package_component(COMPONENT, &script, dir.path()),
+        package_component(OTHER, &script, dir.path()),
+    ]);
+    let mut options = HostOptions::new(lock, dir.path().join("cache"));
+    options.target = Some(TARGET.to_owned());
+    options.sidecars = vec![COMPONENT.to_owned(), OTHER.to_owned()];
+    options.sidecar_timeout = Some(Duration::from_secs(10));
+    options.isolation.mode = Isolation::Process;
+    options.isolation.sidecar_restarts = restarts;
+    let host = ComponentHost::new(options).unwrap();
+    (dir, host)
 }
 
 fn formatted(engine: &ComponentEngine, text: &str) -> anyhow::Result<String> {
@@ -183,7 +237,6 @@ fn process_and_in_process_modes_return_identical_output() {
         vec![COMPONENT.to_owned()],
         0,
         Duration::from_secs(10),
-        None,
     );
     let process = process();
     for text in ["echo  hi", "if true; then\necho  hi\nfi\n"] {
@@ -222,7 +275,6 @@ fn an_abort_fails_only_the_file_in_flight_and_the_host_survives() {
         vec![COMPONENT.to_owned()],
         1,
         Duration::from_secs(10),
-        None,
     );
     let error = formatted(&fixture.engine, "ABORT").unwrap_err();
     assert!(format!("{error:#}").contains("Format failed"), "{error:#}");
@@ -238,7 +290,6 @@ fn a_concurrent_run_on_another_host_completes_while_one_child_aborts() {
         vec![COMPONENT.to_owned()],
         1,
         Duration::from_secs(10),
-        None,
     );
     let other = process();
     let crash_engine = crashing.engine.clone();
@@ -258,7 +309,6 @@ fn a_crash_once_is_respawned_with_its_session_replayed() {
         vec![COMPONENT.to_owned()],
         1,
         Duration::from_secs(10),
-        None,
     );
     assert!(
         formatted(&fixture.engine, "echo  hi").is_err(),
@@ -276,14 +326,38 @@ fn a_crash_once_is_respawned_with_its_session_replayed() {
 }
 
 #[test]
+fn a_second_component_on_one_host_gets_its_own_session() {
+    // Regression: a single host-wide replay was installed on every manager, so a component
+    // ensured after another had recorded `Init` was sent the foreign `Init` first — alef replays
+    // the setup on the first spawn of every stdio component — and then refused its own.
+    let (_dir, host) = two_components(1);
+    let first = host.ensure(COMPONENT, true);
+    assert!(first.is_usable(), "{first:?}");
+    let expected = describe_of(shell_desc());
+    let first_engine = host.engine(COMPONENT, &shell_desc(), Some(expected.clone())).unwrap();
+    assert_eq!(formatted(&first_engine, "echo  hi").unwrap(), "FORMATTED");
+
+    let second = host.ensure(OTHER, true);
+    assert!(second.is_usable(), "{second:?}");
+    let second_engine = host.engine(OTHER, &shell_desc(), Some(expected)).unwrap();
+    assert_eq!(
+        formatted(&second_engine, "echo  hi").unwrap(),
+        "FORMATTED",
+        "the second component must be initialised with its own session"
+    );
+    // Both connections stay independent.
+    assert_eq!(formatted(&first_engine, "echo  hi").unwrap(), "FORMATTED");
+    assert_eq!(formatted(&second_engine, "echo  hi").unwrap(), "FORMATTED");
+}
+
+#[test]
 fn past_the_restart_budget_the_child_stays_stopped() {
     let fixture = scripted(
-        "crash_at_3",
+        "crash_on_call",
         Isolation::Process,
         vec![COMPONENT.to_owned()],
         1,
         Duration::from_secs(10),
-        None,
     );
     assert!(formatted(&fixture.engine, "echo  hi").is_err());
     // The one allowed respawn starts a fresh child that crashes again.
@@ -297,20 +371,20 @@ fn past_the_restart_budget_the_child_stays_stopped() {
 fn a_hung_child_is_killed_at_the_runs_deadline() {
     // Far enough out that a loaded machine still finishes installing the test component, short
     // enough that the 30-second sidecar timeout cannot be what ends the call.
-    let control = RunControl::default().with_deadline(Instant::now() + Duration::from_secs(5));
+    let (context, _pinned) = pin(RunControl::default().with_deadline(Instant::now() + Duration::from_secs(5)));
+    assert!(context.control().deadline().is_some());
     let fixture = scripted(
-        "hang_at_3",
+        "hang_on_call",
         Isolation::Process,
         vec![COMPONENT.to_owned()],
         0,
         Duration::from_secs(30),
-        Some(control),
     );
     let start = Instant::now();
     let error = formatted(&fixture.engine, "echo  hi").unwrap_err();
     assert!(
         start.elapsed() < Duration::from_secs(15),
-        "the deadline did not kill the child: {:?}",
+        "the deadline did not stop the call: {:?}",
         start.elapsed()
     );
     let text = format!("{error:#}");
@@ -324,16 +398,19 @@ fn a_hung_child_is_killed_at_the_runs_deadline() {
 fn cancelling_the_run_abandons_the_hung_call() {
     let control = RunControl::default();
     let fixture = scripted(
-        "hang_at_3",
+        "hang_on_call",
         Isolation::Process,
         vec![COMPONENT.to_owned()],
         0,
         Duration::from_secs(2),
-        Some(control.clone()),
     );
     let engine = fixture.engine.clone();
     let start = Instant::now();
-    let call = std::thread::spawn(move || formatted(&engine, "echo  hi"));
+    let run = control.clone();
+    let call = std::thread::spawn(move || {
+        let (_context, _pinned) = pin(run);
+        formatted(&engine, "echo  hi")
+    });
     std::thread::sleep(Duration::from_millis(200));
     control.cancel();
     let error = call.join().unwrap().unwrap_err();
@@ -344,11 +421,33 @@ fn cancelling_the_run_abandons_the_hung_call() {
         start.elapsed()
     );
     // A stopped run dispatches no further call.
+    let cancelled = pin(control.clone());
     let again = formatted(&fixture.engine, "echo  hi").unwrap_err();
+    drop(cancelled);
     assert!(format!("{again:#}").contains("cancelled"), "{again:#}");
     // The abandoned call is reaped by the sidecar timeout; let it happen so the test leaves no
     // child behind (the host outlives the run, as a long-lived host does).
     std::thread::sleep(Duration::from_millis(2500));
+}
+
+#[test]
+fn a_cancelled_run_does_not_stop_a_later_run_on_the_same_host() {
+    // Regression: the run's control used to live on the host for its whole life, so a cancelled
+    // run failed every later run on the same host (ADR 0106: a passed host serves many runs).
+    let fixture = process();
+    let control = RunControl::default();
+    let (_context, _pinned) = pin(control.clone());
+    control.cancel();
+    let error = formatted(&fixture.engine, "echo  hi").unwrap_err();
+    assert_eq!(error.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled), "{error:#}");
+    drop(_pinned);
+
+    let (_fresh, _entered) = pin(RunControl::default());
+    assert_eq!(
+        formatted(&fixture.engine, "echo  hi").unwrap(),
+        "FORMATTED",
+        "a later run on the same host must not inherit the earlier run's cancellation"
+    );
 }
 
 #[test]

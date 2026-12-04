@@ -1,11 +1,11 @@
 //! The byte-level seam between the host and a loaded component.
 
 use std::collections::HashSet;
-use std::sync::Arc;
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender, TrySendError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use alef_component_runtime::{ComponentManager, LoadedComponent};
+use alef_component_runtime::{ComponentError, ComponentManager, LoadedComponent};
 use poly_component_protocol::PolyComponent;
 use poly_component_protocol::sidecar::{CONTRACT, METHOD_CALL, METHOD_DESCRIBE, pack_call};
 use poly_config::run_control::RunControl;
@@ -62,7 +62,6 @@ pub trait TransportConnector: Send + Sync {
 #[derive(Debug, Clone, Default)]
 pub struct AlefConnector {
     sidecars: HashSet<String>,
-    control: Option<RunControl>,
 }
 
 impl AlefConnector {
@@ -71,18 +70,7 @@ impl AlefConnector {
     pub fn with_sidecars(ids: impl IntoIterator<Item = String>) -> Self {
         Self {
             sidecars: ids.into_iter().collect(),
-            control: None,
         }
-    }
-
-    /// Bound an in-flight sidecar call by the run's control: when the run is cancelled or its
-    /// deadline passes, the call returns [`Stopped`](poly_config::run_control::Stopped) instead of
-    /// waiting for the child. The child is left to the per-call `sidecar_timeout`, which kills it
-    /// and reaps it (ADR 0100, ADR 0111).
-    #[must_use]
-    pub fn with_control(mut self, control: Option<RunControl>) -> Self {
-        self.control = control;
-        self
     }
 }
 
@@ -92,7 +80,7 @@ impl TransportConnector for AlefConnector {
         if self.sidecars.contains(component_id) {
             return Ok(Arc::new(SidecarTransport {
                 loaded,
-                control: self.control.clone(),
+                worker: Mutex::new(None),
             }));
         }
         let proxy = PolyProxy::new(&loaded)?;
@@ -109,7 +97,8 @@ impl TransportConnector for AlefConnector {
 /// never restarts it.
 struct SidecarTransport {
     loaded: Arc<LoadedComponent>,
-    control: Option<RunControl>,
+    /// The thread that drives the blocking call when the run can be stopped; see [`CallWorker`].
+    worker: Mutex<Option<Arc<CallWorker>>>,
 }
 
 impl ComponentTransport for SidecarTransport {
@@ -119,61 +108,85 @@ impl ComponentTransport for SidecarTransport {
 
     fn call(&self, header: &[u8], body: &[u8]) -> anyhow::Result<Vec<u8>> {
         let payload = pack_call(header, body)?;
-        match &self.control {
-            Some(control) => with_control(&self.loaded, control, &payload),
-            None => Ok(self.loaded.invoke_bytes(METHOD_CALL, &payload)?),
-        }
+        // alef's transport offers no per-call cancel, so the run's stop is observed by waiting on
+        // a worker with a timeout instead of blocking here. A thread with no run context pinned
+        // (the CLI) cannot be stopped and calls the child directly.
+        let Some(control) = poly_config::run_context::pinned_control() else {
+            return Ok(self.loaded.invoke_bytes(METHOD_CALL, &payload)?);
+        };
+        control.check().map_err(anyhow::Error::new)?;
+        self.worker()?.call(payload, &control)
     }
 }
 
-/// Invoke `METHOD_CALL` on `loaded`, abandoning the wait when `control` stops the run.
-///
-/// The call itself runs on a helper thread because alef's transport offers no per-call cancel:
-/// `recv_timeout` is what turns the run's control into an answer. On a run **deadline** the helper
-/// is joined, so the manager's timeout — capped at the time left in the run — has killed the child
-/// before this returns. On **cancellation** it is left to that timeout (or the host's drop): the
-/// call returns at once, which is what stops the runner, and the child is reaped when alef's own
-/// deadline fires. This path is only taken for a host built with a control
-/// (`HostOptions::control`), so the default run pays no thread.
-fn with_control(loaded: &Arc<LoadedComponent>, control: &RunControl, payload: &[u8]) -> anyhow::Result<Vec<u8>> {
-    if let Err(stopped) = control.check() {
-        return Err(anyhow::Error::new(stopped));
+impl SidecarTransport {
+    /// The call worker, started on the first call a run can stop. One per transport, for the life
+    /// of the connection: a per-call thread would spawn per file and copy the payload again.
+    fn worker(&self) -> anyhow::Result<Arc<CallWorker>> {
+        let mut worker = self.worker.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(worker) = worker.as_ref() {
+            return Ok(Arc::clone(worker));
+        }
+        let started = Arc::new(CallWorker::start(Arc::clone(&self.loaded))?);
+        *worker = Some(Arc::clone(&started));
+        Ok(started)
     }
-    let loaded = Arc::clone(loaded);
-    let payload = payload.to_vec();
-    let (sender, receiver) = channel();
-    let mut helper = Some(
+}
+
+/// One long-lived thread that drives alef's blocking bytes call, so the calling thread can observe
+/// the run's control while the child works.
+///
+/// The queue is bounded, so a burst of files pushes back on the callers instead of growing without
+/// limit. A cancelled or past-deadline run stops waiting at once; the child is left to the
+/// per-call sidecar timeout, which kills and reaps it (ADR 0100, ADR 0111). One worker serialises
+/// the calls it drives, which is also what one child per component does.
+struct CallWorker {
+    jobs: SyncSender<Job>,
+}
+
+/// One call for the worker: the packed payload, moved rather than copied, and where to answer.
+struct Job {
+    payload: Vec<u8>,
+    reply: SyncSender<Result<Vec<u8>, ComponentError>>,
+}
+
+impl CallWorker {
+    fn start(loaded: Arc<LoadedComponent>) -> anyhow::Result<Self> {
+        let (jobs, queue) = mpsc::sync_channel::<Job>(1);
         std::thread::Builder::new()
             .name("poly-sidecar-call".into())
             .spawn(move || {
-                let _ = sender.send(loaded.invoke_bytes(METHOD_CALL, &payload));
-            })?,
-    );
-    loop {
-        match receiver.recv_timeout(CONTROL_POLL) {
-            Ok(result) => {
-                if let Some(helper) = helper.take() {
-                    let _ = helper.join();
+                for job in queue {
+                    let _ = job.reply.send(loaded.invoke_bytes(METHOD_CALL, &job.payload));
                 }
-                return result.map_err(anyhow::Error::new);
+            })?;
+        Ok(Self { jobs })
+    }
+
+    fn call(&self, payload: Vec<u8>, control: &RunControl) -> anyhow::Result<Vec<u8>> {
+        let (sender, replies) = mpsc::sync_channel(1);
+        let mut job = Job { payload, reply: sender };
+        // A stop observed while the queue is full dispatches nothing.
+        loop {
+            match self.jobs.try_send(job) {
+                Ok(()) => break,
+                Err(TrySendError::Full(unsent)) => {
+                    job = unsent;
+                    control.check().map_err(anyhow::Error::new)?;
+                    std::thread::sleep(CONTROL_POLL);
+                }
+                Err(TrySendError::Disconnected(_)) => {
+                    anyhow::bail!("the sidecar call thread ended without an answer");
+                }
             }
-            Err(RecvTimeoutError::Timeout) => {
-                if let Err(stopped) = control.check() {
-                    // A deadline is the end of the run, so wait for the timeout that kills the
-                    // child; a cancellation returns now and lets the timeout reap it.
-                    if stopped == poly_config::run_control::Stopped::DeadlineExceeded
-                        && let Some(helper) = helper.take()
-                    {
-                        let _ = helper.join();
-                    }
-                    return Err(anyhow::Error::new(stopped));
+        }
+        loop {
+            match replies.recv_timeout(CONTROL_POLL) {
+                Ok(result) => return result.map_err(anyhow::Error::new),
+                Err(RecvTimeoutError::Timeout) => control.check().map_err(anyhow::Error::new)?,
+                Err(RecvTimeoutError::Disconnected) => {
+                    anyhow::bail!("the sidecar call thread ended without an answer");
                 }
-            }
-            Err(RecvTimeoutError::Disconnected) => {
-                if let Some(helper) = helper.take() {
-                    let _ = helper.join();
-                }
-                anyhow::bail!("the sidecar call thread ended without an answer")
             }
         }
     }

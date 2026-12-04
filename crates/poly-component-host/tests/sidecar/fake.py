@@ -45,10 +45,23 @@ def reply(payload, status=0):
     write_frame({"status": status, "payload": list(payload)})
 
 
-calls = 0
-saw_init = False
-saw_register = False
+def request_name(header):
+    """The variant of a poly `Request`: msgpack, an externally tagged one-entry map.
+
+    Like the real producer, the script has to tell `Init` from `RegisterConfig` from a request it
+    must refuse before `Init`, and cannot do that by call order across a respawn.
+    """
+    if len(header) < 2 or header[0] != 0x81:
+        return ""
+    length = header[1] & 0x1F
+    return header[2 : 2 + length].decode(errors="replace")
+
+
 crash_marker = os.path.join(here, "crashed-once")
+hang_marker = os.path.join(here, "hung-once")
+initialised = False
+registered = False
+calls = 0
 while True:
     request = read_frame()
     if request["op"] == "describe":
@@ -58,36 +71,47 @@ while True:
     if method == "describe":
         reply(DESCRIBE)
         continue
-    body = bytes(request["payload"])
+    payload = bytes(request["payload"])
+    header_length = struct.unpack("<I", payload[:4])[0]
+    name = request_name(payload[4 : 4 + header_length])
+    body = payload[4 + header_length :]
+    if name == "Init":
+        if initialised:
+            reply(b"Init was already called", status=3)
+            continue
+        initialised = True
+        reply(INIT)
+        continue
+    if not initialised:
+        reply(b"the first call must be Init", status=3)
+        continue
+    if name == "RegisterConfig":
+        registered = True
+        reply(OK)
+        continue
     calls += 1
-    # call 1 is Init, 2 RegisterConfig, 3 the first Format
-    if calls == 1:
-        saw_init = True
-    if calls == 2:
-        saw_register = True
-    if SCENARIO == "crash_at_3" and calls == 3:
+    if SCENARIO == "crash_on_call":
         os._exit(7)
-    if SCENARIO == "crash_once" and calls == 3 and not os.path.exists(crash_marker):
+    if SCENARIO == "crash_once_require_session" and not os.path.exists(crash_marker):
         open(crash_marker, "w").close()
         os._exit(7)
-    if SCENARIO == "crash_once_require_session" and calls == 3:
-        if not os.path.exists(crash_marker):
-            open(crash_marker, "w").close()
-            os._exit(7)
-        if not (saw_init and saw_register):
-            reply(b"session not replayed", status=3)
-            continue
+    if SCENARIO == "crash_once_require_session" and (not initialised or not registered):
+        reply(b"session not replayed", status=3)
+        continue
     if SCENARIO == "abort_on_body" and b"ABORT" in body:
         os._exit(7)
-    if SCENARIO == "hang_at_3" and calls == 3:
+    if SCENARIO == "hang_once" and not os.path.exists(hang_marker):
+        open(hang_marker, "w").close()
         time.sleep(3600)
-    if SCENARIO == "status_error_at_3" and calls == 3:
+    if SCENARIO == "hang_on_call" and calls == 1:
+        time.sleep(3600)
+    if SCENARIO == "status_error_on_call" and calls == 1:
         reply(b"producer failed", status=3)
         continue
-    if SCENARIO == "garbage_at_3" and calls == 3:
+    if SCENARIO == "garbage_on_call" and calls == 1:
         reply(b"\xc1not messagepack")
         continue
-    if SCENARIO == "crlf_output" and calls == 3:
+    if SCENARIO == "crlf_output" and calls == 1:
         reply(FORMATTED_CRLF)
         continue
-    reply({1: INIT, 2: OK}.get(calls, FORMATTED))
+    reply(FORMATTED)

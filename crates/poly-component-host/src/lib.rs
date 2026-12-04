@@ -38,7 +38,6 @@ mod frontend;
 mod host;
 mod integrity;
 mod loaded;
-mod replay;
 mod slot;
 mod store;
 mod transport;

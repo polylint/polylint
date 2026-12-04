@@ -11,8 +11,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use poly_config::v2::ComponentIsolation;
-use poly_config::{BaseConfigResolver, RunContext};
+use poly_config::BaseConfigResolver;
 use poly_core::report::{RunVerdict, VerdictStatus};
 use poly_core::{Config, FormatRun, LintRun, RunOptions, Severity};
 use poly_engine_api::engine::BaselineState;
@@ -55,20 +54,8 @@ pub fn run_options(request: &RunRequest, config: &Config, resolver: Option<Arc<d
         skip: request.skip.clone(),
         on_missing: request.on_missing.map(on_missing).or(implied_on_missing),
         install,
-        context: isolation_context(config),
         ..RunOptions::default()
     }
-}
-
-/// A run context carrying `[components] isolation` when it changes the default.
-///
-/// `None` keeps the CLI's one-context-free process exactly as it was. Opting into process
-/// isolation builds a context from the process state (trust, offline, `--set`, worker budget) so
-/// the run reads the same policy it always did, and the pre-plan pass uses the isolation setting
-/// for the host it builds (ADR 0111).
-fn isolation_context(config: &Config) -> Option<Arc<RunContext>> {
-    let isolation = ComponentIsolation::of(&config.components);
-    (!isolation.is_default()).then(|| Arc::new(RunContext::from_process().with_component_isolation(isolation)))
 }
 
 /// The `[components] on_missing` value a request's `on_missing` stands for.

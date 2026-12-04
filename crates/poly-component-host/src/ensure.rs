@@ -218,6 +218,16 @@ fn unavailable(kind: UnavailableKind, detail: impl Into<String>) -> Availability
     })
 }
 
+/// Why `component_id` cannot be loaded under `[components] isolation = "process"`, and how to get
+/// out. Shared by the pre-plan refusal and the slot so both name the same fix.
+pub(crate) fn no_executable_form(component_id: &str) -> String {
+    format!(
+        "component `{component_id}` has no executable form to run under `[components] isolation = \"process\"`; \
+         set `[components] isolation = \"in-process\"` (or an override for `{component_id}`), or use a build of the \
+         component with an executable form"
+    )
+}
+
 /// Which half of [`ensure_now`](ComponentHost::ensure) a source install failed in, so each keeps
 /// its own classification: a source that cannot supply the bytes is a download failure, while
 /// bytes that arrive and fail verification are `VerifyFailed` and an unusable lock stays
@@ -308,13 +318,7 @@ impl ComponentHost {
         // it before any download or store lookup, so it is reported through `on_missing` and never
         // silently loaded in-process.
         if self.loads_out_of_process(component_id) && !self.has_executable_form(component_id) {
-            return unavailable(
-                UnavailableKind::NoExecutableForm,
-                format!(
-                    "this build of `{component_id}` has no executable form; set `[components] isolation = \"in-process\"` \
-                     (or an override for `{component_id}`), or use a build with an executable form"
-                ),
-            );
+            return unavailable(UnavailableKind::NoExecutableForm, no_executable_form(component_id));
         }
         match self.stores.route(component_id) {
             Route::Store(_) => return Availability::Present,
