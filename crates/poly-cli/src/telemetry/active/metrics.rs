@@ -174,8 +174,10 @@ impl poly_core::RunEvents for RunCounters {
     fn file_done(&self, _file: &std::path::Path, outcome: FileOutcome<'_>) {
         match outcome {
             FileOutcome::Cached => self.hits.fetch_add(1, Ordering::Relaxed),
+            // A miss is a lookup that ran and did not answer; a file checked without a lookup
+            // (`--no-cache`, `[cache] enabled = false`, a failed stat) is `Uncached`.
             FileOutcome::Checked => self.misses.fetch_add(1, Ordering::Relaxed),
-            FileOutcome::Skipped(_) | FileOutcome::Errored => 0,
+            FileOutcome::Uncached | FileOutcome::Skipped(_) | FileOutcome::Errored => 0,
         };
     }
 }
@@ -275,5 +277,23 @@ impl Visit for Fields {
             return;
         }
         self.text.push_back((field.name().to_owned(), format!("{value:?}")));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use poly_core::RunEvents as _;
+
+    #[test]
+    fn a_file_checked_without_a_lookup_is_not_a_cache_miss() {
+        let counters = RunCounters::default();
+        counters.file_done(std::path::Path::new("checked.rs"), FileOutcome::Checked);
+        counters.file_done(std::path::Path::new("uncached.rs"), FileOutcome::Uncached);
+        counters.file_done(std::path::Path::new("cached.rs"), FileOutcome::Cached);
+        counters.file_done(std::path::Path::new("generated.rs"), FileOutcome::Skipped("generated"));
+
+        assert_eq!(counters.misses(), 1, "only the lookup that missed is a miss");
+        assert_eq!(counters.hits(), 1);
     }
 }
