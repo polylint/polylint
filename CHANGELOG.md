@@ -23,6 +23,20 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Baseline files: record existing findings and gate on new ones (ADR 0108).** `poly baseline write [PATHS] -o
+  poly.baseline.json` records every finding's fingerprint plus its rule id, path, severity and title, along with the
+  run's configuration fingerprints and the paths it covered; `poly lint --baseline <file>` classifies each finding
+  `baseline: "new"` or `"existing"`, lists recorded findings it no longer finds under `fixed_since_baseline`, and adds
+  `new`, `existing` and `fixed_since_baseline` counts to `summary`. `--baseline-fail-on new` fails only on findings
+  the baseline does not record (`all`, the default, keeps today's gate), while `--fail-on` still decides which
+  severities count; `--baseline` alone never changes the exit code, and existing findings are always reported.
+  Paths are relative to the baseline file's directory and the file is sorted and byte-stable, so it commits and
+  diffs cleanly. A configuration or scope change is reported (`configs_match`/`scope_match` and a stderr note), not
+  refused; suppressed findings are never recorded; a rename makes findings new, and the occurrence ordinal keeps two
+  identical findings apart. `write` refuses to replace an existing file without `--update`, which prunes entries the
+  run no longer matches. The default `poly.baseline.json` is excluded from discovery, so `poly fmt` never rewrites the
+  layout the writer produced and the file charges no skip budget. The shape is versioned at
+  `schemas/baseline.v1.schema.json` (printable with `poly config schema --kind baseline`).
 - **The agent plugin resolves poly through npm before any download (ADR 0107).** `scripts/mcp-launch.sh`
   keeps the pinned-version check on a cached or `PATH` binary, then runs exactly
   `@polylint/polylint@<pin>` through `npx` — the same prebuilt binaries in per-platform packages — and
