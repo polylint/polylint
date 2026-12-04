@@ -12,6 +12,7 @@ from pathlib import Path
 DOC_EXAMPLES = [
     "website/src/content/docs/start/installation.mdx",
     "website/src/content/docs/reference/cli.mdx",
+    "website/src/content/docs/guides/baselines.mdx",
 ]
 
 
@@ -90,10 +91,12 @@ class ReleaseBumpTests(unittest.TestCase):
         for manifest in ["package/src/poly_hermes_plugin/plugin.yaml", "plugins/poly/plugin.yaml"]:
             self.assertIn('version: "0.29.1"', (self.root / "plugin/.hermes" / manifest).read_text(), manifest)
         self.assertIn("POLY_VERSION=0.29.1", (self.root / "README.md").read_text())
-        installation, cli = ((self.root / doc).read_text() for doc in DOC_EXAMPLES)
+        installation, cli, baselines = ((self.root / doc).read_text() for doc in DOC_EXAMPLES)
         self.assertIn("version: v0.29.1 # omit for the latest release", installation)
         self.assertIn("poly 0.29.1 (dev build v0.29.1-", installation)
         self.assertIn("poly 0.29.1 (release build v0.29.1, release)", cli)
+        self.assertIn('"poly_version": "0.29.1"', cli)
+        self.assertIn('"poly_version": "0.29.1"', baselines)
         self.assertEqual(len(package["pi"]["skills"]), 5)
         self.assertEqual(len(package["pi"]["prompts"]), 2)
         registry = json.loads((self.root / "server.json").read_text())
