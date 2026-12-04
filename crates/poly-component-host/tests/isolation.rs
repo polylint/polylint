@@ -326,6 +326,140 @@ fn a_crash_once_is_respawned_with_its_session_replayed() {
 }
 
 #[test]
+fn a_child_that_dies_during_the_replay_is_replayed_again() {
+    // The child that replaces the crashed one exits instead of answering a call sent before
+    // `Init`, so the replay's own request is the one that finds it dead and triggers the second
+    // respawn. The replay must notice the child changed under it and end up on the one that
+    // answered its `Init`, not on a generation it sampled before the exchanges.
+    let fixture = scripted(
+        "exit_before_init",
+        Isolation::Process,
+        vec![COMPONENT.to_owned()],
+        2,
+        Duration::from_secs(10),
+    );
+    assert!(
+        formatted(&fixture.engine, "echo  hi").is_err(),
+        "the first call crashes"
+    );
+    for call in 1..=3 {
+        assert_eq!(
+            formatted(&fixture.engine, "echo  hi").unwrap(),
+            "FORMATTED",
+            "call {call} after the crash must be served"
+        );
+    }
+    assert_eq!(
+        fixture.host.manager().unwrap().sidecar_restart_count(COMPONENT),
+        Some(2),
+        "the crash and the replay's own respawn use the whole budget"
+    );
+}
+
+#[test]
+fn an_interrupted_replay_resumes_on_the_same_child() {
+    // The first registration the replayed child receives fails, so the replay stops with `Init`
+    // already acknowledged. The next call must finish that replay instead of sending `Init` to a
+    // child that has it.
+    let fixture = scripted(
+        "replay_resumes",
+        Isolation::Process,
+        vec![COMPONENT.to_owned()],
+        2,
+        Duration::from_secs(10),
+    );
+    assert!(
+        formatted(&fixture.engine, "echo  hi").is_err(),
+        "the first call crashes"
+    );
+    assert!(
+        formatted(&fixture.engine, "echo  hi").is_err(),
+        "the replayed registration fails"
+    );
+    for call in 1..=2 {
+        assert_eq!(
+            formatted(&fixture.engine, "echo  hi").unwrap(),
+            "FORMATTED",
+            "call {call} after the interrupted replay must finish it and be served"
+        );
+    }
+}
+
+#[test]
+fn a_waiter_for_the_session_lock_answers_its_own_control() {
+    // One run's replay hangs in the child's registration and holds the session lock. A run that
+    // stops while waiting for it must return its own `Stopped`, not the hung child's timeout.
+    let fixture = scripted(
+        "hang_on_config",
+        Isolation::Process,
+        vec![COMPONENT.to_owned()],
+        2,
+        Duration::from_secs(4),
+    );
+    assert!(
+        formatted(&fixture.engine, "echo  hi").is_err(),
+        "the first call crashes"
+    );
+    let slow = fixture.engine.clone();
+    let slow_run = std::thread::spawn(move || {
+        let (_context, _pinned) = pin(RunControl::default());
+        formatted(&slow, "echo  hi")
+    });
+    std::thread::sleep(Duration::from_millis(200));
+
+    let waiting = fixture.engine.clone();
+    let control = RunControl::default();
+    let cancel = control.clone();
+    let start = Instant::now();
+    let waiter = std::thread::spawn(move || {
+        let (_context, _pinned) = pin(control);
+        formatted(&waiting, "echo  hi")
+    });
+    std::thread::sleep(Duration::from_millis(200));
+    cancel.cancel();
+    let error = waiter.join().unwrap().unwrap_err();
+    assert_eq!(error.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled), "{error:#}");
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "the waiter blocked on the replay instead of answering its control: {:?}",
+        start.elapsed()
+    );
+    // The hung call is left to the sidecar timeout; let the slow run finish so it leaves no child.
+    assert!(slow_run.join().unwrap().is_err());
+}
+
+#[test]
+fn a_run_stopped_during_a_load_does_not_poison_the_host() {
+    // `Init` is dispatched even when the run stops while it is in flight, so a stop cannot leave an
+    // initialised child behind a slot that recorded a failure.
+    let fixture = scripted(
+        "slow_init",
+        Isolation::Process,
+        vec![COMPONENT.to_owned()],
+        0,
+        Duration::from_secs(10),
+    );
+    let engine = fixture.engine.clone();
+    let control = RunControl::default();
+    let cancel = control.clone();
+    let run = std::thread::spawn(move || {
+        let (_context, _pinned) = pin(control);
+        formatted(&engine, "echo  hi")
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    cancel.cancel();
+    let error = run.join().unwrap().unwrap_err();
+    assert_eq!(error.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled), "{error:#}");
+
+    let (_fresh, _entered) = pin(RunControl::default());
+    assert_eq!(
+        formatted(&fixture.engine, "echo  hi").unwrap(),
+        "FORMATTED",
+        "a later run on the same host must load the component instead of reading the stop as its failure"
+    );
+}
+
+#[test]
 fn a_second_component_on_one_host_gets_its_own_session() {
     // Regression: a single host-wide replay was installed on every manager, so a component
     // ensured after another had recorded `Init` was sent the foreign `Init` first — alef replays

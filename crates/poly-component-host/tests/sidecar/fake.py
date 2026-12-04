@@ -59,6 +59,10 @@ def request_name(header):
 
 crash_marker = os.path.join(here, "crashed-once")
 hang_marker = os.path.join(here, "hung-once")
+config_marker = os.path.join(here, "config-failed-once")
+# Scenarios that crash the first child once and then make every later child exit when it is sent a
+# call before `Init`, so the replay's own request is the one that finds the child dead.
+CRASH_THEN_EXIT = SCENARIO in ("exit_before_init", "replay_resumes", "hang_on_config")
 initialised = False
 registered = False
 calls = 0
@@ -79,17 +83,35 @@ while True:
         if initialised:
             reply(b"Init was already called", status=3)
             continue
+        if SCENARIO == "slow_init":
+            time.sleep(0.3)
         initialised = True
         reply(INIT)
         continue
+    if CRASH_THEN_EXIT and not initialised and os.path.exists(crash_marker):
+        os._exit(7)
     if not initialised:
         reply(b"the first call must be Init", status=3)
         continue
     if name == "RegisterConfig":
+        if SCENARIO == "replay_resumes" and os.path.exists(crash_marker) and not os.path.exists(config_marker):
+            # The first registration the replay sends after the crash fails, so the replay stops
+            # with `Init` acknowledged and the config still owed.
+            open(config_marker, "w").close()
+            reply(b"registration failed", status=3)
+            continue
+        if SCENARIO == "hang_on_config" and os.path.exists(crash_marker):
+            # A replay that hangs while holding the session lock.
+            time.sleep(3600)
         registered = True
         reply(OK)
         continue
     calls += 1
+    if CRASH_THEN_EXIT and calls == 1 and not os.path.exists(crash_marker):
+        # The first child crashes on its first file call (the config is already registered), so
+        # the next call has to respawn it.
+        open(crash_marker, "w").close()
+        os._exit(7)
     if SCENARIO == "crash_on_call":
         os._exit(7)
     if SCENARIO == "crash_once_require_session" and not os.path.exists(crash_marker):

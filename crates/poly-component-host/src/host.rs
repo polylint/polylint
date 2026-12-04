@@ -18,7 +18,7 @@ use poly_config::v2::{ComponentIsolation, Isolation};
 use crate::artifact_source::ArtifactSource;
 use crate::engine::ComponentEngine;
 use crate::ensure::{Shared, no_executable_form};
-use crate::slot::{ComponentSlot, InitParams, RetryPolicy};
+use crate::slot::{ComponentSlot, InitParams, Respawns, RetryPolicy};
 use crate::store::{NO_INSTALL_URL, Route, StoreRoot, Stores};
 use crate::transport::{AlefConnector, TransportConnector};
 
@@ -469,14 +469,16 @@ impl ComponentHost {
         Ok(slot)
     }
 
-    /// The manager a respawned sidecar of `component_id` can be noticed through, when one is
-    /// possible: the component runs as a sidecar and the host allows respawns. `None` for an
-    /// in-process component and for a zero budget, so nothing is tracked and a call pays nothing.
-    fn respawns(&self, component_id: &str) -> Option<Arc<ComponentManager>> {
+    /// Where a respawned sidecar of `component_id` can be noticed, when one is possible: the
+    /// component runs as a sidecar and the host allows respawns. `None` for an in-process component
+    /// and for a zero budget, so nothing is tracked and a call pays nothing.
+    fn respawns(&self, component_id: &str) -> Option<Respawns> {
         if self.isolation.sidecar_restarts == 0 || !self.sidecars.contains(component_id) {
             return None;
         }
-        self.manager_for(component_id).ok()
+        self.manager_for(component_id)
+            .ok()
+            .map(|manager| Respawns::new(manager, self.isolation.sidecar_restarts))
     }
 
     /// Return a failed component to unloaded, so its next use loads it again.
