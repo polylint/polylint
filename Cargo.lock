@@ -25,6 +25,7 @@ checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
  "const-random",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -1338,7 +1339,7 @@ checksum = "fe6d2e5af09e8c8ad56c969f2157a3d4238cebc7c55f0a517728c38f7b200f81"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.3",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -1349,7 +1350,7 @@ checksum = "af491d569909a7e4dee0ad7db7f5341fef5c614d5b8ec8cf765732aba3cff681"
 dependencies = [
  "serde",
  "termcolor",
- "unicode-width 0.2.3",
+ "unicode-width 0.1.14",
 ]
 
 [[package]]
@@ -1380,7 +1381,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2854,7 +2855,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3980,7 +3981,7 @@ dependencies = [
  "js-sys",
  "log",
  "wasm-bindgen",
- "windows-core 0.62.2",
+ "windows-core 0.58.0",
 ]
 
 [[package]]
@@ -4335,7 +4336,7 @@ checksum = "3640c1c38b8e4e43584d8df18be5fc6b0aa314ce6ebf51b53313d4306cca8e46"
 dependencies = [
  "hermit-abi 0.5.3",
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4887,9 +4888,9 @@ dependencies = [
 
 [[package]]
 name = "mago-allocator"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5066dfd00d3c51b37b722938b1d607f9eadf4f191675e420fec5d6c5ddc63ae"
+checksum = "36f3d9ce1c2c7e36619dfdcb9e560e5e39cf042e8c782a3e0d9dc46dcaf2b0ef"
 dependencies = [
  "allocator-api2",
  "blink-alloc",
@@ -4898,21 +4899,21 @@ dependencies = [
 
 [[package]]
 name = "mago-bytes"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71e331acddf2abb7df1bc75c61465ba50ad2ff9e6de41821c7045dc12596aaa7"
+checksum = "6bd3d3b74e3c5d3bbc7835c4673ac915d2532f0a68fe2ef98668dfa1b3a73d57"
 
 [[package]]
 name = "mago-casing"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf7dec52a4ca54d3c24e22b6539fb191582be0f55ac620a2dd7eaad58a9217e8"
+checksum = "abe088e70d6b6402f13cce70352414937e6d07478438c36d0307fe360607f790"
 
 [[package]]
 name = "mago-collector"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "187fd0f0f9f04429f2a4e9a6055bdca5ad01f9bffc22e8b7999b58d1efccf1df"
+checksum = "ffa35242fca844bacda8ecf466653e77080bdb3d0a1ace848b66a53393bdeeea"
 dependencies = [
  "foldhash 0.2.0",
  "mago-allocator",
@@ -4926,9 +4927,9 @@ dependencies = [
 
 [[package]]
 name = "mago-database"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5728704f3a1de1bd607cc857fd37880cd008baf9215fd6a5c5c4b94f43c8c2b"
+checksum = "c5fed150b167f8171c3d59f9608418369348ab3c24db5b98b5429d3597e5a753"
 dependencies = [
  "foldhash 0.2.0",
  "glob",
@@ -4943,9 +4944,9 @@ dependencies = [
 
 [[package]]
 name = "mago-extension"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "327efc48f89534007c668df5a95dc87ac2bfd2388137e91af115daab22142f2d"
+checksum = "4bcf1f29205538dc257c6fc0e894bc30c44e06cc86ca2d4eed55b03d4358845e"
 dependencies = [
  "foldhash 0.2.0",
  "mago-names",
@@ -4958,9 +4959,9 @@ dependencies = [
 
 [[package]]
 name = "mago-formatter"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9add5e864b427688d0c16cff6d5512035574ac3adbfd474c4c35612534f668fe"
+checksum = "3f43758dd22645f3b2bd28f5f6e1d51546ad0fe2cb771a176247c1269e734eca"
 dependencies = [
  "foldhash 0.2.0",
  "mago-allocator",
@@ -4976,9 +4977,9 @@ dependencies = [
 
 [[package]]
 name = "mago-formatter-core"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1c76d7905e7015c78db9c457d7a85885ad6afefb43b2385f697d72bec2acf4b"
+checksum = "c70034d381db32ac0fdfda7bf6ad274234fad96a678c0b2052acac51d6677104"
 dependencies = [
  "mago-allocator",
  "memchr",
@@ -4989,9 +4990,9 @@ dependencies = [
 
 [[package]]
 name = "mago-linter"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "267b10d90653754ac3d89aadaab2d9633689b5c050d50a2a38e77b2dd9701af4"
+checksum = "3d19d42176fa045c42ad2f9f3a876128a20844ea4b3b2af1048020c96b872eb5"
 dependencies = [
  "foldhash 0.2.0",
  "indoc",
@@ -5020,9 +5021,9 @@ dependencies = [
 
 [[package]]
 name = "mago-names"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b819747b220c829bb4027a347d43eb5b50f6871882d000363a5aeefc061274dd"
+checksum = "bca783f60240e946c1c577704b29d48ea00df37fd99af137333e397fbd61f83b"
 dependencies = [
  "foldhash 0.2.0",
  "mago-allocator",
@@ -5035,18 +5036,18 @@ dependencies = [
 
 [[package]]
 name = "mago-php-version"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fdaf3432684856869f215d055748778d328c60235506afa6b697b3ee9d8a9520"
+checksum = "0e00f8428f6f649c056afc009bc166c43d3942bf7b6ca29237ee451e84abd97a"
 dependencies = [
  "schemars 1.2.3",
 ]
 
 [[package]]
 name = "mago-phpdoc-syntax"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e95671e0e4a9359f45aaa9d7cfbb5b46f1da34b23f8912e2d600e3ebdc659d0"
+checksum = "bd75cbc91bcfe3f595d0324fbce19107e82bc46394ae7228ecada0ef962065d6"
 dependencies = [
  "mago-allocator",
  "mago-database",
@@ -5059,9 +5060,9 @@ dependencies = [
 
 [[package]]
 name = "mago-reporting"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "91786bbfb8131a0a0b3748e64b0b96f33d72ea51a02db1d4bb949e68bcfa6880"
+checksum = "c1848b9c8bc52658673d1598abf5bfae49d48a3f467512cdf5eaa913d30f15f2"
 dependencies = [
  "ariadne",
  "blake3",
@@ -5082,18 +5083,18 @@ dependencies = [
 
 [[package]]
 name = "mago-span"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff77d0c26eb107ecd4cea5343cc3ffa638e616fa692a95189faaf372285eb35b"
+checksum = "656dc524cc1f11851ac586fdddb2462b1211789af1ef56cc6303e68095fd1451"
 dependencies = [
  "mago-database",
 ]
 
 [[package]]
 name = "mago-syntax"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb080387039bb77d6dc2bc28dfc789a3f7c6ad6f0f410de2096986f35a568903"
+checksum = "6f67fca497c1f4c28580bdd912cd22707d5ede575a6f4754a90e19645593cf49"
 dependencies = [
  "mago-allocator",
  "mago-database",
@@ -5109,9 +5110,9 @@ dependencies = [
 
 [[package]]
 name = "mago-syntax-core"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4fc2d7e1da6b0a616c8c3091bd2fb008ac12aab42672ed9433aae498e91830b"
+checksum = "168bf85f17dd83973ad91623f18218c76a59097395a054c9dfdc10f58a692fea"
 dependencies = [
  "mago-allocator",
  "mago-database",
@@ -5121,15 +5122,15 @@ dependencies = [
 
 [[package]]
 name = "mago-text-edit"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3f055ae989e573c628409ee10956c42cafe272b6733d9d5d0e04fd44184e00d"
+checksum = "59ec028f7a25e28d2ff1eda657fb67a680f7f038bf88a9a984e0a845c637fd3e"
 
 [[package]]
 name = "mago-word"
-version = "1.63.1"
+version = "1.63.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e07e28c04a6f59ffbecf7a8257fa636bc7a1f01b9a48f329fbdcaa8a9db1415"
+checksum = "8332b054a381a95f75a16eff1c16b6b2dc7d48f66dc78ce7b32527cc0cce24ad"
 dependencies = [
  "foldhash 0.2.0",
  "itoa",
@@ -5489,7 +5490,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -7262,7 +7263,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8282,7 +8283,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -8341,7 +8342,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9318,10 +9319,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -9349,7 +9350,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
 dependencies = [
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -10998,7 +10999,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -11063,19 +11064,6 @@ dependencies = [
  "windows-link 0.1.3",
  "windows-result 0.3.4",
  "windows-strings 0.4.2",
-]
-
-[[package]]
-name = "windows-core"
-version = "0.62.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
-dependencies = [
- "windows-implement 0.60.2",
- "windows-interface 0.59.3",
- "windows-link 0.2.1",
- "windows-result 0.4.1",
- "windows-strings 0.5.1",
 ]
 
 [[package]]
@@ -11180,15 +11168,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "windows-result"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
-dependencies = [
- "windows-link 0.2.1",
-]
-
-[[package]]
 name = "windows-strings"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11205,15 +11184,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56e6c93f3a0c3b36176cb1327a4958a0353d5d166c2a35cb268ace15e91d3b57"
 dependencies = [
  "windows-link 0.1.3",
-]
-
-[[package]]
-name = "windows-strings"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
-dependencies = [
- "windows-link 0.2.1",
 ]
 
 [[package]]

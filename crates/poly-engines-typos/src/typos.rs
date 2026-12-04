@@ -43,7 +43,7 @@ use poly_engine_api::options::OptionsExt;
 /// Combined cache-key version: `typos` tokeniser + `typos-dict` word list,
 /// plus a marker for the noise-suppression guards below. Bump whenever either
 /// crate is updated OR the guard logic changes (it alters output).
-const TYPOS_VERSION: &str = "0.10.44+dict-0.14.5+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1";
+const TYPOS_VERSION: &str = "0.10.45+dict-0.14.6+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1";
 
 /// Skip spell-checking files at least this large: generated/minified bundles
 /// dominate by size and are pure noise word-by-word.

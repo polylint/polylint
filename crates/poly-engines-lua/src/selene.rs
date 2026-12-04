@@ -38,7 +38,7 @@ use selene_lib::{Checker, CheckerConfig, LintVariation};
 
 /// Cache-key version: the `selene-lib` crate version plus a marker for this backend's config mapping. Bump
 /// when the crate is updated or the mapping changes.
-const VERSION: &str = "selene-lib-0.33.0+lint1";
+const VERSION: &str = "selene-lib-0.33.0+full_moon3.1.0+lint1";
 
 static LANGUAGES: &[Language] = &[Language::Lua];
 
