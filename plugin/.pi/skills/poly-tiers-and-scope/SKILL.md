@@ -1,5 +1,5 @@
 ---
-description: poly's coverage tiers (native / tree-sitter / native-toolchain / quality / built-in ast-grep pack), the per-file tier vs the whole-project phase (--workspace never), staged isolation (ADR 0019), and hierarchical poly.toml in monorepos (ADR 0018)
+description: poly's coverage tiers (native / tree-sitter / native-toolchain / quality / built-in ast-grep pack), component process isolation, the per-file tier vs the whole-project phase (--workspace never), staged isolation (ADR 0019), and hierarchical poly.toml in monorepos (ADR 0018)
 name: poly-tiers-and-scope
 license: MIT
 metadata:
@@ -9,8 +9,8 @@ metadata:
 
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:054f4a662510b1aa768eacbb21f71a313eb94752d14a586d951600408bfd3106
-Source-Hash: blake3:9a838dc85924fbe92c6f7ac3a825de79caf27a95cf1e4562353a28d234f0fe1f
+Content-Hash: blake3:168fcdb480b2e12dade0cf4e6d5bb9cabe521c6113404bd35af6f4ca6d34197f
+Source-Hash: blake3:ac82fda1119ca0f1666435684b6c07574b66a4ba9c1f4d16b6cfde02023eb282
 Schema-Version: v1
 -->
 
@@ -69,6 +69,38 @@ limitation; a caller instruction is never charged and always names itself.** `--
 and `enabled = false` are caller instructions, so a file they remove is reported as skipped but
 not charged; `no matching engine for this file type`, `no lint rules for <language>`, and a
 generated-file skip are poly's own limitations, and are charged.
+
+## Component process isolation
+
+By default a component is a native library loaded into the poly process — fine for the CLI, where
+a crash ends one short run. A long-lived host (`poly mcp`, an editor integration, a program
+embedding poly) can ask for a child process instead:
+
+```toml
+[components]
+isolation = "process"        # "in-process" (default) | "process"
+sidecar_restarts = 1         # respawns after a crash; default 0
+
+[components.isolation_overrides]
+sh = "in-process"            # per component; an unknown name is a config error
+```
+
+- `process` runs the component's executable over the same framed-stdio transport the `sh` and `go`
+  sidecars use. A crash or stack overflow fails only the files in flight; a later call respawns
+  within `sidecar_restarts`, and other components, hosts and concurrent runs keep going. Past the
+  budget the component stays stopped and later calls report the stopped connection.
+- **It contains a crash; it is not a sandbox.** The child runs with the host's own filesystem,
+  network and environment access. Trust and `--sandbox` are the controls for what runs, not
+  isolation.
+- **No in-tree Rust engine has an executable form yet.** Under `process`, a dylib-only component
+  is reported as `no_executable_form` through `on_missing` (fail → exit `2`; skip → its files
+  count as skipped) and is never silently loaded in-process. The `sh` and `go` sidecars already
+  run out of process and are unaffected.
+- **Isolation costs.** One child per component serializes calls and pays framing in both
+  directions, so it is for a long-lived host or a large tree, not the default. `in-process` is
+  unchanged and pays none of it.
+
+See [Components and offline use](https://polylint.github.io/polylint/guides/components/).
 
 ## Per-file tier vs whole-project phase
 

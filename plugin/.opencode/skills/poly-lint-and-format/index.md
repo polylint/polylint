@@ -1,10 +1,10 @@
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:1eeead2c2f4c1c435749b746c7689338cbe3c1de70693a01ce11e998ae19cab9
-Source-Hash: blake3:9a838dc85924fbe92c6f7ac3a825de79caf27a95cf1e4562353a28d234f0fe1f
+Content-Hash: blake3:7543b6eba2751bfb459640c434663654032880125cc2e4b3b83d2db411223531
+Source-Hash: blake3:ac82fda1119ca0f1666435684b6c07574b66a4ba9c1f4d16b6cfde02023eb282
 Schema-Version: v1
 -->
 
 # Concepts
 
-- [Poly Lint And Format](SKILL.md) - Running poly lint / poly fmt — --fix, --format pretty|json|toon, --exclude, --config, exit codes, inline suppression, and the check → read-json → fix → re-check loop
+- [Poly Lint And Format](SKILL.md) - Running poly lint / poly fmt / poly metrics — --fix, --format, --exclude, --config, severity and baseline gates, exit codes, inline suppression, and the check → read-json → fix → re-check loop
