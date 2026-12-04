@@ -11,7 +11,7 @@ use opentelemetry::global;
 use opentelemetry::metrics::MeterProvider as _;
 use opentelemetry::trace::{TraceContextExt, TracerProvider as _};
 use opentelemetry_sdk::propagation::TraceContextPropagator;
-use opentelemetry_sdk::trace::{SdkTracer, SdkTracerProvider};
+use opentelemetry_sdk::trace::{Config as SdkTraceConfig, SdkTracer, SdkTracerProvider};
 use opentelemetry_sdk::{Resource, metrics::SdkMeterProvider};
 use poly_core::{FormatRun, LintRun, RunOptions};
 use tracing::Span;
@@ -128,6 +128,10 @@ fn build() -> Option<Global> {
         }
     };
     let tracer_provider = SdkTracerProvider::builder()
+        // `Config::default()` is the SDK's own env parser for `OTEL_TRACES_SAMPLER` and
+        // `OTEL_TRACES_SAMPLER_ARG` (including the ratio samplers' argument), so the documented
+        // variables are honoured instead of only the `parentbased_always_on` default.
+        .with_sampler(SdkTraceConfig::default().sampler)
         .with_batch_exporter(span_exporter)
         .with_resource(resource.clone())
         .build();
