@@ -165,7 +165,13 @@ pub(crate) fn run(
     // One span per tool call, so a trace shows which subprocess a slow run waited on and an
     // outbound `TRACEPARENT` names this call rather than the file or engine above it. The span
     // carries the tool and kind only: no path and no output ever reaches an exporter.
-    let span = tracing::info_span!("tool", tool, kind = kind_label(kind), outcome = tracing::field::Empty);
+    let label = tool_label(tool);
+    let span = tracing::info_span!(
+        "tool",
+        tool = label,
+        kind = kind_label(kind),
+        outcome = tracing::field::Empty
+    );
     let _entered = span.enter();
     crate::propagation::inject(command);
     let started = Instant::now();
@@ -183,8 +189,18 @@ pub(crate) fn run(
         Err(_) => "failed",
     };
     span.record("outcome", outcome);
-    crate::telemetry::tool(tool, kind_label(kind), outcome, started.elapsed());
+    crate::telemetry::tool(label, kind_label(kind), outcome, started.elapsed());
     output
+}
+
+/// The tool identity a span or metric may carry: the last path component.
+///
+/// Callers resolve a binary to a path (a pinned download, a configured location), and a path can
+/// contain a home directory. Recording only the final component keeps the attribute bounded and
+/// the privacy rule ("no span or metric carries a file path") true; the full path still starts
+/// the process.
+fn tool_label(tool: &str) -> &str {
+    tool.rsplit(['/', '\\']).find(|part| !part.is_empty()).unwrap_or(tool)
 }
 
 /// The stable label a metrics attribute carries for a tool call kind.
@@ -468,12 +484,93 @@ mod tests {
     #[cfg(unix)]
     fn the_child_sees_the_trace_context_of_the_calling_span() {
         const TRACEPARENT: &str = "00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01";
-        // The provider is process-wide and first-install-wins; this test is its only installer.
+        // The provider is process-wide and first-install-wins. `propagation`'s test installs the
+        // same answer, so whichever test runs first leaves both correct.
         crate::propagation::install(|| Some((TRACEPARENT.to_owned(), None)));
         let dir = tempfile::tempdir().expect("tempdir");
         let tool = script(dir.path(), "traceparent", "printf '%s' \"$TRACEPARENT\"");
         let out = run(&mut Command::new(&tool), "traceparent", None, Budget::PerFile).expect("run");
         assert_eq!(String::from_utf8_lossy(&out.stdout), TRACEPARENT);
+    }
+
+    #[test]
+    fn a_resolved_binary_path_is_reduced_to_its_name() {
+        assert_eq!(tool_label("shellcheck"), "shellcheck");
+        assert_eq!(tool_label("/home/me/.cache/poly/bin/shellcheck"), "shellcheck");
+        assert_eq!(tool_label(r"C:\Users\me\poly\shellcheck.exe"), "shellcheck.exe");
+        // A trailing separator must not yield an empty identity.
+        assert_eq!(tool_label("/opt/poly/bin/"), "bin");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_resolved_binary_path_never_reaches_the_telemetry_event() {
+        use std::sync::{Arc, Mutex};
+
+        use tracing::Subscriber;
+        use tracing::field::{Field, Visit};
+        use tracing_subscriber::Layer;
+        use tracing_subscriber::layer::Context;
+        use tracing_subscriber::prelude::*;
+
+        /// One event's text fields.
+        type EventFields = Vec<(String, String)>;
+
+        /// The text fields of every event on the telemetry target, grouped per event.
+        #[derive(Clone, Default)]
+        struct TelemetryEvents(Arc<Mutex<Vec<EventFields>>>);
+
+        impl<S: Subscriber> Layer<S> for TelemetryEvents {
+            fn on_event(&self, event: &tracing::Event<'_>, _context: Context<'_, S>) {
+                if event.metadata().target() != crate::telemetry::TARGET {
+                    return;
+                }
+                #[derive(Default)]
+                struct Fields(Vec<(String, String)>);
+                impl Visit for Fields {
+                    fn record_str(&mut self, field: &Field, value: &str) {
+                        self.0.push((field.name().to_owned(), value.to_owned()));
+                    }
+                    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+                        self.0.push((field.name().to_owned(), format!("{value:?}")));
+                    }
+                }
+                let mut fields = Fields::default();
+                event.record(&mut fields);
+                // Sibling tests emit events too, so the collector must not panic under a lock.
+                self.0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(fields.0);
+            }
+        }
+
+        let events = TelemetryEvents::default();
+        // Process-wide, not `with_default`: a scoped subscriber is invisible to the callsite
+        // interest cache, and sibling tests emitting this event on other threads would then turn
+        // it off at random. No other test in this binary installs one.
+        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(events.clone()))
+            .expect("the test installs the process subscriber");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tool = script(dir.path(), "poly-privacy-probe", "exit 0");
+        let path = tool.to_str().expect("utf-8 path");
+        run(&mut Command::new(&tool), path, None, Budget::PerFile).expect("run");
+
+        let events = events
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let recorded = events
+            .iter()
+            .flat_map(|event| event.iter())
+            .find(|(name, value)| name == "tool" && value.contains("poly-privacy-probe"))
+            .map(|(_, value)| value.as_str())
+            .expect("the run's event names the tool");
+        assert_eq!(
+            recorded, "poly-privacy-probe",
+            "the event carries the binary name, not its path"
+        );
     }
 
     #[test]
