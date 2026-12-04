@@ -278,6 +278,21 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   a cancelled `fix` could still write. The task body and a blocking call now enter a per-call context, cancel it when
   the task's cancellation or the request's token fires, wait for the run to observe the stop, and a cancelled task
   settles `cancelled`.
+- **A file the native formatter cannot parse is skipped, not failed.** `rustfmt`, `gofmt`, `shfmt`, `zig fmt` and the
+  other native-tool backends reported a syntax error as a run error (exit 2), so a tree holding a deliberately broken
+  test fixture or a template named `.rs` could never format clean. They now decline the file with
+  `source does not parse as <language>`, detected from the line/column position the tool prints for the piped input;
+  a tool that never reached the input — a missing toolchain component, an unknown option, a crash — still fails the
+  file. The `sh` component answers `Declined` for a script its parser rejects, where it used to answer `Unchanged` and
+  report a file no formatter read as checked and clean.
+- **Bytes that are not valid UTF-8 are a skip on the format path, not a run error.** `poly fmt` failed the run (exit
+  2) with `file is not valid UTF-8 …`, so one non-UTF-8 fixture anywhere in a tree made formatting unpassable. The
+  file is now reported as a skip naming the byte offset, charged by `--deny-skips`; `poly lint` keeps its
+  error-severity `invalid-utf8` diagnostic.
+- **`poly fmt` converges on a quoted shell default value.** The `sh` sidecar wrapped `mvdan.cc/sh` 3.14, whose printer
+  re-indented an escaped newline inside `"${VAR:-…}"` by two more spaces on every pass, so `poly fmt` reported
+  "formatting did not settle after 5 passes" on kubernetes' `hack/lib/init.sh`. The sidecar and the host-parity pin
+  move to 3.15, which formats it idempotently; a fixture and an idempotence test now cover the construct.
 - **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
   as a run error (exit 2), so a tree holding a Jinja template named `.py` or a deliberately broken fixture could
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;

@@ -2784,7 +2784,7 @@
             "fix": false,
             "project": false
           },
-          "version": "harper-core-3.2.0+comments1+select1",
+          "version": "harper-core-3.2.0+comments1+select1+stable1",
           "option_keys": [
             {
               "table": "Lint",

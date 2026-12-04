@@ -4,7 +4,7 @@ use super::*;
 /// constant produces maps to `other`, never to a neighbour.
 #[test]
 fn each_skip_reason_maps_to_the_kind_of_the_constant_that_produced_it() {
-    let cases: [(&str, SkipKind); 17] = [
+    let cases: [(&str, SkipKind); 18] = [
         (NO_ENGINE_SKIP, SkipKind::NoEngine),
         (FILTERED_SKIP, SkipKind::Filtered),
         (
@@ -16,6 +16,10 @@ fn each_skip_reason_maps_to_the_kind_of_the_constant_that_produced_it() {
         (GENERATED_SKIP, SkipKind::Generated),
         (super::super::HASH_STAMPED_SKIP, SkipKind::HashStamped),
         (super::super::INVALID_UTF8_SKIP, SkipKind::InvalidUtf8),
+        (
+            "file is not valid UTF-8 at byte 6; text formatting was skipped: 2 byte(s) do not form a valid UTF-8 sequence",
+            SkipKind::InvalidUtf8,
+        ),
         (BINARY_SKIP, SkipKind::Binary),
         ("file too large (11 bytes > 10 bytes)", SkipKind::FileTooLarge),
         (LOCKFILE_SKIP, SkipKind::Lockfile),

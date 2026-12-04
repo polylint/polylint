@@ -41,13 +41,15 @@ DEFAULT_TIMEOUT = 1200
 SKIP_NAMES = {"polylint", "reports", ".worktrees"}
 SKIP_RATIO = 0.20
 SLOW_MS = 2000
-VOLATILE = re.compile(r"elapsed|duration|timing|_ms$|^ms$|cpu", re.I)
+VOLATILE = re.compile(r"elapsed|duration|timing|_ms$|^ms$|cpu", re.IGNORECASE)
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Only the process's own diagnostics can prove a crash. Scanning the report too would match a lint
+# finding that merely mentions a signal or a stack overflow (a test fixture, a spelling suggestion),
+# which made every large corpus look like it had crashed.
 PANIC_PATTERNS = {
     "panic": re.compile(r"panicked at"),
-    "stack-overflow": re.compile(r"stack overflow", re.I),
-    "signal": re.compile(r"SIGABRT|SIGSEGV|SIGBUS|SIGILL|terminated by signal", re.I),
-    "component-lock": re.compile(r"embeds no component lock|incompatible component", re.I),
+    "stack-overflow": re.compile(r"stack overflow", re.IGNORECASE),
+    "signal": re.compile(r"SIGABRT|SIGSEGV|SIGBUS|SIGILL|terminated by signal", re.IGNORECASE),
 }
 HARD_KINDS = {
     "poly-error-exit",
@@ -158,7 +160,7 @@ def time_wrapper() -> list[str]:
 
 
 def parse_rss(text: str) -> float | None:
-    mac = re.search(r"^\s*(\d+)\s+maximum resident set size", text, re.M)
+    mac = re.search(r"^\s*(\d+)\s+maximum resident set size", text, re.MULTILINE)
     if mac:
         return int(mac.group(1)) / 1048576
     gnu = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", text)
@@ -226,7 +228,9 @@ def supports_timings(poly: str) -> bool:
 
 
 def scan_logs(res: RepoResult, run: Run) -> None:
-    text = run.stdout + "\n" + run.stderr
+    # stderr carries the process's own diagnostics; stdout is the report, whose findings may quote
+    # any word at all. ~keep
+    text = run.stderr
     for kind, pattern in PANIC_PATTERNS.items():
         hit = pattern.search(text)
         if hit:
@@ -263,7 +267,15 @@ def check_skips(res: RepoResult, doc: dict) -> None:
     res.checked = summary.get("checked")
     res.skipped = summary.get("skipped")
     skipped = doc.get("skipped") or []
-    generated = sum(1 for s in skipped if "generated" in json.dumps(s).lower())
+    # The skip reason is the only field a check may read: a path is arbitrary text, and one that
+    # happens to contain "component lock" or "generated" must not change what the run skipped. ~keep
+    reasons = [(entry, str(entry.get("reason", "")).lower()) for entry in skipped]
+    lock_skips = [
+        entry for entry, reason in reasons if "component lock" in reason or "incompatible component" in reason
+    ]
+    if lock_skips:
+        res.flag("component-lock", f"{len(lock_skips)} file(s) skipped: {json.dumps(lock_skips[0])[:200]}")
+    generated = sum(1 for _, reason in reasons if "generated" in reason)
     total = (res.checked or 0) + (res.skipped or len(skipped))
     if total and generated / total > SKIP_RATIO:
         res.flag("skip-outlier", f"{generated}/{total} files skipped as generated ({generated / total:.0%})")

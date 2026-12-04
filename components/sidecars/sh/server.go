@@ -141,10 +141,12 @@ func (s *server) formatContent(cfg engineConfig, path string, content []byte) (a
 	}
 	formatted, changed, err := s.format(path, content, formatOptions{indent: indent})
 	if err != nil {
-		// Like the host tool's non-zero exit: a file that does not parse is
-		// left alone, with the reason at debug level.
+		// The parser rejected the file. Report that as a decline, not as
+		// "unchanged": the latter would count a file no formatter read as
+		// checked and clean. The host reports the decline as a charged skip,
+		// the same answer the host `shfmt` path gives a non-zero exit.
 		log := wireLog{Level: logDebug, Target: "poly_sh", Message: err.Error()}
-		return "Unchanged", []wireLog{log}, nil
+		return map[string]any{"Declined": "source does not parse as Shell"}, []wireLog{log}, nil
 	}
 	if !changed {
 		return "Unchanged", nil, nil
