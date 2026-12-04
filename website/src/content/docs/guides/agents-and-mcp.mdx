@@ -121,6 +121,12 @@ first use (unless `--offline` or `[components] install = "never"` forbids it) an
 the component does its work through services the `poly` binary provides, so that binary carries no
 async runtime.
 
+In a build with the `otel` feature, each MCP call exports a `poly.mcp.tool` span. A request whose
+`_meta` carries `traceparent` (and optionally `tracestate`) is exported as a child of that trace in
+the in-process server; a call served by the downloaded `mcp` component exports as a new root until
+trace context crosses the component ABI. See
+[Observability with OpenTelemetry](/polylint/guides/observability/).
+
 ## The four tools
 
 The tools are split along the annotation boundary (ADR 0076): clients grant permissions per tool

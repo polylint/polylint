@@ -5,6 +5,8 @@ description: >-
   facade: one long-lived `Linter`, typed requests, and matchable errors.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
 `poly` is also a library. `polylint-sdk` is the supported embedding surface: a small, documented
 facade over `poly-core`'s runner, with owned typed inputs and a closed error enum. Everything the
 facade does not re-export stays free to change.

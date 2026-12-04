@@ -93,6 +93,7 @@ export default defineConfig({
             { label: "Migrating to the v2 config schema", slug: "guides/migrating-to-v2" },
             { label: "Git hooks", slug: "guides/hooks" },
             { label: "Agents and MCP", slug: "guides/agents-and-mcp" },
+            { label: "Observability with OpenTelemetry", slug: "guides/observability" },
             { label: "Repository trust", slug: "guides/trust" },
             { label: "Embedding polylint", slug: "guides/embedding" },
           ],
