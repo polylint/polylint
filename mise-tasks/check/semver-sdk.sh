@@ -21,7 +21,8 @@ EOF
 fi
 
 command -v cargo-semver-checks >/dev/null 2>&1 || {
-  echo "check:semver-sdk: cargo-semver-checks is not on PATH (mise install it first)" >&2
+  echo "check:semver-sdk: cargo-semver-checks is not on PATH and is not pinned in mise.toml;" >&2
+  echo "  install it (cargo install cargo-semver-checks) before running this check" >&2
   exit 2
 }
 
