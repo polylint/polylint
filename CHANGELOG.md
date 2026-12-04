@@ -259,6 +259,17 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **A file the native formatter cannot parse is skipped, not failed.** `rustfmt`, `gofmt`, `shfmt`, `zig fmt` and the
+  other native-tool backends reported a syntax error as a run error (exit 2), so a tree holding a deliberately broken
+  test fixture or a template named `.rs` could never format clean. They now decline the file with
+  `source does not parse as <language>`, detected from the line/column position the tool prints for the piped input;
+  a tool that never reached the input — a missing toolchain component, an unknown option, a crash — still fails the
+  file. The `sh` component answers `Declined` for a script its parser rejects, where it used to answer `Unchanged` and
+  report a file no formatter read as checked and clean.
+- **Bytes that are not valid UTF-8 are a skip on the format path, not a run error.** `poly fmt` failed the run (exit
+  2) with `file is not valid UTF-8 …`, so one non-UTF-8 fixture anywhere in a tree made formatting unpassable. The
+  file is now reported as a skip naming the byte offset, charged by `--deny-skips`; `poly lint` keeps its
+  error-severity `invalid-utf8` diagnostic.
 - **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
   as a run error (exit 2), so a tree holding a Jinja template named `.py` or a deliberately broken fixture could
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
