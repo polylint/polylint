@@ -645,6 +645,10 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         report::eprint_lint_errors(&run.errors);
     }
     if phase_error.is_some() {
+        // The per-file tier finished even though the whole-project phase did not. Recording its
+        // metrics here keeps a phase failure from erasing the work the run did complete; the
+        // outcome stays `error`, which is what the exit code says.
+        telemetry.finish_lint(&run, "error");
         return ExitCode::from(2);
     }
 
@@ -656,7 +660,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // still reported above; only the verdict changes.
     let verdict = Verdict::of_lint(&run, run_request(&common).max_skips, &gate);
     report_gate(&gate, &run, &verdict);
-    telemetry.finish_lint(&run, verdict_label(&verdict));
+    telemetry.finish_lint(&run, lint_outcome(&verdict, workspace_ok));
     match verdict {
         Verdict::Clean if workspace_ok => ExitCode::SUCCESS,
         // A failing whole-project tool is a finding, like an error-severity diagnostic.
@@ -686,6 +690,15 @@ fn verdict_label(verdict: &Verdict) -> &'static str {
         Verdict::Clean => "clean",
         Verdict::Findings => "findings",
         Verdict::NotVerified(_) => "error",
+    }
+}
+
+/// The outcome a lint run's metric carries. A clean per-file tier whose whole-project phase failed
+/// exits 1, so labelling it `clean` would count a failing CI run as clean.
+fn lint_outcome(verdict: &Verdict, workspace_ok: bool) -> &'static str {
+    match (verdict, workspace_ok) {
+        (Verdict::Clean, false) => "findings",
+        _ => verdict_label(verdict),
     }
 }
 
@@ -867,6 +880,22 @@ mod tests {
 
     fn diag(severity: Severity) -> Diagnostic {
         Diagnostic::new("test", severity, "test finding")
+    }
+
+    #[test]
+    fn a_failing_whole_project_phase_is_not_a_clean_outcome() {
+        assert_eq!(lint_outcome(&Verdict::Clean, true), "clean");
+        assert_eq!(
+            lint_outcome(&Verdict::Clean, false),
+            "findings",
+            "the run exits 1, so its metric must not say clean"
+        );
+        assert_eq!(lint_outcome(&Verdict::Findings, true), "findings");
+        assert_eq!(lint_outcome(&Verdict::Findings, false), "findings");
+        assert_eq!(
+            lint_outcome(&Verdict::NotVerified(vec!["skipped".into()]), true),
+            "error"
+        );
     }
 
     fn result(diagnostics: Vec<Diagnostic>) -> LintResult {
