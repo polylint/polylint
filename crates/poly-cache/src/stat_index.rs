@@ -596,8 +596,8 @@ impl StatIndex {
         if pending.is_empty() && vouched.is_empty() {
             return Ok(());
         }
-        let records = if fingerprint(file) == self.seen {
-            write_records(file, &self.loaded, &self.seed, &pending, &vouched)?
+        let written = if fingerprint(file) == self.seen {
+            write_records(file, &self.loaded, &self.seed, pending, &vouched)?
         } else {
             // Another run replaced the file since it was loaded. Its record for a path this run also
             // judged may carry scopes and segments this run's did not merge (a concurrent `--only`
@@ -610,14 +610,57 @@ impl StatIndex {
                     (path, merged)
                 })
                 .collect();
-            write_records(file, &on_disk, &self.seed, &pending, &vouched)?
+            write_records(file, &on_disk, &self.seed, pending, &vouched)?
         };
-        // `loaded` is the snapshot this index was opened with. A store reused across runs keeps
-        // this instance, so without publishing what was just written a later run would miss every
-        // record the earlier one made.
-        *self.flushed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = records;
+        // Publish only what this flush changed. `loaded` is the snapshot this index was opened
+        // with, which a store reused across runs still answers from; keeping a second full copy
+        // of it here doubled the index's resident set for every run, which is the largest part of
+        // a warm run's memory.
+        *self.flushed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = written;
         Ok(())
     }
+}
+
+/// The number of records in an index body, walking each record's lengths without decoding it.
+///
+/// A malformed tail ends the count, matching [`read_records`]'s "a truncated file is an empty
+/// (or short) index rather than an error".
+fn count_records(mut rest: &[u8]) -> usize {
+    let mut count = 0;
+    while rest.len() >= 93 {
+        let mut cursor = Cursor(rest);
+        let Some(_path) = cursor.id() else { return count };
+        let Some(_scope) = cursor.id() else { return count };
+        let Some(confirmed) = cursor.u8() else { return count };
+        let Some(_) = cursor.take(usize::from(confirmed) * ID_LEN) else {
+            return count;
+        };
+        if cursor.take(ID_LEN + 40 + 2).is_none() {
+            return count;
+        }
+        let Some(segments) = cursor.u16() else { return count };
+        let mut ok = true;
+        for _ in 0..segments {
+            if cursor.take(ID_LEN).is_none() {
+                ok = false;
+                break;
+            }
+            let Some(len) = cursor.u32() else {
+                ok = false;
+                break;
+            };
+            if cursor.take(len as usize).is_none() {
+                ok = false;
+                break;
+            }
+        }
+        if !ok {
+            return count;
+        }
+        count += 1;
+        rest = cursor.0;
+    }
+    count
 }
 
 fn read_records(file: &Path) -> FxHashMap<PathKey, Record> {
@@ -627,9 +670,11 @@ fn read_records(file: &Path) -> FxHashMap<PathKey, Record> {
     let Some(mut rest) = bytes.strip_prefix(MAGIC.as_slice()) else {
         return FxHashMap::default();
     };
-    // A record with one segment is 113 bytes before its payload, so this sizes the
-    // map once instead of rehashing it through every doubling on a large index.
-    let mut records = FxHashMap::with_capacity_and_hasher(rest.len() / 113, Default::default());
+    // Count the records instead of estimating from the file length: a record's payload can be
+    // hundreds of bytes (one per engine with findings), so a size-derived capacity over-reserved
+    // by more than an order of magnitude on a finding-heavy tree — tens of megabytes of empty
+    // buckets held for the whole run.
+    let mut records = FxHashMap::with_capacity_and_hasher(count_records(rest), Default::default());
     while !rest.is_empty() {
         let Some((path, record, after)) = decode(rest) else {
             return FxHashMap::default();
@@ -738,41 +783,71 @@ fn encode(out: &mut Vec<u8>, path: &PathKey, record: &Record, stat: &FileStat) -
 /// stat applied to the record it vouched for — from `base`, else from `seed` —
 /// sorted by path key so the file's bytes depend only on its contents.
 ///
-/// Returns the records written, so the caller can answer later lookups from them instead of
-/// re-reading the file.
+/// Write the merged index and return the records this call changed: a `pending` record, or one a
+/// vouch restamped (including a seed-only record the vouch brought into this checkout's file).
+///
+/// Only those are published back to the caller. The unchanged records still come from the caller's
+/// open-time snapshot, and cloning them into a second map made a flush cost a full extra copy of
+/// the index — on a large tree that is tens of megabytes of resident memory for no reader.
 fn write_records(
     file: &Path,
     base: &FxHashMap<PathKey, Record>,
     seed: &FxHashMap<PathKey, Record>,
-    pending: &FxHashMap<PathKey, Record>,
+    pending: FxHashMap<PathKey, Record>,
     vouched: &FxHashMap<PathKey, Vouch>,
 ) -> anyhow::Result<FxHashMap<PathKey, Record>> {
-    let mut records: FxHashMap<PathKey, Record> = base
-        .iter()
-        .filter(|(path, _)| !pending.contains_key(path))
-        .chain(pending.iter())
-        .map(|(path, record)| (*path, record.clone()))
+    let mut keys: Vec<PathKey> = base
+        .keys()
+        .filter(|path| !pending.contains_key(path))
+        .copied()
         .collect();
-    for (path, vouch) in vouched {
-        if let Some(record) = records.get_mut(path).filter(|record| record.digest == vouch.digest) {
-            record.stat = vouch.stat;
-        } else if !records.contains_key(path)
-            && let Some(record) = seed.get(path).filter(|record| record.digest == vouch.digest)
-        {
-            let record = Record {
-                stat: vouch.stat,
-                ..record.clone()
-            };
-            records.insert(*path, record);
-        }
-    }
-    let mut ordered: Vec<(&PathKey, &Record)> = records.iter().collect();
-    ordered.sort_unstable_by_key(|(path, _)| path.0);
-    let mut out = Vec::with_capacity(HEADER_LEN + ordered.len() * 200);
+    keys.extend(pending.keys().copied());
+    // A seed-only record joins this checkout's file only when a content check vouched for exactly
+    // its bytes; a vouch for different bytes leaves the seed out, as before.
+    keys.extend(vouched.iter().filter_map(|(path, vouch)| {
+        (!pending.contains_key(path) && !base.contains_key(path))
+            .then(|| {
+                seed.get(path)
+                    .filter(|record| record.digest == vouch.digest)
+                    .map(|_| *path)
+            })
+            .flatten()
+    }));
+    keys.sort_unstable_by_key(|path| path.0);
+    keys.dedup();
+
+    let mut pending = pending;
+    let mut written: FxHashMap<PathKey, Record> = FxHashMap::default();
+    let mut out = Vec::with_capacity(HEADER_LEN + keys.len() * 200);
     out.extend_from_slice(MAGIC);
-    for (path, record) in ordered {
-        if encode(&mut out, path, record, &record.stat).is_none() {
+    for path in keys {
+        let mut own = pending.remove(&path);
+        // Encode while the record is borrowed, then keep it only if this flush changed it.
+        let encoded = {
+            let record = own.as_ref().or_else(|| base.get(&path)).or_else(|| seed.get(&path));
+            let Some(record) = record else {
+                continue;
+            };
+            let stat = vouched
+                .get(&path)
+                .filter(|vouch| vouch.digest == record.digest)
+                .map_or(record.stat, |vouch| vouch.stat);
+            (encode(&mut out, &path, record, &stat).is_some(), stat, record.stat)
+        };
+        let (encoded, stat, original) = encoded;
+        if !encoded {
             tracing::debug!("a record exceeded the index encoding limits and was dropped");
+            continue;
+        }
+        if own.is_some() || stat != original {
+            let mut record = own.take().unwrap_or_else(|| {
+                base.get(&path)
+                    .or_else(|| seed.get(&path))
+                    .cloned()
+                    .expect("the record was looked up above")
+            });
+            record.stat = stat;
+            written.insert(path, record);
         }
     }
     let parent = file.parent().unwrap_or_else(|| Path::new("."));
@@ -785,7 +860,7 @@ fn write_records(
     ));
     std::fs::write(&tmp, &out).map_err(|e| anyhow::anyhow!("index write {}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, file).map_err(|e| anyhow::anyhow!("index rename to {}: {e}", file.display()))?;
-    Ok(records)
+    Ok(written)
 }
 
 #[cfg(test)]
