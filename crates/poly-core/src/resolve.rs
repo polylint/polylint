@@ -888,8 +888,17 @@ mod tests {
         let set = ConfigSet::build(std::slice::from_ref(&dart), root_config).unwrap();
 
         let excludes = set.walk_excludes(&dart, &[], true);
-        assert_eq!(globs(&excludes), vec!["**"], "the matcher glob is unchanged");
+        assert_eq!(
+            globs(&excludes),
+            vec!["**", crate::baseline::BASELINE_FILE_NAME],
+            "the re-anchored rule, plus the baseline default exclusion (ADR 0108)"
+        );
         assert_eq!(authored_for(&excludes, "**"), "packages/dart/**");
+        assert_eq!(
+            authored_for(&excludes, crate::baseline::BASELINE_FILE_NAME),
+            crate::baseline::BASELINE_FILE_NAME,
+            "the baseline entry is the default rule, authored verbatim"
+        );
     }
 
     /// A glob pruning an ancestor of the walk root covers the walk root whole.
