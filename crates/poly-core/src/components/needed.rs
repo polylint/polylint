@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use poly_component_index::{Component, ComponentIndex};
 use poly_component_protocol::WireEngineDesc;
-use poly_config::v2::Enable;
+use poly_config::v2::{Enable, EngineTable};
 use poly_engine_api::options::OptionsExt;
 
 use crate::config::{Config, Kind};
@@ -148,6 +148,22 @@ fn selected_by_options<'a>(index: &'a ComponentIndex, options_of: &dyn Fn(&str) 
         .collect()
 }
 
+/// Whether `table` says anything about the engine outside a language layer. An `[engines.<id>]`
+/// table that only narrows one language (`[engines.rumdl.lang.markdown.lint]`) is engine options
+/// for that language, not a request to make the engine's component available to every run: the
+/// language-derived path in [`selected_components`] already selects it when a file of that
+/// language is present. Treating it as an outright naming pulls the whole component into a run
+/// that touches none of its languages — a repository's markdown settings would demand the `web`
+/// component for a run over one Python file.
+fn names_outright(table: &EngineTable) -> bool {
+    table.lang.is_empty()
+        || table.enabled.is_some()
+        || table.lint.is_some()
+        || table.format.is_some()
+        || !table.rules.is_empty()
+        || !table.options.is_empty()
+}
+
 /// Components `config` names outright, whatever the language: the `[components] enable` list
 /// and the components of engines with an explicit `[engines.<id>]` table. An opt-in component
 /// needs `enabled = true`; any other needs the table not to say `false`.
@@ -163,7 +179,7 @@ fn explicit<'a>(index: &'a ComponentIndex, config: &Config) -> BTreeSet<&'a str>
             .map(|engine| engine.options.clone())
             .unwrap_or_default()
     }));
-    for (engine, table) in &config.engines {
+    for (engine, table) in config.engines.iter().filter(|(_, table)| names_outright(table)) {
         let Some(component) = index.component_for_engine(engine) else {
             continue;
         };

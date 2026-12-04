@@ -95,6 +95,7 @@ export default defineConfig({
             { label: "Agents and MCP", slug: "guides/agents-and-mcp" },
             { label: "Repository trust", slug: "guides/trust" },
             { label: "Embedding polylint", slug: "guides/embedding" },
+            { label: "Composing runs with tower", slug: "guides/tower-service" },
           ],
         },
         {

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use poly_component_index::{Component, ComponentIndex, ComponentKind};
 use poly_component_protocol::{WireCapabilities, WireEngineDesc, WireSelection};
-use poly_config::v2::{ComponentsConfig, Enable, EngineTable};
+use poly_config::v2::{ComponentsConfig, Enable, EngineTable, LangTable};
 
 use super::needed::{needed_components, needed_components_with_ancestors};
 use super::{ComponentsReport, MissingComponent, selected_components};
@@ -296,6 +296,61 @@ fn explicit_selections_are_needed_even_when_no_file_matches() {
     );
     let auto = Config::default();
     assert!(needed_components(&index(), &[&auto], &[], &linked, &|_, _| true).is_empty());
+}
+
+/// A repository's `[engines.rumdl.lang.markdown.lint]` table is options for Markdown, not a
+/// request to make the `web` component available to every run. A run over one Python file is not
+/// touched by it, while a run over Markdown still is; a top-level setting names it outright.
+#[test]
+fn a_language_scoped_engine_table_does_not_name_its_component_for_every_language() {
+    let mut index = index();
+    index.components.push(component(
+        "web",
+        "engine-web",
+        false,
+        vec![engine("rumdl", &["markdown"])],
+    ));
+
+    let mut scoped = EngineTable::default();
+    scoped.lang.insert("markdown".into(), LangTable::default());
+    let scoped = Config {
+        engines: BTreeMap::from([("rumdl".to_owned(), scoped)]),
+        ..Config::default()
+    };
+    assert_eq!(
+        names(needed_components(
+            &index,
+            &[&scoped],
+            &[(0, lua())],
+            &linked,
+            &|_, _| true
+        )),
+        ["lua", "everywhere"],
+        "a language layer for markdown must not pull web into a lua run"
+    );
+    assert_eq!(
+        names(needed_components(
+            &index,
+            &[&scoped],
+            &[(0, Language::Markdown)],
+            &linked,
+            &|_, _| true
+        )),
+        ["everywhere", "web"],
+        "the language the table narrows still selects the component"
+    );
+
+    let mut outright = EngineTable::default();
+    outright.options.insert("line_width".into(), toml::Value::Integer(80));
+    let outright = Config {
+        engines: BTreeMap::from([("rumdl".to_owned(), outright)]),
+        ..Config::default()
+    };
+    assert_eq!(
+        names(needed_components(&index, &[&outright], &[], &linked, &|_, _| true)),
+        ["web"],
+        "a top-level engine table still names the component outright"
+    );
 }
 
 #[test]

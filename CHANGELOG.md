@@ -23,6 +23,23 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **A `tower::Service` adapter for runs, `polylint-service` (ADR 0112).** A new optional
+  `crates/polylint-service` crate wraps the SDK's long-lived `Linter` in `tower::Service<RunCall>`,
+  so a Tokio host composes a request timeout, admission control, tracing or retries with
+  `ServiceBuilder`. `RunService::lint` / `RunService::format` map the existing wire request onto
+  `LintRequest` / `FormatRequest` and return today's `RunReply`; `poll_ready` is always ready and
+  each call runs the blocking pipeline on `tokio::task::spawn_blocking` under the caller's span.
+  Dropping the call future — a `tower` timeout or a client disconnect — cancels the run through its
+  `RunControl`, and the guard is disarmed when the run completes, so a finished call is never
+  cancelled and a cancelled call has no reply. Cancellation is cooperative: a timed-out
+  `apply: true` call may keep writing until its next checkpoint, so a retry policy must not wrap
+  one. Concurrency stays a `ConcurrencyLimit` layer in front of the service, and `LoadShed` must
+  sit above that limit to shed anything; the worker budget stays the SDK's `workers`. A wire option
+  the SDK cannot represent (`workspace`, `include_excluded`, `fix_generated`, `show_suppressed`,
+  `unsafe_fixes`, a non-default `install` or `on_missing`) is refused rather than ignored.
+  `poly-core`, `poly-host-services` and `polylint-sdk` gain no `tokio` or `tower` dependency, and
+  the existing `Services` dispatcher and MCP server are unchanged. The crate stays
+  `publish = false` with the rest of the workspace.
 - **Opt-in OpenTelemetry export (`--features otel`).** `poly-cli` gains an `otel` cargo feature, off by default,
   that installs a `tracing-opentelemetry` layer beside the text subscriber and exports traces and metrics over
   OTLP (gRPC or HTTP/protobuf, selected by the standard `OTEL_EXPORTER_OTLP_*_PROTOCOL` variables). Export starts

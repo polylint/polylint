@@ -1,0 +1,293 @@
+[discovery]
+exclude = [
+  "node_modules/**",
+  "target/**",
+  "dist/**",
+  # A generated lockfile is not prose: typos reports every vendored package name
+  # in it, and the quality tier reports its length. pnpm writes these in its own
+  # YAML style, so reformatting them is a loop the next `pnpm install` reverts.
+  "**/package-lock.json",
+  "**/pnpm-lock.yaml",
+  "vendor/**",
+  # Saved real tool output, kept byte-for-byte: golangci.json is two JSON documents, not one.
+  "crates/poly-core/src/engines/catalog_tool/recipe/output/fixtures/**",
+  "**/identify/tags.rs",
+  # Deliberately unformatted shell (and one that does not parse): the sh sidecar's input, with the
+  # host shfmt's output beside it as golden files.
+  "components/sidecars/sh/testdata/**",
+  # Deliberately unformatted Go (and one that does not parse): the go sidecar's input, with gofumpt's
+  # output beside it as golden files.
+  "components/sidecars/go/testdata/**",
+  ".ai-rulez/**",
+  # Everything `ai-rulez generate --plugin` emits. These are generated bundles,
+  # not sources: poly reformatting them and the next generation reverting it is
+  # a loop, and the JS adapter is a template poly's own oxlint rules have no say
+  # over. The set follows `[plugin] runtimes` in .ai-rulez/config.toml.
+  ".claude-plugin/**",
+  ".codex-plugin/**",
+  ".cursor-plugin/**",
+  ".factory-plugin/**",
+  ".opencode/**",
+  ".pi/skills/**",
+  ".pi/prompts/**",
+  "/.pi/mcp.json",
+  "gemini-extension.json",
+  "kimi.plugin.json",
+  "/package.json",
+  "/plugin/**",
+  "skills/**",
+  "commands/**",
+  "agents/**",
+  "crates/*/tests/fixtures/**",
+  "components/crates/*/tests/fixtures/**",
+  "crates/poly-engines-typos/tests/typos.rs",
+  "crates/conformance/corpus/**",
+  "crates/conformance/golden/**",
+  "crates/conformance/docker/**",
+  "crates/poly-catalog/data/**",
+  "crates/*-ffi/include/*.h",
+  "packages/go/include/*.h",
+]
+
+[hooks]
+stages = ["pre-commit"]
+
+# Each file-scoped builtin inherits `[discovery] exclude`; these lists carry only
+# what is specific to the hook.
+[hooks.builtin]
+lint = true
+
+fmt = { exclude = ["crates/*/tests/snapshots/**"] }
+
+commit = { stages = ["commit-msg"] }
+
+file_safety = { exclude = ["crates/poly-cli/src/hooks/checks.rs"] }
+
+cargo = true
+
+[hooks.pre-commit.commands.rust-max-lines]
+run = "mise run hooks:rust-max-lines --max=1000"
+files = "**/*.rs"
+exclude = "**/identify/tags.rs"
+
+[hooks.pre-commit.commands.rustdoc-lint]
+run = "mise run hooks:rustdoc-lint"
+files = "**/*.rs"
+workspace = true
+# The task runs `cargo doc --workspace`, which takes cargo's build-directory
+# lock — poly cannot see inside a task, so the set is named here.
+serial = "cargo"
+
+# The components/ workspace is excluded from the root cargo workspace, so `[hooks.builtin] cargo` (which has no
+# manifest option) never sees it. These run its clippy, cargo-deny and rustdoc gates; sort and machete are not
+# mirrored. Each runs only when a file under components/ is staged.
+[hooks.pre-commit.commands.components-clippy]
+run = "mise run hooks:components-check clippy"
+files = "components/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.components-deny]
+run = "mise run hooks:components-check deny"
+files = "components/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.components-rustdoc]
+run = "mise run hooks:components-check rustdoc"
+files = "components/**/*.rs"
+workspace = true
+serial = "cargo"
+
+# The same gates for components-pyrefly/, the pyrefly workspace (jemalloc 0.7 cannot share components/'s lockfile).
+[hooks.pre-commit.commands.pyrefly-clippy]
+run = "mise run hooks:components-check clippy pyrefly"
+files = "components-pyrefly/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.pyrefly-deny]
+run = "mise run hooks:components-check deny pyrefly"
+files = "components-pyrefly/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.pyrefly-rustdoc]
+run = "mise run hooks:components-check rustdoc pyrefly"
+files = "components-pyrefly/**/*.rs"
+workspace = true
+serial = "cargo"
+
+# The same gates for components-r/, the R workspace (air and jarl pin a biome revision of their own).
+[hooks.pre-commit.commands.r-clippy]
+run = "mise run hooks:components-check clippy r"
+files = "components-r/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.r-deny]
+run = "mise run hooks:components-check deny r"
+files = "components-r/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.r-rustdoc]
+run = "mise run hooks:components-check rustdoc r"
+files = "components-r/**/*.rs"
+workspace = true
+serial = "cargo"
+
+# The same gates for components-secrets/, the secret-scanning workspace (kingfisher's native vectorscan build stays
+# out of every other lockfile).
+[hooks.pre-commit.commands.secrets-clippy]
+run = "mise run hooks:components-check clippy secrets"
+files = "components-secrets/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.secrets-deny]
+run = "mise run hooks:components-check deny secrets"
+files = "components-secrets/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.secrets-rustdoc]
+run = "mise run hooks:components-check rustdoc secrets"
+files = "components-secrets/**/*.rs"
+workspace = true
+serial = "cargo"
+
+# The same gates for components-tsrs/, the TypeScript type-checking workspace (tsrs's exact ICU pins cannot share a
+# lockfile with the SQL engine's dependencies).
+[hooks.pre-commit.commands.tsrs-clippy]
+run = "mise run hooks:components-check clippy tsrs"
+files = "components-tsrs/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.tsrs-deny]
+run = "mise run hooks:components-check deny tsrs"
+files = "components-tsrs/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.tsrs-rustdoc]
+run = "mise run hooks:components-check rustdoc tsrs"
+files = "components-tsrs/**/*.rs"
+workspace = true
+serial = "cargo"
+
+# components/, components-pyrefly/, components-secrets/ and components-tsrs/ build the root crates by path, so a
+# dependency change in one of them stales their Cargo.lock without touching either directory; CI's --locked builds
+# then fail.
+[hooks.pre-commit.commands.components-lock]
+run = "mise run check:components-lock"
+files = [
+  "crates/*/Cargo.toml",
+  "Cargo.lock",
+  "components/**/Cargo.toml",
+  "components/Cargo.lock",
+  "components-pyrefly/**/Cargo.toml",
+  "components-pyrefly/Cargo.lock",
+  "components-r/**/Cargo.toml",
+  "components-r/Cargo.lock",
+  "components-secrets/**/Cargo.toml",
+  "components-secrets/Cargo.lock",
+  "components-tsrs/**/Cargo.toml",
+  "components-tsrs/Cargo.lock",
+]
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.no-git-deps]
+run = "mise run check:deps"
+files = ["Cargo.lock", "deny.toml"]
+workspace = true
+
+[lint.typos]
+enabled = true
+
+[lint.python.typos]
+extend_ignore_words = ["certifi"]
+
+[lint.toml.typos]
+extend_ignore_words = ["certifi", "markdwon", "restructredtext", "brightscripter", "teh", "inh", "tha"]
+
+[lint.markdown.typos]
+extend_ignore_words = ["markdwon", "restructredtext", "brightscripter"]
+
+# fixtures in their `#[cfg(test)]` modules (e.g. `_typos.toml` sample dicts).
+[lint.rust.typos]
+extend_ignore_words = ["teh", "inh", "te", "tha"]
+extend_exclude = ["crates/poly-engines-typos/tests/typos.rs"]
+
+[lint.markdown.rumdl]
+disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
+
+[lint.uncomment]
+enabled = true
+remove_todos = false
+remove_fixme = false
+remove_docs = false
+use_default_ignores = true
+preserve_patterns = [
+  "SAFETY",
+  "HACK",
+  "WORKAROUND",
+  "NOTE",
+  "Copyright",
+  "Licensed",
+  "License",
+  "SPDX",
+  "Apache",
+  "MIT",
+  "WITHOUT WARRANTIES",
+  "limitations under the License",
+  "copyright",
+  "licensed",
+  "license",
+  "apache",
+  "you may not use this file except in compliance",
+  "You may obtain a copy of the License",
+  "you may obtain a copy of the license",
+  "http://www.apache.org/licenses/LICENSE-2.0",
+  "http://www.apache.org/licenses/license-2.0",
+  "Unless required by applicable law",
+  "unless required by applicable law",
+  "distributed under the License",
+  "distributed under the license",
+  "AS IS",
+  "as is",
+  "without warranties",
+  "specific language governing permissions",
+  "limitations under the license",
+]
+[fmt.markdown.rumdl]
+disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
+
+[per-file-ignores]
+"e2e/**" = ["comment", "doc-comment"]
+"**/e2e/**" = ["comment", "doc-comment"]
+"test_apps/**" = ["comment", "doc-comment"]
+"**/test_apps/**" = ["comment", "doc-comment"]
+"docs/assets/**" = ["comment", "doc-comment"]
+"**/generated/**" = ["comment", "doc-comment"]
+"**/*.generated.*" = ["comment", "doc-comment"]
+"**/*.g.*" = ["comment", "doc-comment"]
+"**/*.freezed.*" = ["comment", "doc-comment"]
+"crates/*-ffi/include/*.h" = ["comment", "doc-comment"]
+"packages/go/include/*.h" = ["comment", "doc-comment"]
+"Package.swift" = ["comment", "doc-comment"]
+"crates/poly-engines-misc/src/dockerfile.rs" = ["comment", "doc-comment"]
+"crates/poly-engines-misc/tests/dockerfile.rs" = ["comment", "doc-comment"]
+[[hooks.sources]]
+id = "ai-rulez"
+git = "https://github.com/Goldziher/ai-rulez.git"
+revision = "v5"
+hooks = ["ai-rulez-validate", "ai-rulez-plugin-verify"]
+
+# The Go sidecars run golangci-lint (govet, staticcheck, errcheck, gosec: components/sidecars/*/.golangci.yml)
+# beside poly's own gofmt, so the hooks gate them like CI's `mise run sidecar:check`. The tool is installed by mise
+# (see mise.toml); a machine without it gets a warning, not an error.
+[tools.golangci-lint]
+enabled = true

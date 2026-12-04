@@ -21,7 +21,7 @@ pub mod workspace_coverage;
 mod workspace_guard;
 
 pub use poly_frontend_api::ServiceCaller;
-pub use services::{ComponentsProvider, Services};
+pub use services::{ComponentsProvider, Services, format_reply, lint_reply};
 pub use workspace_guard::WorkspaceGuard;
 
 /// Loading a config installs the repository's `poly.lock` into process-global state, so the
