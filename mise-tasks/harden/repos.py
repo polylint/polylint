@@ -43,11 +43,13 @@ SKIP_RATIO = 0.20
 SLOW_MS = 2000
 VOLATILE = re.compile(r"elapsed|duration|timing|_ms$|^ms$|cpu", re.I)
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# Only the process's own diagnostics can prove a crash. Scanning the report too would match a lint
+# finding that merely mentions a signal or a stack overflow (a test fixture, a spelling suggestion),
+# which made every large corpus look like it had crashed.
 PANIC_PATTERNS = {
     "panic": re.compile(r"panicked at"),
     "stack-overflow": re.compile(r"stack overflow", re.I),
     "signal": re.compile(r"SIGABRT|SIGSEGV|SIGBUS|SIGILL|terminated by signal", re.I),
-    "component-lock": re.compile(r"embeds no component lock|incompatible component", re.I),
 }
 HARD_KINDS = {
     "poly-error-exit",
@@ -226,7 +228,9 @@ def supports_timings(poly: str) -> bool:
 
 
 def scan_logs(res: RepoResult, run: Run) -> None:
-    text = run.stdout + "\n" + run.stderr
+    # stderr carries the process's own diagnostics; stdout is the report, whose findings may quote
+    # any word at all. ~keep
+    text = run.stderr
     for kind, pattern in PANIC_PATTERNS.items():
         hit = pattern.search(text)
         if hit:
@@ -263,6 +267,13 @@ def check_skips(res: RepoResult, doc: dict) -> None:
     res.checked = summary.get("checked")
     res.skipped = summary.get("skipped")
     skipped = doc.get("skipped") or []
+    lock_skips = [
+        entry
+        for entry in skipped
+        if "component lock" in json.dumps(entry).lower() or "incompatible component" in json.dumps(entry).lower()
+    ]
+    if lock_skips:
+        res.flag("component-lock", f"{len(lock_skips)} file(s) skipped: {json.dumps(lock_skips[0])[:200]}")
     generated = sum(1 for s in skipped if "generated" in json.dumps(s).lower())
     total = (res.checked or 0) + (res.skipped or len(skipped))
     if total and generated / total > SKIP_RATIO:
