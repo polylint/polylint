@@ -333,6 +333,10 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **`--changed-since` and `--report-scope` resolve paths on Windows.** Both key their map by the path
+  `git` reports, while the caller looks a file up by its canonicalized path; Windows canonicalization adds
+  the `\\?\` prefix, so `--changed-since` fell back to absolute paths and every `--report-scope` finding counted
+  as outside the change. The repository top is canonicalized once, where those maps are built.
 - **A run whose only engine table is language-scoped no longer demands that engine's component.** The v2 loader
   materializes `[engines.rumdl.lang.markdown]` as a language layer, and the plan read any `[engines.X]` table as
   naming X's component for every run, so a lone Python file demanded the web component. Only a top-level table,

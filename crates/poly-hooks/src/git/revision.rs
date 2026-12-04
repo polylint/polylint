@@ -114,7 +114,11 @@ pub(super) fn repository_top(root: &Path) -> Result<PathBuf, Error> {
     }
     let raw = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
     let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
-    Ok(path_from_git_bytes(raw)?)
+    let top = path_from_git_bytes(raw)?;
+    // Callers compare these keys against `Path::canonicalize()` — the CLI resolves its working
+    // directory that way — and Windows canonicalization prefixes `\\?\`, which `git` does not.
+    // Normalize once here so a lookup by the canonical path never misses.
+    Ok(top.canonicalize().unwrap_or(top))
 }
 
 /// Whether `rev` and `to` share a merge base.
