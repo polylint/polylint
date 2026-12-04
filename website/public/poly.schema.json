@@ -25,11 +25,14 @@
           "type": "object",
           "description": "Backends that handle python files.",
           "properties": {
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
             "ruff": {
               "$ref": "#/$defs/lint_ruff"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -40,11 +43,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -53,8 +53,14 @@
           "type": "object",
           "description": "Backends that handle javascript files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "oxc": {
+              "$ref": "#/$defs/lint_oxc"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -65,14 +71,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "oxc": {
-              "$ref": "#/$defs/lint_oxc"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -81,8 +81,14 @@
           "type": "object",
           "description": "Backends that handle typescript files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "oxc": {
+              "$ref": "#/$defs/lint_oxc"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -93,14 +99,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "oxc": {
-              "$ref": "#/$defs/lint_oxc"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -109,8 +109,14 @@
           "type": "object",
           "description": "Backends that handle jsx files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "oxc": {
+              "$ref": "#/$defs/lint_oxc"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -121,14 +127,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "oxc": {
-              "$ref": "#/$defs/lint_oxc"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -137,8 +137,14 @@
           "type": "object",
           "description": "Backends that handle tsx files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "oxc": {
+              "$ref": "#/$defs/lint_oxc"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -149,14 +155,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "oxc": {
-              "$ref": "#/$defs/lint_oxc"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -165,11 +165,14 @@
           "type": "object",
           "description": "Backends that handle json files.",
           "properties": {
-            "jsonschema": {
-              "$ref": "#/$defs/lint_jsonschema"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "oxc": {
+              "$ref": "#/$defs/lint_oxc"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -180,14 +183,11 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
+            "jsonschema": {
+              "$ref": "#/$defs/lint_jsonschema"
             },
-            "oxc": {
-              "$ref": "#/$defs/lint_oxc"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -196,21 +196,6 @@
           "type": "object",
           "description": "Backends that handle jsonc files.",
           "properties": {
-            "jsonschema": {
-              "$ref": "#/$defs/lint_jsonschema"
-            },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
-            },
-            "typos": {
-              "$ref": "#/$defs/lint_typos"
-            },
-            "astgrep": {
-              "$ref": "#/$defs/lint_astgrep"
-            },
-            "uncomment": {
-              "$ref": "#/$defs/lint_uncomment"
-            },
             "quality": {
               "$ref": "#/$defs/lint_quality"
             },
@@ -219,19 +204,6 @@
             },
             "secrets": {
               "$ref": "#/$defs/lint_secrets"
-            }
-          },
-          "additionalProperties": true
-        },
-        "yaml": {
-          "type": "object",
-          "description": "Backends that handle yaml files.",
-          "properties": {
-            "jsonschema": {
-              "$ref": "#/$defs/lint_jsonschema"
-            },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -242,6 +214,19 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
+            "jsonschema": {
+              "$ref": "#/$defs/lint_jsonschema"
+            },
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
+            }
+          },
+          "additionalProperties": true
+        },
+        "yaml": {
+          "type": "object",
+          "description": "Backends that handle yaml files.",
+          "properties": {
             "quality": {
               "$ref": "#/$defs/lint_quality"
             },
@@ -250,6 +235,21 @@
             },
             "secrets": {
               "$ref": "#/$defs/lint_secrets"
+            },
+            "typos": {
+              "$ref": "#/$defs/lint_typos"
+            },
+            "astgrep": {
+              "$ref": "#/$defs/lint_astgrep"
+            },
+            "uncomment": {
+              "$ref": "#/$defs/lint_uncomment"
+            },
+            "jsonschema": {
+              "$ref": "#/$defs/lint_jsonschema"
+            },
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -261,21 +261,6 @@
             "polyconfig": {
               "$ref": "#/$defs/lint_polyconfig"
             },
-            "jsonschema": {
-              "$ref": "#/$defs/lint_jsonschema"
-            },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
-            },
-            "typos": {
-              "$ref": "#/$defs/lint_typos"
-            },
-            "astgrep": {
-              "$ref": "#/$defs/lint_astgrep"
-            },
-            "uncomment": {
-              "$ref": "#/$defs/lint_uncomment"
-            },
             "quality": {
               "$ref": "#/$defs/lint_quality"
             },
@@ -284,16 +269,6 @@
             },
             "secrets": {
               "$ref": "#/$defs/lint_secrets"
-            }
-          },
-          "additionalProperties": true
-        },
-        "markdown": {
-          "type": "object",
-          "description": "Backends that handle markdown files.",
-          "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -304,6 +279,19 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
+            "jsonschema": {
+              "$ref": "#/$defs/lint_jsonschema"
+            },
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
+            }
+          },
+          "additionalProperties": true
+        },
+        "markdown": {
+          "type": "object",
+          "description": "Backends that handle markdown files.",
+          "properties": {
             "quality": {
               "$ref": "#/$defs/lint_quality"
             },
@@ -315,6 +303,18 @@
             },
             "secrets": {
               "$ref": "#/$defs/lint_secrets"
+            },
+            "typos": {
+              "$ref": "#/$defs/lint_typos"
+            },
+            "astgrep": {
+              "$ref": "#/$defs/lint_astgrep"
+            },
+            "uncomment": {
+              "$ref": "#/$defs/lint_uncomment"
+            },
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -323,18 +323,6 @@
           "type": "object",
           "description": "Backends that handle mdx files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
-            },
-            "typos": {
-              "$ref": "#/$defs/lint_typos"
-            },
-            "astgrep": {
-              "$ref": "#/$defs/lint_astgrep"
-            },
-            "uncomment": {
-              "$ref": "#/$defs/lint_uncomment"
-            },
             "quality": {
               "$ref": "#/$defs/lint_quality"
             },
@@ -343,6 +331,18 @@
             },
             "secrets": {
               "$ref": "#/$defs/lint_secrets"
+            },
+            "typos": {
+              "$ref": "#/$defs/lint_typos"
+            },
+            "astgrep": {
+              "$ref": "#/$defs/lint_astgrep"
+            },
+            "uncomment": {
+              "$ref": "#/$defs/lint_uncomment"
+            },
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -351,11 +351,14 @@
           "type": "object",
           "description": "Backends that handle sql files.",
           "properties": {
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
+            },
             "sqruff": {
               "$ref": "#/$defs/lint_sqruff"
-            },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -366,11 +369,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -379,8 +379,14 @@
           "type": "object",
           "description": "Backends that handle css files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
+            },
+            "biome": {
+              "$ref": "#/$defs/lint_biome"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -391,14 +397,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
-            },
-            "biome": {
-              "$ref": "#/$defs/lint_biome"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -407,8 +407,14 @@
           "type": "object",
           "description": "Backends that handle scss files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
+            },
+            "biome": {
+              "$ref": "#/$defs/lint_biome"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -419,14 +425,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
-            },
-            "biome": {
-              "$ref": "#/$defs/lint_biome"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -435,8 +435,11 @@
           "type": "object",
           "description": "Backends that handle less files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -447,11 +450,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -460,8 +460,11 @@
           "type": "object",
           "description": "Backends that handle html files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -472,11 +475,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -485,8 +485,11 @@
           "type": "object",
           "description": "Backends that handle vue files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -497,11 +500,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -510,8 +510,11 @@
           "type": "object",
           "description": "Backends that handle svelte files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -522,11 +525,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -535,8 +535,11 @@
           "type": "object",
           "description": "Backends that handle astro files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -547,11 +550,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -560,8 +560,11 @@
           "type": "object",
           "description": "Backends that handle angular files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -572,11 +575,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -585,8 +585,11 @@
           "type": "object",
           "description": "Backends that handle jinja files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -597,11 +600,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -610,8 +610,11 @@
           "type": "object",
           "description": "Backends that handle vento files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -622,11 +625,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -635,8 +635,11 @@
           "type": "object",
           "description": "Backends that handle mustache files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -647,11 +650,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -660,8 +660,11 @@
           "type": "object",
           "description": "Backends that handle xml files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -672,11 +675,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -685,21 +685,6 @@
           "type": "object",
           "description": "Backends that handle graphql files.",
           "properties": {
-            "graphql": {
-              "$ref": "#/$defs/lint_graphql"
-            },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
-            },
-            "typos": {
-              "$ref": "#/$defs/lint_typos"
-            },
-            "astgrep": {
-              "$ref": "#/$defs/lint_astgrep"
-            },
-            "uncomment": {
-              "$ref": "#/$defs/lint_uncomment"
-            },
             "quality": {
               "$ref": "#/$defs/lint_quality"
             },
@@ -708,6 +693,21 @@
             },
             "biome": {
               "$ref": "#/$defs/lint_biome"
+            },
+            "typos": {
+              "$ref": "#/$defs/lint_typos"
+            },
+            "astgrep": {
+              "$ref": "#/$defs/lint_astgrep"
+            },
+            "uncomment": {
+              "$ref": "#/$defs/lint_uncomment"
+            },
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
+            },
+            "graphql": {
+              "$ref": "#/$defs/lint_graphql"
             }
           },
           "additionalProperties": true
@@ -716,11 +716,11 @@
           "type": "object",
           "description": "Backends that handle hcl files.",
           "properties": {
-            "hcl": {
-              "$ref": "#/$defs/lint_hcl"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -731,11 +731,11 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "hcl": {
+              "$ref": "#/$defs/lint_hcl"
             }
           },
           "additionalProperties": true
@@ -744,8 +744,11 @@
           "type": "object",
           "description": "Backends that handle nix files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -756,11 +759,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -772,8 +772,11 @@
             "shellcheck": {
               "$ref": "#/$defs/lint_shellcheck"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -784,11 +787,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -797,11 +797,11 @@
           "type": "object",
           "description": "Backends that handle dockerfile files.",
           "properties": {
-            "dockerfile": {
-              "$ref": "#/$defs/lint_dockerfile"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -812,11 +812,11 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "dockerfile": {
+              "$ref": "#/$defs/lint_dockerfile"
             }
           },
           "additionalProperties": true
@@ -825,8 +825,11 @@
           "type": "object",
           "description": "Backends that handle go files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -837,11 +840,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -850,8 +850,11 @@
           "type": "object",
           "description": "Backends that handle java files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -862,11 +865,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -875,8 +875,11 @@
           "type": "object",
           "description": "Backends that handle kotlin files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -887,11 +890,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -900,8 +900,11 @@
           "type": "object",
           "description": "Backends that handle ruby files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -912,11 +915,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -925,11 +925,14 @@
           "type": "object",
           "description": "Backends that handle php files.",
           "properties": {
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
+            },
             "mago": {
               "$ref": "#/$defs/lint_mago"
-            },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -940,11 +943,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -953,18 +953,6 @@
           "type": "object",
           "description": "Backends that handle r files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
-            },
-            "typos": {
-              "$ref": "#/$defs/lint_typos"
-            },
-            "astgrep": {
-              "$ref": "#/$defs/lint_astgrep"
-            },
-            "uncomment": {
-              "$ref": "#/$defs/lint_uncomment"
-            },
             "quality": {
               "$ref": "#/$defs/lint_quality"
             },
@@ -973,6 +961,18 @@
             },
             "jarl": {
               "$ref": "#/$defs/lint_jarl"
+            },
+            "typos": {
+              "$ref": "#/$defs/lint_typos"
+            },
+            "astgrep": {
+              "$ref": "#/$defs/lint_astgrep"
+            },
+            "uncomment": {
+              "$ref": "#/$defs/lint_uncomment"
+            },
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -981,8 +981,11 @@
           "type": "object",
           "description": "Backends that handle elixir files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -993,11 +996,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1006,8 +1006,11 @@
           "type": "object",
           "description": "Backends that handle c files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1018,11 +1021,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1031,8 +1031,11 @@
           "type": "object",
           "description": "Backends that handle cpp files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1043,11 +1046,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1056,8 +1056,11 @@
           "type": "object",
           "description": "Backends that handle rust files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1068,11 +1071,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1081,8 +1081,11 @@
           "type": "object",
           "description": "Backends that handle proto files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1093,11 +1096,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1106,8 +1106,11 @@
           "type": "object",
           "description": "Backends that handle zig files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1118,11 +1121,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1131,8 +1131,11 @@
           "type": "object",
           "description": "Backends that handle swift files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1143,11 +1146,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1156,8 +1156,11 @@
           "type": "object",
           "description": "Backends that handle dart files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1168,11 +1171,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1181,8 +1181,11 @@
           "type": "object",
           "description": "Backends that handle gleam files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1193,11 +1196,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1206,8 +1206,11 @@
           "type": "object",
           "description": "Backends that handle csharp files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1218,11 +1221,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1231,11 +1231,11 @@
           "type": "object",
           "description": "Backends that handle dotenv files.",
           "properties": {
-            "dotenv": {
-              "$ref": "#/$defs/lint_dotenv"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1246,11 +1246,11 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "dotenv": {
+              "$ref": "#/$defs/lint_dotenv"
             }
           },
           "additionalProperties": true
@@ -1259,11 +1259,11 @@
           "type": "object",
           "description": "Backends that handle ini files.",
           "properties": {
-            "ini": {
-              "$ref": "#/$defs/lint_ini"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1274,11 +1274,11 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "ini": {
+              "$ref": "#/$defs/lint_ini"
             }
           },
           "additionalProperties": true
@@ -1287,8 +1287,11 @@
           "type": "object",
           "description": "Backends that handle typst files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1299,11 +1302,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1312,8 +1312,11 @@
           "type": "object",
           "description": "Backends that handle latex files.",
           "properties": {
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
+            },
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1324,11 +1327,8 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
-            },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             }
           },
           "additionalProperties": true
@@ -1337,11 +1337,11 @@
           "type": "object",
           "description": "Backends that handle lua files.",
           "properties": {
-            "selene": {
-              "$ref": "#/$defs/lint_selene"
+            "quality": {
+              "$ref": "#/$defs/lint_quality"
             },
-            "harper": {
-              "$ref": "#/$defs/lint_harper"
+            "secrets": {
+              "$ref": "#/$defs/lint_secrets"
             },
             "typos": {
               "$ref": "#/$defs/lint_typos"
@@ -1352,17 +1352,20 @@
             "uncomment": {
               "$ref": "#/$defs/lint_uncomment"
             },
-            "quality": {
-              "$ref": "#/$defs/lint_quality"
+            "harper": {
+              "$ref": "#/$defs/lint_harper"
             },
-            "secrets": {
-              "$ref": "#/$defs/lint_secrets"
+            "selene": {
+              "$ref": "#/$defs/lint_selene"
             }
           },
           "additionalProperties": true
         },
-        "harper": {
-          "$ref": "#/$defs/lint_cross_harper"
+        "quality": {
+          "$ref": "#/$defs/lint_cross_quality"
+        },
+        "secrets": {
+          "$ref": "#/$defs/lint_cross_secrets"
         },
         "typos": {
           "$ref": "#/$defs/lint_cross_typos"
@@ -1373,11 +1376,8 @@
         "uncomment": {
           "$ref": "#/$defs/lint_cross_uncomment"
         },
-        "quality": {
-          "$ref": "#/$defs/lint_cross_quality"
-        },
-        "secrets": {
-          "$ref": "#/$defs/lint_cross_secrets"
+        "harper": {
+          "$ref": "#/$defs/lint_cross_harper"
         }
       },
       "additionalProperties": true
@@ -3676,8 +3676,104 @@
       ]
     },
     "ComponentIsolationMode": {
-      "description": "`\"in-process\"` (load the library into poly) or `\"process\"` (run the component's executable form as a child process).",
-      "enum": ["in-process", "process"]
+      "description": "How a component's code runs: inside the poly process (the default), or in a child process.\n\nA dylib component has no executable form, so `process` reports it through `on_missing` rather\nthan loading it in-process; a sidecar component (`kind = \"sidecar\"`) is an executable and runs\nas a child in either mode (ADR 0045, ADR 0111).",
+      "oneOf": [
+        {
+          "description": "Load the component's library into the poly process (today's default).",
+          "type": "string",
+          "const": "in-process"
+        },
+        {
+          "description": "Run the component's executable form as a child process, talking alef's framed stdio.",
+          "type": "string",
+          "const": "process"
+        }
+      ]
+    },
+    "lint_quality": {
+      "type": "object",
+      "properties": {
+        "cyclomatic_complexity": {
+          "type": "boolean"
+        },
+        "cyclomatic_complexity_max": {
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "file_too_long": {
+          "type": "boolean"
+        },
+        "file_too_long_lines": {
+          "type": "integer"
+        },
+        "forbid_test_files": {
+          "type": "boolean"
+        },
+        "function_too_long": {
+          "type": "boolean"
+        },
+        "function_too_long_lines": {
+          "type": "integer"
+        },
+        "indent_width": {
+          "type": "integer"
+        },
+        "law_of_demeter": {
+          "type": "boolean"
+        },
+        "law_of_demeter_depth": {
+          "type": "integer"
+        },
+        "lazy_ignore": {
+          "type": "boolean"
+        },
+        "magic_number": {
+          "type": "boolean"
+        },
+        "magic_number_allow": {
+          "type": "array"
+        },
+        "max_parse_bytes": {
+          "type": "integer"
+        },
+        "nesting_too_deep": {
+          "type": "boolean"
+        },
+        "nesting_too_deep_depth": {
+          "type": "integer"
+        },
+        "rules": {
+          "oneOf": [
+            {
+              "type": "array"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        },
+        "test_file_patterns": {
+          "type": "array"
+        },
+        "too_many_parameters": {
+          "type": "boolean"
+        },
+        "too_many_parameters_count": {
+          "type": "integer"
+        },
+        "type_too_long": {
+          "type": "boolean"
+        },
+        "type_too_long_lines": {
+          "type": "integer"
+        },
+        "uncollected_test_file": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
     },
     "lint_ruff": {
       "type": "object",
@@ -4108,26 +4204,11 @@
       },
       "additionalProperties": true
     },
-    "lint_harper": {
+    "lint_secrets": {
       "type": "object",
       "properties": {
-        "comments": {
-          "type": "boolean"
-        },
-        "dialect": {
-          "type": "string"
-        },
-        "dictionary": {
-          "type": "array"
-        },
         "enabled": {
           "type": "boolean"
-        },
-        "extend_select": {
-          "type": "array"
-        },
-        "ignore": {
-          "type": "array"
         },
         "indent_width": {
           "type": "integer"
@@ -4141,9 +4222,6 @@
               "type": "object"
             }
           ]
-        },
-        "select": {
-          "type": "array"
         }
       },
       "additionalProperties": true
@@ -4253,96 +4331,26 @@
       },
       "additionalProperties": true
     },
-    "lint_quality": {
+    "lint_harper": {
       "type": "object",
       "properties": {
-        "cyclomatic_complexity": {
+        "comments": {
           "type": "boolean"
         },
-        "cyclomatic_complexity_max": {
-          "type": "integer"
+        "dialect": {
+          "type": "string"
+        },
+        "dictionary": {
+          "type": "array"
         },
         "enabled": {
           "type": "boolean"
         },
-        "file_too_long": {
-          "type": "boolean"
-        },
-        "file_too_long_lines": {
-          "type": "integer"
-        },
-        "forbid_test_files": {
-          "type": "boolean"
-        },
-        "function_too_long": {
-          "type": "boolean"
-        },
-        "function_too_long_lines": {
-          "type": "integer"
-        },
-        "indent_width": {
-          "type": "integer"
-        },
-        "law_of_demeter": {
-          "type": "boolean"
-        },
-        "law_of_demeter_depth": {
-          "type": "integer"
-        },
-        "lazy_ignore": {
-          "type": "boolean"
-        },
-        "magic_number": {
-          "type": "boolean"
-        },
-        "magic_number_allow": {
+        "extend_select": {
           "type": "array"
         },
-        "max_parse_bytes": {
-          "type": "integer"
-        },
-        "nesting_too_deep": {
-          "type": "boolean"
-        },
-        "nesting_too_deep_depth": {
-          "type": "integer"
-        },
-        "rules": {
-          "oneOf": [
-            {
-              "type": "array"
-            },
-            {
-              "type": "object"
-            }
-          ]
-        },
-        "test_file_patterns": {
+        "ignore": {
           "type": "array"
-        },
-        "too_many_parameters": {
-          "type": "boolean"
-        },
-        "too_many_parameters_count": {
-          "type": "integer"
-        },
-        "type_too_long": {
-          "type": "boolean"
-        },
-        "type_too_long_lines": {
-          "type": "integer"
-        },
-        "uncollected_test_file": {
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": true
-    },
-    "lint_secrets": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
         },
         "indent_width": {
           "type": "integer"
@@ -4356,6 +4364,9 @@
               "type": "object"
             }
           ]
+        },
+        "select": {
+          "type": "array"
         }
       },
       "additionalProperties": true
@@ -4946,39 +4957,83 @@
       },
       "additionalProperties": true
     },
-    "lint_cross_harper": {
+    "lint_cross_quality": {
       "type": "object",
       "properties": {
-        "comments": {
+        "cyclomatic_complexity": {
           "type": "boolean"
         },
-        "dialect": {
-          "type": "string"
-        },
-        "dictionary": {
-          "type": "array"
+        "cyclomatic_complexity_max": {
+          "type": "integer"
         },
         "enabled": {
           "type": "boolean"
         },
-        "extend_select": {
+        "file_too_long": {
+          "type": "boolean"
+        },
+        "file_too_long_lines": {
+          "type": "integer"
+        },
+        "forbid_test_files": {
+          "type": "boolean"
+        },
+        "function_too_long": {
+          "type": "boolean"
+        },
+        "function_too_long_lines": {
+          "type": "integer"
+        },
+        "law_of_demeter": {
+          "type": "boolean"
+        },
+        "law_of_demeter_depth": {
+          "type": "integer"
+        },
+        "lazy_ignore": {
+          "type": "boolean"
+        },
+        "magic_number": {
+          "type": "boolean"
+        },
+        "magic_number_allow": {
           "type": "array"
         },
-        "ignore": {
+        "max_parse_bytes": {
+          "type": "integer"
+        },
+        "nesting_too_deep": {
+          "type": "boolean"
+        },
+        "nesting_too_deep_depth": {
+          "type": "integer"
+        },
+        "test_file_patterns": {
           "type": "array"
         },
-        "rules": {
-          "oneOf": [
-            {
-              "type": "array"
-            },
-            {
-              "type": "object"
-            }
-          ]
+        "too_many_parameters": {
+          "type": "boolean"
         },
-        "select": {
-          "type": "array"
+        "too_many_parameters_count": {
+          "type": "integer"
+        },
+        "type_too_long": {
+          "type": "boolean"
+        },
+        "type_too_long_lines": {
+          "type": "integer"
+        },
+        "uncollected_test_file": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "lint_cross_secrets": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         }
       },
       "additionalProperties": true
@@ -5077,83 +5132,39 @@
       },
       "additionalProperties": true
     },
-    "lint_cross_quality": {
+    "lint_cross_harper": {
       "type": "object",
       "properties": {
-        "cyclomatic_complexity": {
+        "comments": {
           "type": "boolean"
         },
-        "cyclomatic_complexity_max": {
-          "type": "integer"
+        "dialect": {
+          "type": "string"
+        },
+        "dictionary": {
+          "type": "array"
         },
         "enabled": {
           "type": "boolean"
         },
-        "file_too_long": {
-          "type": "boolean"
-        },
-        "file_too_long_lines": {
-          "type": "integer"
-        },
-        "forbid_test_files": {
-          "type": "boolean"
-        },
-        "function_too_long": {
-          "type": "boolean"
-        },
-        "function_too_long_lines": {
-          "type": "integer"
-        },
-        "law_of_demeter": {
-          "type": "boolean"
-        },
-        "law_of_demeter_depth": {
-          "type": "integer"
-        },
-        "lazy_ignore": {
-          "type": "boolean"
-        },
-        "magic_number": {
-          "type": "boolean"
-        },
-        "magic_number_allow": {
+        "extend_select": {
           "type": "array"
         },
-        "max_parse_bytes": {
-          "type": "integer"
-        },
-        "nesting_too_deep": {
-          "type": "boolean"
-        },
-        "nesting_too_deep_depth": {
-          "type": "integer"
-        },
-        "test_file_patterns": {
+        "ignore": {
           "type": "array"
         },
-        "too_many_parameters": {
-          "type": "boolean"
+        "rules": {
+          "oneOf": [
+            {
+              "type": "array"
+            },
+            {
+              "type": "object"
+            }
+          ]
         },
-        "too_many_parameters_count": {
-          "type": "integer"
-        },
-        "type_too_long": {
-          "type": "boolean"
-        },
-        "type_too_long_lines": {
-          "type": "integer"
-        },
-        "uncollected_test_file": {
-          "type": "boolean"
-        }
-      },
-      "additionalProperties": true
-    },
-    "lint_cross_secrets": {
-      "type": "object",
-      "properties": {
-        "enabled": {
-          "type": "boolean"
+        "select": {
+          "type": "array"
         }
       },
       "additionalProperties": true
