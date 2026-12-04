@@ -354,6 +354,12 @@ impl RecipeTool {
         };
         Some(salt::dependency_digest(&root, dependencies))
     }
+
+    /// Run one invocation, recording the catalog tool's name rather than the launcher's
+    /// program path as its telemetry identity.
+    fn exec(&self, argv: &[String], cwd: &Path, env: &BTreeMap<String, String>) -> anyhow::Result<exec::Captured> {
+        exec::run(&self.launcher, &self.tool.name, argv, cwd, env, self.unset_env)
+    }
 }
 
 fn extra_args(config: &ToolConfig, role: Role) -> Vec<String> {

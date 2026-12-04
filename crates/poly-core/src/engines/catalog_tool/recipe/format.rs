@@ -44,7 +44,14 @@ impl RecipeTool {
     /// Format one file through the tool's stdin form.
     pub(in crate::engines::catalog_tool) fn format_stdin(&self, src: &SourceFile) -> anyhow::Result<FormatOutput> {
         let argv = self.stdin.as_deref().context("this tool has no stdin form")?;
-        let captured = exec::run_with_stdin(&self.launcher, argv, &self.cwd, &self.env, &src.content)?;
+        let captured = exec::run_with_stdin(
+            &self.launcher,
+            &self.tool.name,
+            argv,
+            &self.cwd,
+            &self.env,
+            &src.content,
+        )?;
         if !captured.exited_ok(&self.recipe.ok_exits) {
             return Err(anyhow!("{} failed: {}", self.tool.name, captured.explanation()));
         }
@@ -167,8 +174,15 @@ impl Rewrite<'_, '_> {
         for pass in self.passes {
             for chunk in pass.chunks(items) {
                 let argv = pass.render(&items[chunk]);
-                let captured = exec::run(&self.tool.launcher, &argv, self.mirror.root(), &self.tool.env, &[])
-                    .map_err(|error| format!("{error:#}"))?;
+                let captured = exec::run(
+                    &self.tool.launcher,
+                    &self.tool.tool.name,
+                    &argv,
+                    self.mirror.root(),
+                    &self.tool.env,
+                    &[],
+                )
+                .map_err(|error| format!("{error:#}"))?;
                 if !captured.exited_ok(&self.tool.recipe.ok_exits) {
                     return Err(captured.explanation());
                 }

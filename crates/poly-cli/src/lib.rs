@@ -36,6 +36,7 @@ pub mod progress;
 pub mod remote;
 pub mod report_scope;
 pub mod rules_cmd;
+mod telemetry;
 mod timings;
 pub mod trust_cmd;
 pub mod workspace_phase;
@@ -426,6 +427,8 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
     let verbosity = Verbosity::from_flags(flags.quiet, flags.verbose, flags.debug);
+    let run_span = crate::telemetry::root_span("poly.lint");
+    let _run_span = run_span.as_ref().map(tracing::Span::enter);
     timings::start(&common);
     let phase = poly_core::timings::phase("config load");
     let prepared = prepare_with_poly(&common);
@@ -444,6 +447,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         },
         None => None,
     };
+    let mut telemetry = crate::telemetry::begin_run("lint", &mut opts);
 
     // Explicit paths scope the run. Without this, `poly lint some/file.py` looks
     // like a sub-second operation but escalates to an unbounded whole-workspace
@@ -698,6 +702,10 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         report::eprint_lint_errors(&run.errors);
     }
     if phase_error.is_some() {
+        // The per-file tier finished even though the whole-project phase did not. Recording its
+        // metrics here keeps a phase failure from erasing the work the run did complete; the
+        // outcome stays `error`, which is what the exit code says.
+        telemetry.finish_lint(&run, "error");
         return ExitCode::from(2);
     }
 
@@ -709,6 +717,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // still reported above; only the verdict changes.
     let verdict = verdict_of(&run);
     report_gate(&gate, &run, &verdict, fail_on_new);
+    telemetry.finish_lint(&run, lint_outcome(&verdict, workspace_ok));
     match verdict {
         Verdict::Clean if workspace_ok => ExitCode::SUCCESS,
         // A failing whole-project tool is a finding, like an error-severity diagnostic.
@@ -737,6 +746,24 @@ fn report_gate(gate: &Gate, run: &poly_core::LintRun, verdict: &Verdict, new_onl
     });
     for reason in gate.widened_reasons(severities) {
         eprintln!("error: {reason}");
+    }
+}
+
+/// The stable label a run's outcome metric carries.
+fn verdict_label(verdict: &Verdict) -> &'static str {
+    match verdict {
+        Verdict::Clean => "clean",
+        Verdict::Findings => "findings",
+        Verdict::NotVerified(_) => "error",
+    }
+}
+
+/// The outcome a lint run's metric carries. A clean per-file tier whose whole-project phase failed
+/// exits 1, so labelling it `clean` would count a failing CI run as clean.
+fn lint_outcome(verdict: &Verdict, workspace_ok: bool) -> &'static str {
+    match (verdict, workspace_ok) {
+        (Verdict::Clean, false) => "findings",
+        _ => verdict_label(verdict),
     }
 }
 
@@ -790,14 +817,17 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
     init_logging_at(flags.debug, flags.quiet);
     apply_color();
     let verbosity = Verbosity::from_flags(flags.quiet, flags.verbose, flags.debug);
+    let run_span = crate::telemetry::root_span("poly.fmt");
+    let _run_span = run_span.as_ref().map(tracing::Span::enter);
     timings::start(common);
     let phase = poly_core::timings::phase("config load");
     let prepared = prepare(common);
     drop(phase);
-    let (paths, config, opts) = match prepared {
+    let (paths, config, mut opts) = match prepared {
         Ok(triple) => triple,
         Err(code) => return code,
     };
+    let mut telemetry = crate::telemetry::begin_run("fmt", &mut opts);
 
     let write = common.fix;
     let spinner = progress::Progress::start("formatting", animations_enabled(common));
@@ -837,6 +867,7 @@ pub fn run_fmt(args: FmtArgs) -> ExitCode {
             trust_cmd::eprint_untrusted_note();
             report_skip_budget(common, &run.skipped);
             let verdict = Verdict::of_format(&run, run_request(common).max_skips);
+            telemetry.finish_fmt(&run, verdict_label(&verdict));
             (verdict, run.timings)
         }
         Err(e) => {
@@ -878,108 +909,4 @@ fn apply_color() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::component_notes::component_lines;
-    use poly_core::components::{ComponentsReport, MissingComponent};
-    use poly_core::{Diagnostic, LintResult, Severity};
-
-    #[test]
-    fn a_skipped_component_is_a_warning_and_a_blocking_one_an_error() {
-        let missing = |name: &str, blocking| MissingComponent {
-            name: name.into(),
-            kind: "offline".into(),
-            reason: format!("component not installed: {name} (offline)"),
-            blocking,
-        };
-        let report = ComponentsReport {
-            missing: vec![missing("python", false), missing("web", true)],
-            ..ComponentsReport::default()
-        };
-        let lines = component_lines(&report);
-        assert_eq!(lines.len(), 2);
-        assert!(
-            lines[0].starts_with("warning: component not installed: python (offline)"),
-            "{lines:?}"
-        );
-        assert!(lines[0].contains("skipped, not checked"), "{lines:?}");
-        assert_eq!(lines[1], "error: component not installed: web (offline)");
-        assert!(report_blocking_components(&report));
-        let only_skipped = ComponentsReport {
-            missing: vec![missing("python", false)],
-            ..ComponentsReport::default()
-        };
-        assert!(!report_blocking_components(&only_skipped));
-    }
-
-    fn diag(severity: Severity) -> Diagnostic {
-        Diagnostic::new("test", severity, "test finding")
-    }
-
-    fn result(diagnostics: Vec<Diagnostic>) -> LintResult {
-        LintResult {
-            suppressed: Vec::new(),
-            path: PathBuf::from("test.rs"),
-            config: 0,
-            diagnostics,
-            fix_withheld_generated: false,
-            fixed: 0,
-            skipped: None,
-            error: None,
-            debug: None,
-        }
-    }
-
-    /// A `LintResult` whose path is valid to the OS but cannot be encoded as
-    /// JSON — the real trigger for a render failure, since a Linux checkout may
-    /// legally hold a non-UTF-8 filename and poly's discovery walks it.
-    #[cfg(unix)]
-    fn unrenderable_result() -> LintResult {
-        use std::ffi::OsString;
-        use std::os::unix::ffi::OsStringExt as _;
-
-        LintResult {
-            suppressed: Vec::new(),
-            path: PathBuf::from(OsString::from_vec(vec![b'b', b'a', b'd', 0xff, b'.', b'p', b'y'])),
-            config: 0,
-            diagnostics: vec![diag(Severity::Warning)],
-            fix_withheld_generated: false,
-            fixed: 0,
-            skipped: None,
-            error: None,
-            debug: None,
-        }
-    }
-
-    /// The false-pass this guards: the renderer used to swallow the failure and
-    /// return `[]`, and the exit code is computed from the run rather than the
-    /// render — so a warning-only run exited `0` with an empty document, which is
-    /// byte-identical to a clean run. The exit code must now say the run failed.
-    #[cfg(unix)]
-    #[test]
-    fn structured_render_failure_yields_the_not_verified_exit_code() {
-        let results = vec![unrenderable_result()];
-
-        let rendered = report::report_lint_json(&results);
-        assert!(rendered.is_err(), "a non-UTF-8 path must fail to render as JSON");
-        assert_eq!(
-            emit_structured(rendered),
-            Err(EXIT_NOT_VERIFIED),
-            "a failed render must not report success"
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn structured_toon_render_failure_yields_the_not_verified_exit_code() {
-        let rendered = report::report_lint_toon(&[unrenderable_result()]);
-        assert!(rendered.is_err(), "a non-UTF-8 path must fail to render as TOON");
-        assert_eq!(emit_structured(rendered), Err(EXIT_NOT_VERIFIED));
-    }
-
-    #[test]
-    fn a_rendered_document_is_emitted_and_reports_success() {
-        let rendered = report::report_lint_json(&[result(vec![diag(Severity::Warning)])]);
-        assert_eq!(emit_structured(rendered), Ok(()));
-    }
-}
+mod tests;

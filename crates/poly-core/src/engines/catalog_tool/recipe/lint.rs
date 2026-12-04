@@ -328,7 +328,15 @@ impl RecipeTool {
     fn stale_skip(&self, template: &Template, unit: &UnitGroup, members: &[Member<'_>]) -> Option<String> {
         let mut argv = template.render(&self.items_of(template, unit, members));
         argv.extend(self.units.extra_arguments(&unit.dir));
-        let captured = exec::run(&self.launcher, &argv, &unit.root, &self.env, self.unset_env).ok()?;
+        let captured = exec::run(
+            &self.launcher,
+            &self.tool.name,
+            &argv,
+            &unit.root,
+            &self.env,
+            self.unset_env,
+        )
+        .ok()?;
         captured.exited_ok(&self.recipe.ok_exits).then(|| {
             format!(
                 "{}: succeeds, but is listed in skip_charts; remove it from `skip_charts` of [tools.{}]",
@@ -350,7 +358,7 @@ impl RecipeTool {
         let outcome = unit::once_per_root(&unit.root, argv, || {
             self.units.retry().run(
                 || {
-                    let captured = exec::run(&self.launcher, argv, &unit.root, &self.env, &[])
+                    let captured = exec::run(&self.launcher, &self.tool.name, argv, &unit.root, &self.env, &[])
                         .map_err(|error| format!("{error:#}"))?;
                     if captured.exited_ok(&self.recipe.ok_exits) {
                         Ok(())
@@ -543,7 +551,7 @@ impl RecipeTool {
             let _turn = self.serial_turn();
             // A program that cannot start, or outlives poly's deadline, fails the same
             // way on any subset of the items.
-            exec::run(&self.launcher, argv, root, env, self.unset_env)
+            exec::run(&self.launcher, &self.tool.name, argv, root, env, self.unset_env)
                 .map_err(|error| Failure::whole(format!("{error:#}")))?
         };
         // No exit code means a signal ended the tool, and an unsplittable exit (a

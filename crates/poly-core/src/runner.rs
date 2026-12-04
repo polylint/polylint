@@ -135,7 +135,11 @@ pub fn lint_run(
     collect_debug: bool,
 ) -> anyhow::Result<LintRun> {
     crate::engines::forget_run_memos();
+    let parent = tracing::Span::current();
     rooted::run(opts, paths, |paths| {
+        // The pool's workers are new threads; enter the caller's run span here so the per-file
+        // loop it captures below is the same tree (ADR 0109).
+        let _span = parent.enter();
         lint_run_here(paths, config, opts, fix, collect_debug)
     })
 }
@@ -321,6 +325,35 @@ fn lint_prefill(
     prefilled
 }
 
+/// How the result cache answered a file, for the run's event sink.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CacheAnswer {
+    /// The cache held the answer and no engine ran.
+    Hit,
+    /// A lookup ran and did not have the answer.
+    Miss,
+    /// No lookup ran: the cache is disabled, or the file could not be stat-ed.
+    NotAsked,
+}
+
+fn cache_answer(resolution: &Resolution<'_>) -> CacheAnswer {
+    match resolution {
+        Resolution::Hit(_) => CacheAnswer::Hit,
+        Resolution::Miss(_) => CacheAnswer::Miss,
+        Resolution::Unavailable => CacheAnswer::NotAsked,
+    }
+}
+
+/// What one file's result reports to a [`RunEvents`] sink.
+fn file_outcome<'a>(skipped: Option<&'a str>, cache: CacheAnswer) -> FileOutcome<'a> {
+    match (skipped, cache) {
+        (Some(reason), _) => FileOutcome::Skipped(reason),
+        (None, CacheAnswer::Hit) => FileOutcome::Cached,
+        (None, CacheAnswer::Miss) => FileOutcome::Checked,
+        (None, CacheAnswer::NotAsked) => FileOutcome::Uncached,
+    }
+}
+
 /// Lint every file in parallel. An engine error is carried, not swallowed:
 /// dropping the file here is what let `poly lint` report success on a file it
 /// had failed to process.
@@ -332,16 +365,12 @@ fn lint_files<'f>(
 ) -> (Vec<LintResult>, Vec<LintError>) {
     let work = schedule::largest_first(files, resolutions);
     let outcomes = schedule::run_each(work, |(f, resolution)| {
-        // A stat-index hit is the result cache answering without running an
-        // engine; every other outcome below reads the file.
-        let from_cache = matches!(resolution, Resolution::Hit(_));
+        // A stat-index hit is the result cache answering without running an engine; a miss ran a
+        // lookup that did not answer; `Unavailable` never asked the cache at all.
+        let answer = cache_answer(&resolution);
         match lint_one(ctx, f, resolution) {
             Ok(result) => {
-                let outcome = match result.skipped.as_deref() {
-                    Some(reason) => FileOutcome::Skipped(reason),
-                    None if from_cache => FileOutcome::Cached,
-                    None => FileOutcome::Checked,
-                };
+                let outcome = file_outcome(result.skipped.as_deref(), answer);
                 events::file_done(ctx.events, &f.path, outcome);
                 // A file no backend has rules for is not part of the linted
                 // count: it was routed and read, but nothing in the run knew
@@ -626,7 +655,9 @@ pub fn format_run(
     collect_debug: bool,
 ) -> anyhow::Result<FormatRun> {
     crate::engines::forget_run_memos();
+    let parent = tracing::Span::current();
     rooted::run(opts, paths, |paths| {
+        let _span = parent.enter();
         format_run_here(paths, config, opts, write, collect_debug)
     })
 }
@@ -779,16 +810,12 @@ fn format_files<'f>(
 ) -> (Vec<FormatResult>, Vec<FormatError>) {
     let work = schedule::largest_first(files, resolutions);
     let outcomes = schedule::run_each(work, |(f, resolution)| {
-        // A stat-index hit is the result cache answering without running an
-        // engine; every other outcome below reads the file.
-        let from_cache = matches!(resolution, Resolution::Hit(_));
+        // A stat-index hit is the result cache answering without running an engine; a miss ran a
+        // lookup that did not answer; `Unavailable` never asked the cache at all.
+        let answer = cache_answer(&resolution);
         match format_one(ctx, f, resolution) {
             Ok(result) => {
-                let outcome = match result.skipped.as_deref() {
-                    Some(reason) => FileOutcome::Skipped(reason),
-                    None if from_cache => FileOutcome::Cached,
-                    None => FileOutcome::Checked,
-                };
+                let outcome = file_outcome(result.skipped.as_deref(), answer);
                 events::file_done(ctx.events, &f.path, outcome);
                 Ok(result)
             }

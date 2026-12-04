@@ -159,6 +159,11 @@ fn install_interrupt_cleanup() {
         // SIGINT; stop them before their scratch directories are removed.
         poly_core::children::kill_all();
         poly_core::tempreg::cleanup_all();
+        // Flush the spans that already ended. The interrupted run's root span and its run metric
+        // are not exported: `exit` runs no destructors, so neither the root span nor the
+        // `RunGuard` that records the duration is dropped. The bound is short on purpose: Ctrl-C
+        // must not wait the SDK's five-second default for an unreachable collector.
+        crate::telemetry::shutdown_interrupted();
         std::process::exit(130);
     });
 }
@@ -183,6 +188,10 @@ pub fn main() -> ExitCode {
     let debug = cli.global.debug;
     let mcp_config = cli.global.config.clone();
     cli.global.install();
+    // Build the OTLP pipeline once, before any run, so the outbound trace-context provider is
+    // installed before the first tool call. It is a no-op without the `otel` feature or without an
+    // endpoint, and a failure leaves the run unchanged (ADR 0109).
+    crate::telemetry::init();
     // The grammar cache and mirror are process-wide, and the pack accepts a mirror only through
     // the environment. Establish both here, after the flags are parsed (offline is known) and
     // before any worker pool exists, so a later lookup never mutates the environment. A library
@@ -195,7 +204,7 @@ pub fn main() -> ExitCode {
         eprintln!("error: {error}");
         return ExitCode::from(2);
     }
-    match cli.command {
+    let code = match cli.command {
         Command::Lint(args) => run_lint(args),
         Command::Fmt(args) => run_fmt(args),
         Command::Metrics(args) => run_metrics(args),
@@ -255,7 +264,11 @@ pub fn main() -> ExitCode {
             poly_config::trust::set_mode(poly_config::trust::TrustMode::Enforce);
             crate::run_mcp(mcp_config, args.allow_outside_workspace)
         }
-    }
+    };
+    // Flush the exporter on every exit path, a failed or cancelled run included. The result is
+    // deliberately ignored: the exit code belongs to the run, not to the collector (ADR 0109).
+    crate::telemetry::shutdown();
+    code
 }
 
 /// Global flags that take a separate value, which `names_doctor` must step over

@@ -54,6 +54,7 @@ mod fingerprint;
 pub use poly_engine_api::host_hooks;
 pub mod language;
 pub(crate) mod project;
+pub mod propagation;
 pub(crate) mod registry;
 pub mod report;
 #[doc(hidden)]
@@ -61,6 +62,7 @@ pub mod resolve;
 pub mod rule_listing;
 pub mod runner;
 pub mod source_tree;
+pub mod telemetry;
 pub mod tempreg;
 pub mod timings;
 pub(crate) mod tool_run;
