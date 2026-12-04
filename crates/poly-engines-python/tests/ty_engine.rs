@@ -233,7 +233,7 @@ fn python_version_option_drives_version_dependent_checks() {
 
 #[test]
 fn version_names_the_ty_crate() {
-    assert!(TyEngine.version().contains("0.0.21"));
+    assert!(TyEngine.version().contains("0.0.23"));
 }
 
 #[test]

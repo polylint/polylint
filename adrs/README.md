@@ -107,6 +107,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0108](0108-baseline-files.md) | Baseline Files: Record Existing Findings and Gate on New Ones | Accepted |
 | [0109](0109-otel-export.md) | Opt-In OpenTelemetry Export Lives in the CLI | Accepted |
 | [0110](0110-sdk-facade-and-linter.md) | `polylint-sdk`: A Documented Facade with a Long-Lived `Linter` and Typed Errors | Accepted |
+| [0113](0113-lua-engines-share-one-full-moon.md) | Lua Engines Share One `full_moon` | Accepted |
 
 ## Conventions
 

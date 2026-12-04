@@ -34,7 +34,7 @@ use stylua_lib::{
 
 /// Cache-key version: the `stylua` crate version plus a marker for this backend's option mapping. Bump when
 /// the crate is updated or the mapping changes.
-const VERSION: &str = "stylua-2.6.0+fmt1";
+const VERSION: &str = "stylua-2.6.0+full_moon3.1.0+fmt1";
 
 static LANGUAGES: &[Language] = &[Language::Lua];
 

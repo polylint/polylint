@@ -44,7 +44,7 @@ existing MessagePack protocol (ADR 0039) over alef's framed stdio.
   formats shell with `mvdan.cc/sh/v3/syntax` in the sidecar's own process: no `shfmt` binary, no
   subprocess. It takes the options poly already passes the host tool: the indent width and `use_tabs`
   (`-i 0`), and picks bash, POSIX, mksh, bats or zsh from the file name and shebang as `shfmt` does
-  when it is given a file. Output is byte-identical to `shfmt` 3.14.1 for the same options; the golden
+  when it is given a file. Output is byte-identical to `shfmt` 3.15.0 for the same options; the golden
   files in `components/sidecars/sh/testdata/golden` are that binary's output, and a Rust test compares
   the two on every fixture.
 - **Engine name `shfmt`.** `[fmt.shell.shfmt]` keeps working; `shellcheck` stays a native-toolchain
