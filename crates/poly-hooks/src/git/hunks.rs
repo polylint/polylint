@@ -424,7 +424,7 @@ mod tests {
 
         let hunks = changed_hunks(&base, "HEAD", root).expect("hunks");
 
-        let top = root.canonicalize().expect("canonicalize");
+        let top = crate::git::canonical_path(root);
         // Only the committed change is in range; the three inserted lines are not part of it,
         // but the change still has to be reported at the line the linter saw on disk.
         assert_eq!(hunks[&top.join("f.txt")], vec![hunk(8, 1)]);
@@ -455,7 +455,7 @@ mod tests {
 
         let hunks = changed_hunks(&base, &first, root).expect("hunks");
 
-        let top = root.canonicalize().expect("canonicalize");
+        let top = crate::git::canonical_path(root);
         // `--to first` covers line 5 of that commit only, mapped to its line in the worktree.
         assert_eq!(hunks[&top.join("f.txt")], vec![hunk(7, 1)]);
     }
@@ -477,7 +477,7 @@ mod tests {
 
         let hunks = changed_hunks(&base, "HEAD", &root.join("pkg")).expect("hunks");
 
-        let top = root.canonicalize().expect("canonicalize");
+        let top = crate::git::canonical_path(root);
         assert_eq!(hunks[&top.join("pkg/a.txt")], vec![hunk(2, 1)]);
     }
 
@@ -500,7 +500,7 @@ mod tests {
 
         let hunks = changed_hunks(&base, "HEAD", root).expect("hunks");
 
-        let top = root.canonicalize().expect("canonicalize");
+        let top = crate::git::canonical_path(root);
         assert_eq!(hunks[&top.join("f.txt")], vec![hunk(3, 1), hunk(9, 1)]);
     }
 
@@ -520,7 +520,7 @@ mod tests {
 
         let hunks = changed_hunks(&base, "HEAD", root).expect("hunks");
 
-        let top = root.canonicalize().expect("canonicalize");
+        let top = crate::git::canonical_path(root);
         assert_eq!(hunks.len(), 1, "{hunks:?}");
         assert_eq!(hunks[&top.join("new.txt")], vec![hunk(10, 1)]);
     }

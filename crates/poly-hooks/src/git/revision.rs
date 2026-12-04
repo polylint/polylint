@@ -114,11 +114,9 @@ pub(super) fn repository_top(root: &Path) -> Result<PathBuf, Error> {
     }
     let raw = output.stdout.strip_suffix(b"\n").unwrap_or(&output.stdout);
     let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
-    let top = path_from_git_bytes(raw)?;
-    // Callers compare these keys against `Path::canonicalize()` — the CLI resolves its working
-    // directory that way — and Windows canonicalization prefixes `\\?\`, which `git` does not.
-    // Normalize once here so a lookup by the canonical path never misses.
-    Ok(top.canonicalize().unwrap_or(top))
+    // Callers look these paths up by their canonical form (the CLI resolves its working directory
+    // that way), so build the map from the same normalised form.
+    Ok(super::canonical_path(&path_from_git_bytes(raw)?))
 }
 
 /// Whether `rev` and `to` share a merge base.
@@ -358,7 +356,7 @@ mod tests {
     }
 
     fn names(repo: &Path, changed: &ChangedFiles) -> Vec<String> {
-        let top = repo.canonicalize().expect("canonicalize");
+        let top = crate::git::canonical_path(repo);
         let mut names: Vec<String> = changed
             .files
             .iter()
@@ -506,7 +504,7 @@ mod tests {
         let top = repository_top(&root).expect("repository top");
         let changed = changed_since(&base, "HEAD", &root).expect("changed_since");
 
-        assert_eq!(top, root.canonicalize().expect("canonicalize"));
+        assert_eq!(top, crate::git::canonical_path(&root));
         assert_eq!(changed.files, vec![top.join("a.txt")]);
     }
 

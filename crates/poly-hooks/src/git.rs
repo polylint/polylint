@@ -160,6 +160,35 @@ pub(crate) fn path_from_git_bytes(bytes: &[u8]) -> Result<PathBuf, std::str::Utf
     std::str::from_utf8(bytes).map(PathBuf::from)
 }
 
+/// The filesystem's canonical path with a Windows verbatim prefix (`\\?\`, `\\?\UNC\`)
+/// removed.
+///
+/// `std::fs::canonicalize` returns `\\?\C:\...` on Windows while `git` reports `C:/...`.
+/// Changed-file and changed-hunk maps are keyed by a prefix join and looked up by a canonical
+/// path, so the two forms never match and every file reads as outside the change. Canonicalize
+/// and normalise in one place, and compare those results with each other.
+pub fn canonical_path(path: &Path) -> PathBuf {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    strip_verbatim(canonical)
+}
+
+#[cfg(windows)]
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let text = path.to_string_lossy();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        PathBuf::from(format!(r"\\{rest}"))
+    } else if let Some(rest) = text.strip_prefix(r"\\?\") {
+        PathBuf::from(rest.into_owned())
+    } else {
+        path
+    }
+}
+
+#[cfg(not(windows))]
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    path
+}
+
 /// Return the top-level directory of the current working tree.
 ///
 /// Unlike most helpers here, this uses `std::process::Command` directly so it

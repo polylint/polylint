@@ -21,7 +21,7 @@ pub(crate) fn selected_paths(common: &CommonArgs) -> Result<Option<Vec<PathBuf>>
     };
     let to = common.to.as_deref().unwrap_or(DEFAULT_TO);
     let cwd = std::env::current_dir()
-        .and_then(|dir| dir.canonicalize())
+        .map(|dir| poly_hooks::git::canonical_path(&dir))
         .map_err(|e| fail(&format!("resolving the working directory: {e}")))?;
     let changed = poly_hooks::git::changed_since(rev, to, &cwd).map_err(|e| fail(&e.to_string()))?;
     if changed.two_dot_fallback {

@@ -65,7 +65,7 @@ pub(crate) fn apply(run: &mut LintRun, common: &CommonArgs, request: Request) ->
     let mut out_of_scope = 0;
     if request.mode != ReportScope::Files {
         let cwd = std::env::current_dir()
-            .and_then(|dir| dir.canonicalize())
+            .map(|dir| poly_hooks::git::canonical_path(&dir))
             .map_err(|e| fail(&format!("resolving the working directory: {e}")))?;
         let rev = common.changed_since.as_deref().unwrap_or_default();
         let to = common.to.as_deref().unwrap_or(crate::changed_since::DEFAULT_TO);
@@ -102,8 +102,9 @@ fn filter(run: &mut LintRun, hunks: &ChangedHunks, cwd: &Path, request: Request)
 }
 
 fn absolute(cwd: &Path, path: &Path) -> PathBuf {
-    let joined = cwd.join(path);
-    joined.canonicalize().unwrap_or(joined)
+    // The changed-hunk map is keyed by the same normalised form; a plain `canonicalize()` here
+    // would add a Windows verbatim prefix the map's keys do not carry.
+    poly_hooks::git::canonical_path(&cwd.join(path))
 }
 
 /// The inclusive new-side line ranges findings in `path` may sit in.
