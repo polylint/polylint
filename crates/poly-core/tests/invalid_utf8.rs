@@ -67,7 +67,7 @@ fn invalid_utf8_is_a_contextual_error_without_aborting_the_run() {
 }
 
 #[test]
-fn invalid_utf8_format_is_a_contextual_per_file_error_without_mutation() {
+fn invalid_utf8_format_is_a_charged_skip_without_mutation() {
     let directory = tempfile::tempdir().expect("temporary repository");
     let path = directory.path().join("bad.py");
     std::fs::write(&path, INVALID_UTF8).expect("write invalid UTF-8 fixture");
@@ -94,11 +94,32 @@ fn invalid_utf8_format_is_a_contextual_per_file_error_without_mutation() {
     )
     .expect("format run continues past invalid UTF-8");
 
-    assert_eq!(run.errors.len(), 1, "the decode failure remains a per-file error");
-    assert!(run.results.is_empty(), "the file was not formatted");
-    assert_eq!(run.errors[0].path, path);
-    assert!(run.errors[0].message.contains("not valid UTF-8 at byte 6"));
-    assert!(run.errors[0].message.contains("text formatting was skipped"));
+    assert!(
+        run.errors.is_empty(),
+        "undecodable bytes no formatter can read are a skip, not a run error: {:?}",
+        run.errors
+    );
+    assert_eq!(run.checked, 0, "the file was not formatted");
+    assert_eq!(run.results.len(), 1, "the skipped file remains a per-file record");
+    assert!(!run.results[0].changed, "nothing was written");
+    assert!(run.results[0].error.is_none());
+    assert!(run.results[0].skipped.as_deref().is_some_and(|r| r.contains("UTF-8")));
+    assert_eq!(
+        run.skipped.len(),
+        1,
+        "the file is explicitly accounted for as uninspected"
+    );
+    assert_eq!(run.skipped[0].path, path);
+    assert!(
+        run.skipped[0].reason.contains("not valid UTF-8 at byte 6"),
+        "the reason locates the bad sequence: {}",
+        run.skipped[0].reason
+    );
+    assert!(
+        run.skipped[0].reason.contains("text formatting was skipped"),
+        "the reason says formatting did not happen: {}",
+        run.skipped[0].reason
+    );
     assert_eq!(
         std::fs::read(&path).expect("read fixture after format"),
         INVALID_UTF8,

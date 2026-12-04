@@ -49,8 +49,8 @@ use poly_config::{RunContext, RunControl};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, CancelTaskParams, GetTaskParams, GetTaskResult,
     Implementation, JsonObject, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, ResultType, ServerCapabilities, ServerConfig,
-    Tool, UpdateTaskParams,
+    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, RequestMetaObject, ResultType,
+    ServerCapabilities, ServerConfig, Tool, UpdateTaskParams,
 };
 use rmcp::service::RequestContext;
 use rmcp::task_manager::{TaskExit, TaskManager, TaskOptions};
@@ -131,6 +131,31 @@ fn supports_tasks(context: &RequestContext<RoleServer>) -> bool {
     context.client_capabilities().is_some_and(|caps| caps.supports_tasks())
 }
 
+/// The span one tool call runs under: a bare one normally, or one whose `traceparent` field names
+/// the caller's W3C parent (SEP-414) when `_meta` carries it.
+///
+/// The field is the whole seam. A host that installed an OpenTelemetry layer reads it when the
+/// span starts and parents the exported span there; with no layer the span stays local `tracing`
+/// state, and neither the field nor its value is ever written to a report or logged.
+fn call_span(tool: &str, meta: &RequestMetaObject) -> tracing::Span {
+    match (meta.get_traceparent(), meta.get_tracestate()) {
+        (Some(traceparent), Some(tracestate)) => {
+            tracing::info_span!("poly.mcp.tool", tool = tool, traceparent, tracestate)
+        }
+        (Some(traceparent), None) => tracing::info_span!("poly.mcp.tool", tool = tool, traceparent),
+        (None, _) => tracing::info_span!("poly.mcp.tool", tool = tool),
+    }
+}
+
+/// Run a closure with `span` current.
+///
+/// `tracing` spans are thread-local, and a blocking task starts on a worker thread with no span
+/// entered: a span created there would be exported as a new root instead of a child of the MCP
+/// call. Every hand-off to `spawn_blocking` goes through this so the call's span stays the parent.
+fn with_span<T>(span: tracing::Span, work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    move || span.in_scope(work)
+}
+
 /// Run a synchronous operation on a blocking task. Only a panic is an MCP error here: what the
 /// operation reports is the caller's to turn into a result.
 async fn run_blocking<F, T>(operation: F) -> Result<T, ErrorData>
@@ -138,7 +163,7 @@ where
     F: FnOnce() -> Result<T, ErrorData> + Send + 'static,
     T: Send + 'static,
 {
-    join_blocking(tokio::task::spawn_blocking(operation).await)
+    join_blocking(tokio::task::spawn_blocking(with_span(tracing::Span::current(), operation)).await)
 }
 
 /// A blocking join's outcome. Only a panic is an MCP error here: what the operation reports is
@@ -174,10 +199,10 @@ where
     T: Send + 'static,
 {
     let (context, control) = run_context();
-    let mut handle = tokio::task::spawn_blocking(move || {
+    let mut handle = tokio::task::spawn_blocking(with_span(tracing::Span::current(), move || {
         let _entered = context.enter();
         operation()
-    });
+    }));
     tokio::pin!(cancelled);
     tokio::select! {
         joined = &mut handle => join_blocking(joined),
@@ -256,6 +281,9 @@ impl PolyMcpServer {
         F: FnOnce() -> Result<CallToolResult, ErrorData> + Send + 'static,
     {
         let cancels = Arc::clone(&self.cancels);
+        // Captured here: `spawn`'s body runs later, on a task of its own, with no span of this
+        // request entered.
+        let span = tracing::Span::current();
         let task = self.task_manager.spawn(
             TaskOptions::new().with_ttl_ms(None).with_status_message(status),
             move |ctx| {
@@ -271,10 +299,10 @@ impl PolyMcpServer {
                     control.cancel();
                 }
                 Box::pin(async move {
-                    let mut handle = tokio::task::spawn_blocking(move || {
+                    let mut handle = tokio::task::spawn_blocking(with_span(span, move || {
                         let _entered = context.enter();
                         work()
-                    });
+                    }));
                     let outcome = tokio::select! {
                         joined = &mut handle => joined
                             .map_err(|error| {
@@ -350,44 +378,52 @@ impl ServerHandler for PolyMcpServer {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        // Only a tool that does not exist is a protocol error. Everything wrong with the
-        // arguments of one that does is a `usage` result (see [`arguments`]).
-        let Some(tool) = params::definitions().iter().find(|tool| tool.name == request.name) else {
-            return Err(ErrorData::invalid_params(
-                format!("unknown tool `{}`", request.name),
-                None,
-            ));
+        // A caller that carries a W3C trace (SEP-414) gets its call as a child of its own trace.
+        // The field is inert unless an embedder installed an OpenTelemetry layer, and the layer
+        // that reads it lives in `poly-cli`; this crate links no exporter (ADR 0109).
+        let span = call_span(&request.name, &context.meta);
+        use tracing::Instrument as _;
+        let inner = async move {
+            // Only a tool that does not exist is a protocol error. Everything wrong with the
+            // arguments of one that does is a `usage` result (see [`arguments`]).
+            let Some(tool) = params::definitions().iter().find(|tool| tool.name == request.name) else {
+                return Err(ErrorData::invalid_params(
+                    format!("unknown tool `{}`", request.name),
+                    None,
+                ));
+            };
+            let raw = request.arguments.unwrap_or_default();
+            match tool.name.as_ref() {
+                INFO => {
+                    let args: InfoParams = match arguments::parse(tool, &raw) {
+                        Ok(args) => args,
+                        Err(message) => return Ok(usage(&message, &raw)),
+                    };
+                    // Staleness is answered per topic: `version` is the topic that *explains* a
+                    // stale server, and refusing it would leave a caller with no diagnosis.
+                    self.run_info(args, &raw).await.map(CallToolResponse::Complete)
+                }
+                CHECK | FIX => {
+                    if let Some(refusal) = self.refuse_if_stale(&raw) {
+                        return Ok(refusal);
+                    }
+                    match arguments::parse::<RunParams>(tool, &raw) {
+                        Ok(args) => self.run_tool(args, &raw, &context, tool.name == FIX).await,
+                        Err(message) => Ok(usage(&message, &raw)),
+                    }
+                }
+                _ => {
+                    if let Some(refusal) = self.refuse_if_stale(&raw) {
+                        return Ok(refusal);
+                    }
+                    match arguments::parse::<ManageParams>(tool, &raw) {
+                        Ok(args) => self.run_manage(args, &raw, &context).await,
+                        Err(message) => Ok(usage(&message, &raw)),
+                    }
+                }
+            }
         };
-        let raw = request.arguments.unwrap_or_default();
-        match tool.name.as_ref() {
-            INFO => {
-                let args: InfoParams = match arguments::parse(tool, &raw) {
-                    Ok(args) => args,
-                    Err(message) => return Ok(usage(&message, &raw)),
-                };
-                // Staleness is answered per topic: `version` is the topic that *explains* a
-                // stale server, and refusing it would leave a caller with no diagnosis.
-                self.run_info(args, &raw).await.map(CallToolResponse::Complete)
-            }
-            CHECK | FIX => {
-                if let Some(refusal) = self.refuse_if_stale(&raw) {
-                    return Ok(refusal);
-                }
-                match arguments::parse::<RunParams>(tool, &raw) {
-                    Ok(args) => self.run_tool(args, &raw, &context, tool.name == FIX).await,
-                    Err(message) => Ok(usage(&message, &raw)),
-                }
-            }
-            _ => {
-                if let Some(refusal) = self.refuse_if_stale(&raw) {
-                    return Ok(refusal);
-                }
-                match arguments::parse::<ManageParams>(tool, &raw) {
-                    Ok(args) => self.run_manage(args, &raw, &context).await,
-                    Err(message) => Ok(usage(&message, &raw)),
-                }
-            }
-        }
+        inner.instrument(span).await
     }
 
     async fn list_tools(
@@ -468,5 +504,139 @@ impl ServerHandler for PolyMcpServer {
             control.cancel();
         }
         self.task_manager.cancel_task(&request.task_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use std::sync::{Arc, Mutex};
+
+    use tracing::Subscriber;
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::Layer;
+    use tracing_subscriber::layer::Context;
+    use tracing_subscriber::prelude::*;
+
+    /// Records every field of every span created under it.
+    #[derive(Clone, Default)]
+    struct Fields(Arc<Mutex<Vec<(String, String)>>>);
+
+    impl<S: Subscriber> Layer<S> for Fields {
+        fn on_new_span(&self, attrs: &tracing::span::Attributes<'_>, _id: &tracing::Id, _ctx: Context<'_, S>) {
+            let mut visitor = Capturing(self.0.clone());
+            attrs.record(&mut visitor);
+        }
+    }
+
+    struct Capturing(Arc<Mutex<Vec<(String, String)>>>);
+
+    impl Visit for Capturing {
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.0
+                .lock()
+                .expect("fields")
+                .push((field.name().to_owned(), value.to_owned()));
+        }
+
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.0
+                .lock()
+                .expect("fields")
+                .push((field.name().to_owned(), format!("{value:?}")));
+        }
+    }
+
+    /// One recorded span: its name, and its parent's name when it had one.
+    type ParentRow = (String, Option<String>);
+
+    /// Records each span's name and its parent's name, as one subscriber sees them.
+    #[derive(Clone, Default)]
+    struct Parents(Arc<Mutex<Vec<ParentRow>>>);
+
+    impl<S: Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>> Layer<S> for Parents {
+        fn on_new_span(&self, _attrs: &tracing::span::Attributes<'_>, id: &tracing::Id, ctx: Context<'_, S>) {
+            let Some(span) = ctx.span(id) else {
+                return;
+            };
+            let parent = span.parent().map(|parent| parent.name().to_owned());
+            self.0.lock().expect("parents").push((span.name().to_owned(), parent));
+        }
+    }
+
+    /// A blocking hand-off must keep the MCP call as the parent of the spans it creates: a new
+    /// thread has no span entered, so without the capture they export as separate roots.
+    #[test]
+    fn blocking_work_stays_under_the_mcp_call() {
+        use tracing::Instrument as _;
+
+        let parents = Parents::default();
+        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(parents.clone()))
+            .expect("the test installs the process subscriber");
+
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+        let call = tracing::info_span!("test.mcp.call", tool = "check");
+        runtime.block_on(
+            async {
+                run_blocking(|| {
+                    tracing::info_span!("test.blocking.child").in_scope(|| {});
+                    Ok::<(), ErrorData>(())
+                })
+                .await
+                .expect("blocking work");
+                run_controlled(
+                    || {
+                        tracing::info_span!("test.controlled.child").in_scope(|| {});
+                        Ok::<(), ErrorData>(())
+                    },
+                    std::future::pending::<()>(),
+                )
+                .await
+                .expect("controlled work");
+            }
+            .instrument(call),
+        );
+
+        let parents = parents.0.lock().expect("parents");
+        for child in ["test.blocking.child", "test.controlled.child"] {
+            let parent = parents
+                .iter()
+                .find(|(name, _)| name == child)
+                .and_then(|(_, parent)| parent.as_deref());
+            assert_eq!(
+                parent,
+                Some("test.mcp.call"),
+                "{child} lost the call span as its parent: {parents:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn meta_traceparent_becomes_a_span_field() {
+        let mut meta = RequestMetaObject::default();
+        meta.set_traceparent("00-0af7651916cd43dd8448eb211c80319c-00f067aa0ba902b7-01");
+        meta.set_tracestate("vendor=value");
+        let fields = Fields::default();
+        let subscriber = tracing_subscriber::registry().with(fields.clone());
+
+        tracing::subscriber::with_default(subscriber, || {
+            let span = call_span("check", &meta);
+            span.in_scope(|| {});
+        });
+
+        let fields = fields.0.lock().expect("fields");
+        assert!(
+            fields
+                .iter()
+                .any(|(name, value)| name == "traceparent" && value.ends_with("00f067aa0ba902b7-01")),
+            "traceparent field: {fields:?}"
+        );
+        assert!(
+            fields
+                .iter()
+                .any(|(name, value)| name == "tracestate" && value == "vendor=value"),
+            "tracestate field: {fields:?}"
+        );
     }
 }

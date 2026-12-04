@@ -10,6 +10,7 @@ use super::shared::{Verbosity, strip_ansi};
 use super::theme::Theme;
 use crate::config::Kind;
 use crate::discover::DiscoveryReport;
+use crate::report::BaselineReport;
 use crate::runner::{DegradedTool, FormatResult, SkippedFile};
 
 /// Indent of a summary breakdown line, and of the detail block beneath it.
@@ -452,5 +453,49 @@ pub(super) fn degraded_clause(entry: &DegradedTool, kind: Kind) -> String {
 pub fn eprint_degraded_note(degraded: &[DegradedTool], kind: Kind) {
     for entry in degraded {
         eprintln!("{}", Theme::STDERR.skipped(degraded_clause(entry, kind)));
+    }
+}
+
+/// Echo the baseline comparison to stderr, where it survives `--format json` piping.
+///
+/// The counts are the run-level account; each diagnostic's own `baseline` field carries the
+/// per-finding answer. A configuration or scope mismatch is a note, not an error: the comparison
+/// is flagged because the ruleset or the file set moved, not refused.
+pub fn eprint_baseline_note(report: &BaselineReport) {
+    eprintln!(
+        "{}",
+        Theme::STDERR.secondary(format!(
+            "note: baseline {}: {} new, {} existing, {} fixed since baseline",
+            report.file,
+            layout::quantity(report.new, "finding", "findings"),
+            layout::quantity(report.existing, "finding", "findings"),
+            layout::quantity(report.fixed_since_baseline, "finding", "findings"),
+        ))
+    );
+    if report.outside_scope > 0 {
+        eprintln!(
+            "{}",
+            Theme::STDERR.secondary(format!(
+                "note: {} outside this run's scope, so not confirmed fixed",
+                layout::quantity(report.outside_scope, "baseline entry", "baseline entries")
+            ))
+        );
+    }
+    if !report.scope_match {
+        eprintln!(
+            "{}",
+            Theme::STDERR.skipped(format!(
+                "note: this run covers different paths than the baseline ({}); findings outside it are not compared",
+                report.scope.join(", ")
+            ))
+        );
+    }
+    if !report.configs_match {
+        eprintln!(
+            "{}",
+            Theme::STDERR.skipped(
+                "warning: the configuration changed since the baseline was written; the comparison may not be meaningful"
+            )
+        );
     }
 }

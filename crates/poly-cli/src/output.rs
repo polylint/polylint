@@ -48,6 +48,33 @@ pub fn init_logging_at(debug: bool, quiet: bool) {
         std::io::IsTerminal::is_terminal(&std::io::stderr()),
         std::env::var_os("NO_COLOR").is_some(),
     );
+    // With the `otel` feature the text layer and the exporter share one registry, so a span is
+    // one `tracing` span whether or not it is exported. `otel_layer`/`event_layer` are `None`
+    // when no endpoint is configured, and an `Option` layer installs nothing.
+    #[cfg(feature = "otel")]
+    {
+        use tracing_subscriber::Layer as _;
+        use tracing_subscriber::prelude::*;
+        let _ = match global().log_format {
+            LogFormat::Text => tracing_subscriber::registry()
+                .with(
+                    fmt::layer()
+                        .with_target(false)
+                        .with_ansi(ansi)
+                        .with_writer(progress::LogWriter)
+                        .with_filter(filter),
+                )
+                .with(crate::telemetry::otel_layer())
+                .with(crate::telemetry::event_layer())
+                .try_init(),
+            LogFormat::Json => tracing_subscriber::registry()
+                .with(fmt::layer().json().with_writer(progress::LogWriter).with_filter(filter))
+                .with(crate::telemetry::otel_layer())
+                .with(crate::telemetry::event_layer())
+                .try_init(),
+        };
+    }
+    #[cfg(not(feature = "otel"))]
     let _ = match global().log_format {
         LogFormat::Text => fmt()
             .with_env_filter(filter)

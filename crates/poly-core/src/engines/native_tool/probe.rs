@@ -34,23 +34,29 @@ pub(crate) fn probe_at(spec: &ToolSpec, probe_binary: &str, version_binary: &str
     )
     .ok()?;
 
-    let raw = crate::tool_run::run(
+    let output = crate::tool_run::run(
         Command::new(version_binary).args(spec.version_args),
         version_binary,
         None,
         crate::tool_run::Budget::Probe,
     )
-    .ok()
-    .map(|o| {
-        let stdout = String::from_utf8_lossy(&o.stdout).trim().to_string();
-        if stdout.is_empty() {
-            String::from_utf8_lossy(&o.stderr).trim().to_string()
-        } else {
-            stdout
-        }
+    .ok()?;
+    // A shim can spawn successfully and still refuse the tool: rustup's proxy answers `rustfmt
+    // --version` with "not installed for the toolchain" and a non-zero status. Treating that as
+    // present planned the formatter for every file and spawned a doomed child per file, which cost
+    // minutes on a large tree; unavailable is the honest answer, and the run reports it as degraded.
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let raw = if stdout.is_empty() {
+        String::from_utf8_lossy(&output.stderr).trim().to_string()
+    } else {
+        stdout
+    };
+    Some(if raw.is_empty() {
+        format!("{probe_binary}:found")
+    } else {
+        raw
     })
-    .filter(|s| !s.is_empty())
-    .unwrap_or_else(|| format!("{probe_binary}:found"));
-
-    Some(raw)
 }

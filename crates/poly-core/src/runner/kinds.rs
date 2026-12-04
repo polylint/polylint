@@ -38,7 +38,7 @@ pub enum SkipKind {
     Generated,
     /// A hash-stamped generated file whose rewrite `--fix-generated` would allow.
     HashStamped,
-    /// The file is not valid UTF-8, so text linting did not run.
+    /// The file is not valid UTF-8, so text linting or formatting did not run.
     InvalidUtf8,
     /// A binary file ([`BINARY_SKIP`]).
     Binary,
@@ -66,7 +66,7 @@ impl SkipKind {
             BINARY_SKIP => Self::Binary,
             LOCKFILE_SKIP => Self::Lockfile,
             super::HASH_STAMPED_SKIP => Self::HashStamped,
-            super::INVALID_UTF8_SKIP => Self::InvalidUtf8,
+            _ if starts(super::INVALID_UTF8_PREFIX) => Self::InvalidUtf8,
             _ if starts(DISABLED_SKIP_PREFIX) => Self::EnginesDisabled,
             _ if starts(NO_LINT_RULES_SKIP_PREFIX) && reason.ends_with(QUALITY_ONLY_SKIP_SUFFIX) => Self::QualityOnly,
             _ if starts(NO_LINT_RULES_SKIP_PREFIX) => Self::NoLintRules,

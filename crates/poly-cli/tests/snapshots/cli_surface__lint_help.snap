@@ -286,6 +286,29 @@ Options:
           - fail: Exit 2
           - skip: Skip the file and count it as skipped
 
+      --baseline <FILE>
+          Classify every finding against this baseline file (`poly baseline write`).
+          
+          Each finding carries `baseline: "new"` or `"existing"`; findings the baseline records but
+          this run no longer finds are listed under `fixed_since_baseline`, and the document's
+          `summary` gains `new`, `existing` and `fixed_since_baseline` counts. Existing findings are
+          still reported, never hidden. `--baseline` alone does not change the exit code;
+          `--baseline-fail-on` decides that.
+
+      --baseline-fail-on <WHICH>
+          With `--baseline`, whether existing findings fail the run (exit 1).
+          
+          `all` (the default) keeps today's behaviour: any finding crossing `--fail-on` fails the
+          run, however old. `new` fails only on findings the baseline does not record, which is how
+          a team adopts poly on a codebase that already has findings. A run that did not verify
+          (exit 2) keeps priority either way.
+
+          Possible values:
+          - new: Fail (exit 1) only on findings the baseline does not record
+          - all: Fail on every finding, exactly as a run without a baseline does
+          
+          [default: all]
+
   -h, --help
           Print help (see a summary with '-h')
 

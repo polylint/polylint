@@ -34,6 +34,7 @@
 //! and found clean. Any caller that gates on the outcome must use [`lint_run`] /
 //! [`format_run`] and inspect [`LintRun::errors`] / [`FormatRun::errors`].
 
+pub mod baseline;
 pub mod children;
 pub mod component_wire;
 pub mod components;
@@ -53,6 +54,7 @@ mod fingerprint;
 pub use poly_engine_api::host_hooks;
 pub mod language;
 pub(crate) mod project;
+pub mod propagation;
 pub(crate) mod registry;
 pub mod report;
 #[doc(hidden)]
@@ -60,6 +62,7 @@ pub mod resolve;
 pub mod rule_listing;
 pub mod runner;
 pub mod source_tree;
+pub mod telemetry;
 pub mod tempreg;
 pub mod timings;
 pub(crate) mod tool_run;

@@ -37,8 +37,11 @@ pub enum PhaseEvent {
 /// What became of one discovered file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileOutcome<'a> {
-    /// Read and checked in this run.
+    /// Read and checked in this run, after a result-cache lookup missed.
     Checked,
+    /// Read and checked in this run without a cache lookup: the cache is disabled, or the file
+    /// could not be stat-ed. Counted as neither a hit nor a miss.
+    Uncached,
     /// Answered from the result cache without running an engine.
     Cached,
     /// Declined, with the reason the run reports for it.

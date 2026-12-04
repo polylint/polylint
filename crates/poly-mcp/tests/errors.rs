@@ -7,14 +7,14 @@
 //! for a file it had never read. These tests pin the three outcomes apart:
 //!
 //! - **clean** — checked, nothing to report;
-//! - **skipped** — poly correctly declined the file (no engine covers it);
-//! - **invalid text** — lint reports a structured diagnostic and skip while
-//!   format reports a contextual error; neither operation verifies the file.
+//! - **skipped** — poly declined the file, either because no engine covers it
+//!   or because its bytes are not text a formatter can read; it is named with a
+//!   reason and charged to the coverage gate, never a run error.
 //!
-//! The failure is induced with a `.py` file holding invalid UTF-8, matching the
+//! The skip is induced with a `.py` file holding invalid UTF-8, matching the
 //! CLI-side precedent (`crates/poly-cli/tests/lint_errors.rs`): the runner reads
-//! every file as text before any engine sees it, so the error is deterministic,
-//! parallel-safe, and independent of the host toolchain.
+//! every file as text before any engine sees it, so the outcome is
+//! deterministic, parallel-safe, and independent of the host toolchain.
 
 mod common;
 
@@ -34,7 +34,8 @@ const INVALID_UTF8: &[u8] = b"x = 1\n\xff\xfe not utf-8\n";
 /// it is a *skip*, not an error.
 const CSPROJ: &str = "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n  </PropertyGroup>\n</Project>\n";
 
-const UTF8_FORMAT_ERROR: &str = "file is not valid UTF-8 at byte 6; text formatting was skipped: 1 byte(s) do not form a valid UTF-8 sequence, starting at byte 6";
+const UTF8_FORMAT_SKIP: &str =
+    "file is not valid UTF-8 at byte 6; text formatting was skipped: 1 byte(s) do not form a valid UTF-8 sequence";
 const UTF8_LINT_SKIP: &str = "file is not valid UTF-8; text linting was skipped";
 
 /// The reason recorded for an explicitly named path no backend covers.
@@ -104,21 +105,33 @@ fn lint_run_carries_invalid_utf8_as_a_structured_finding() {
 }
 
 #[test]
-fn format_run_carries_the_errored_file_instead_of_dropping_it() {
+fn format_run_carries_the_unreadable_file_as_a_skip_instead_of_a_run_error() {
     let dir = repo();
     let run = ops::format_run(&paths(&dir), &[], None, false).unwrap();
 
-    assert_eq!(run.errors.len(), 1, "the unreadable file is reported, not dropped");
-    assert_eq!(run.errors[0].path, dir.path().join("bad.py"));
-    assert_eq!(run.errors[0].message, UTF8_FORMAT_ERROR);
+    assert!(
+        run.errors.is_empty(),
+        "bytes no formatter can read are a skip, not a run error: {:?}",
+        run.errors
+    );
     assert_eq!(
         run.skipped.len(),
-        1,
-        "the errored file must not be counted as a skip: {:?}",
+        2,
+        "the unreadable file and the unmatched one each carry a reason: {:?}",
         run.skipped
     );
-    assert_eq!(run.skipped[0].path, dir.path().join("App.csproj"));
-    assert_eq!(run.skipped[0].reason, NO_ENGINE);
+    let unreadable = run
+        .skipped
+        .iter()
+        .find(|skip| skip.path == dir.path().join("bad.py"))
+        .expect("the unreadable file is named");
+    assert_eq!(unreadable.reason, UTF8_FORMAT_SKIP);
+    assert!(
+        run.skipped
+            .iter()
+            .any(|skip| skip.path == dir.path().join("App.csproj") && skip.reason == NO_ENGINE)
+    );
+    assert_eq!(run.checked, 1, "only the readable file was formatted");
 }
 
 // ── CLI parity: the per-file records are the CLI's ────────────────────────
@@ -137,10 +150,9 @@ fn the_lint_records_are_the_cli_records() {
     assert_eq!(mcp, cli, "the MCP lint document is exactly the CLI's");
 }
 
-/// Same for format. The CLI's format document used to have no `error` field and
-/// dropped the errored files entirely — they showed up only in its exit code —
-/// so the MCP side carried them alone. `FormatResult::error` closed that gap, and
-/// the two sides are now the same records, errored files included.
+/// Same for format. A file the run declined is one of the records, carrying the
+/// reason, and the summary states the skip count, so a consumer need not scan
+/// for it.
 #[test]
 fn the_format_records_are_the_cli_records() {
     let dir = repo();
@@ -148,15 +160,18 @@ fn the_format_records_are_the_cli_records() {
     let rendered = poly_core::report::report_format_json_run(&run).expect("CLI report must render");
     let cli: Value = serde_json::from_str(&rendered).expect("CLI JSON");
     let document = FormatDocument::from_run(&run);
-    assert_eq!(
-        document.results.iter().filter(|r| r.error.is_some()).count(),
-        1,
-        "the errored file is one of the records, not an omission"
+    assert!(
+        document.results.iter().any(|r| r
+            .skipped
+            .as_deref()
+            .is_some_and(|reason| reason.starts_with("file is not valid UTF-8"))),
+        "the unreadable file is one of the records, not an omission"
     );
     assert_eq!(
-        document.summary.errored, 1,
+        document.summary.skipped, 2,
         "and the summary states it, so a consumer need not scan for it"
     );
+    assert_eq!(document.summary.errored, 0, "nothing failed");
     let mcp = serde_json::to_value(&document).expect("MCP JSON");
     assert_eq!(mcp, cli, "the MCP format document is exactly the CLI's");
 }
@@ -243,28 +258,28 @@ async fn lint_names_invalid_utf8_as_a_structured_finding() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_format_check_names_the_errored_file_and_does_not_report_success() {
+async fn a_format_check_names_the_unreadable_file_as_a_skip() {
     let dir = repo();
     let result = call("format", &dir).await;
 
     assert_eq!(
         result.is_error,
-        Some(true),
-        "a file poly failed on must not present as a successful tool call"
+        Some(false),
+        "a file no formatter can read does not fail the run; it is named as a skip"
     );
 
     let structured = result.structured_content.as_ref().expect("structured content");
     let results = structured["results"].as_array().expect("results array");
 
-    let errored = entry(results, "bad.py");
+    let unreadable = entry(results, "bad.py");
     assert_eq!(
-        errored["error"],
-        Value::from(UTF8_FORMAT_ERROR),
-        "the error is machine-readable"
+        unreadable["skipped"],
+        Value::from(UTF8_FORMAT_SKIP),
+        "the reason is machine-readable"
     );
-    assert_eq!(errored.get("skipped"), None, "an errored file is not a skipped one");
+    assert_eq!(unreadable.get("error"), None, "a skip is not an error");
     assert_eq!(
-        errored["changed"],
+        unreadable["changed"],
         Value::Bool(false),
         "a file that could not be read was not reformatted"
     );
@@ -278,12 +293,11 @@ async fn a_format_check_names_the_errored_file_and_does_not_report_success() {
     assert_eq!(clean.get("skipped"), None, "the clean file was not skipped");
 
     let errors = structured["errors"].as_array().expect("errors array");
-    assert_eq!(errors.len(), 1, "the run-level error list names the file: {errors:?}");
-    assert_eq!(errors[0]["message"], Value::from(UTF8_FORMAT_ERROR));
+    assert!(errors.is_empty(), "the skipped file is not a run error: {errors:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_text_block_carries_the_errored_file_too() {
+async fn the_text_block_carries_the_unreadable_file_too() {
     let dir = repo();
     for tool in ["lint", "format"] {
         let result = call(tool, &dir).await;
@@ -297,7 +311,8 @@ async fn the_text_block_carries_the_errored_file_too() {
             assert_eq!(invalid["diagnostics"][0]["code"], Value::from("invalid-utf8"));
             assert_eq!(invalid["skipped"], Value::from(UTF8_LINT_SKIP));
         } else {
-            assert_eq!(invalid["error"], Value::from(UTF8_FORMAT_ERROR));
+            assert_eq!(invalid["skipped"], Value::from(UTF8_FORMAT_SKIP));
+            assert_eq!(invalid.get("error"), None, "a skip is not an error");
         }
         let structured = result.structured_content.as_ref().expect("structured content");
         // The identity block is added to `structured_content` only, so compare
