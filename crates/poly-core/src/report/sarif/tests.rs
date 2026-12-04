@@ -281,6 +281,8 @@ fn an_absolute_path_outside_the_root_keeps_every_component() {
 }
 
 /// Resolve `.` and `..` components the way a consumer of the relative URI would.
+// Only the POSIX-absolute case above uses it; the Windows path shapes have their own tests.
+#[cfg(unix)]
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
