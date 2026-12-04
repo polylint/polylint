@@ -50,7 +50,7 @@ core = ["poly-core/core"]
 # the musl mimalloc one.
 dhat-heap = ["dep:dhat"]
 # Forwarded dev-lock: lets a local build install components from the `components:dev` lock.
-dev-lock = ["poly-core/dev-lock"]
+dev-lock = ["core", "poly-core/dev-lock"]
 # Link the ast-grep engine family so `poly rules` answers in-process; without it the `astgrep`
 # component answers.
 engine-astgrep = ["poly-core/engine-astgrep", "poly-host-services/engine-astgrep"]
