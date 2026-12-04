@@ -41,15 +41,15 @@ DEFAULT_TIMEOUT = 1200
 SKIP_NAMES = {"polylint", "reports", ".worktrees"}
 SKIP_RATIO = 0.20
 SLOW_MS = 2000
-VOLATILE = re.compile(r"elapsed|duration|timing|_ms$|^ms$|cpu", re.I)
+VOLATILE = re.compile(r"elapsed|duration|timing|_ms$|^ms$|cpu", re.IGNORECASE)
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Only the process's own diagnostics can prove a crash. Scanning the report too would match a lint
 # finding that merely mentions a signal or a stack overflow (a test fixture, a spelling suggestion),
 # which made every large corpus look like it had crashed.
 PANIC_PATTERNS = {
     "panic": re.compile(r"panicked at"),
-    "stack-overflow": re.compile(r"stack overflow", re.I),
-    "signal": re.compile(r"SIGABRT|SIGSEGV|SIGBUS|SIGILL|terminated by signal", re.I),
+    "stack-overflow": re.compile(r"stack overflow", re.IGNORECASE),
+    "signal": re.compile(r"SIGABRT|SIGSEGV|SIGBUS|SIGILL|terminated by signal", re.IGNORECASE),
 }
 HARD_KINDS = {
     "poly-error-exit",
@@ -160,7 +160,7 @@ def time_wrapper() -> list[str]:
 
 
 def parse_rss(text: str) -> float | None:
-    mac = re.search(r"^\s*(\d+)\s+maximum resident set size", text, re.M)
+    mac = re.search(r"^\s*(\d+)\s+maximum resident set size", text, re.MULTILINE)
     if mac:
         return int(mac.group(1)) / 1048576
     gnu = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", text)
