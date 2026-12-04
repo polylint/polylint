@@ -40,9 +40,10 @@
 //! the client declared the tasks capability (via [`rmcp::task_manager`]); otherwise the call
 //! blocks and returns the result.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use poly_config::{RunContext, RunControl};
 use rmcp::model::{
@@ -95,6 +96,14 @@ pub struct PolyMcpServer {
     /// every request so an upgrade underneath a running server fails loudly
     /// instead of answering with superseded behaviour.
     executable: ExecutableWatch,
+    /// The stop handle of every task now running, keyed by task id.
+    ///
+    /// `tasks/cancel` acknowledges as soon as rmcp records the intent, so the handler cancels
+    /// through this map *before* it acknowledges: the run stops being able to write at the
+    /// acknowledgement, not when the task body next observes its context. A task registers before
+    /// it starts blocking work and checks the context once, which closes the window between
+    /// `spawn` and registration.
+    cancels: Arc<Mutex<HashMap<String, RunControl>>>,
 }
 
 /// Teach the process the host's engine versions and schemas. A failure leaves the defaults (an
@@ -211,6 +220,7 @@ impl PolyMcpServer {
             task_manager: TaskManager::new(),
             config_override,
             executable,
+            cancels: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -245,16 +255,27 @@ impl PolyMcpServer {
     where
         F: FnOnce() -> Result<CallToolResult, ErrorData> + Send + 'static,
     {
+        let cancels = Arc::clone(&self.cancels);
         let task = self.task_manager.spawn(
             TaskOptions::new().with_ttl_ms(None).with_status_message(status),
             move |ctx| {
+                let task_id = ctx.task_id().to_owned();
+                let (context, control) = run_context();
+                cancels
+                    .lock()
+                    .expect("cancel map lock poisoned")
+                    .insert(task_id.clone(), control.clone());
+                // A cancel that arrived between `spawn` and this point set the context flag before
+                // the work started; cancelling here means nothing is ever written for it.
+                if ctx.is_cancel_requested() {
+                    control.cancel();
+                }
                 Box::pin(async move {
-                    let (context, control) = run_context();
                     let mut handle = tokio::task::spawn_blocking(move || {
                         let _entered = context.enter();
                         work()
                     });
-                    tokio::select! {
+                    let outcome = tokio::select! {
                         joined = &mut handle => joined
                             .map_err(|error| {
                                 TaskExit::Error(ErrorData::internal_error(
@@ -270,7 +291,9 @@ impl PolyMcpServer {
                             let _ = handle.await;
                             Err(TaskExit::Cancelled)
                         }
-                    }
+                    };
+                    cancels.lock().expect("cancel map lock poisoned").remove(&task_id);
+                    outcome
                 })
             },
         );
@@ -436,6 +459,14 @@ impl ServerHandler for PolyMcpServer {
         request: CancelTaskParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<(), ErrorData> {
+        if let Some(control) = self
+            .cancels
+            .lock()
+            .expect("cancel map lock poisoned")
+            .get(&request.task_id)
+        {
+            control.cancel();
+        }
         self.task_manager.cancel_task(&request.task_id)
     }
 }
