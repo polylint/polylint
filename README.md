@@ -370,8 +370,9 @@ see [plugin/README.md](plugin/README.md) and
   the cache, component host and worker budget; owned request types; and a closed error enum. **`polylint-service`**
   wraps it in a `tower::Service` for a Tokio host that wants its own timeout, concurrency limit and cancellation.
   Neither crate is published to crates.io yet (`publish = false`), so embed them from a path or git dependency.
-  See [Embedding polylint](https://polylint.github.io/polylint/guides/embedding/); the decisions are ADR 0110
-  and ADR 0112.
+  See [Embedding polylint](https://polylint.github.io/polylint/guides/embedding/) and
+  [the tower adapter](https://polylint.github.io/polylint/guides/tower-service/); the decisions are ADR 0110 and
+  ADR 0112.
 - **Component process isolation** lets a long-lived host (`poly mcp`, an editor integration, an embedding program)
   set `[components] isolation = "process"` and run a component's executable in a child instead of loading its
   library into the host. A crash or stack overflow then fails only the files in flight; a bounded respawn
