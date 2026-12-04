@@ -9,12 +9,13 @@
 //! # The handle
 //!
 //! [`Linter`] is `Send + Sync` and cheap to clone. It owns what is expensive to rebuild — a
-//! [`CacheStore`], a [`ComponentServices`] host and index, a [`ToolExecutor`] and the
-//! [`WorkerBudget`] size — and each call builds a fresh per-run context (ADR 0083), runs on its own
-//! worker pool, and forgets the per-run memos afterwards. Sequential and concurrent calls on one
-//! handle therefore behave like separate `poly` invocations.
+//! [`CacheStore`], a [`ComponentServices`] host and index, a [`ToolExecutor`] and the worker-budget
+//! size — and each call builds a fresh per-run context (ADR 0083), runs on its own worker pool, and
+//! forgets the per-run memos afterwards. Sequential and concurrent calls on one handle therefore
+//! behave like separate `poly` invocations.
 //!
 //! ```
+//! # #[cfg(feature = "all-engines")] {
 //! use polylint_sdk::{LintRequest, Linter, TrustMode};
 //!
 //! let dir = std::env::temp_dir().join(format!("polylint-sdk-doc-{}", std::process::id()));
@@ -25,12 +26,14 @@
 //! let run = linter.lint(LintRequest::new(["src"]).root(&dir).no_cache(true))?;
 //! println!("checked {} file(s)", run.checked);
 //! std::fs::remove_dir_all(&dir).expect("the fixture directory is removable");
+//! # }
 //! # Ok::<(), polylint_sdk::Error>(())
 //! ```
 //!
 //! Formatting is the same shape; nothing is written unless [`FormatRequest::write`] says so:
 //!
 //! ```
+//! # #[cfg(feature = "all-engines")] {
 //! use polylint_sdk::{FormatRequest, Linter, TrustMode};
 //!
 //! let dir = std::env::temp_dir().join(format!("polylint-sdk-fmt-{}", std::process::id()));
@@ -41,6 +44,7 @@
 //! let run = linter.format(FormatRequest::new(["."]).root(&dir).no_cache(true))?;
 //! assert!(run.results.iter().any(|result| result.changed));
 //! std::fs::remove_dir_all(&dir).expect("the fixture directory is removable");
+//! # }
 //! # Ok::<(), polylint_sdk::Error>(())
 //! ```
 //!
@@ -60,19 +64,39 @@
 //! failed on is in [`LintRun::errors`] / [`FormatRun::errors`]. Only a failure that stopped the run
 //! from verifying its files becomes an `Err`.
 //!
+//! # A failed `write` or `fix` call may already have changed the tree
+//!
+//! [`FormatRequest::write`] and [`LintRequest::fix`] act as the run goes: a file is rewritten when
+//! it is processed, not when the whole run succeeds. A call that then fails — [`Error::Component`]
+//! for a component the run needed, [`Error::Stopped`], [`Error::Run`] — leaves the files it already
+//! processed rewritten, and the error names none of them. Run the dry run first when that matters;
+//! the per-request documentation spells out the guarantee.
+//!
 //! # Cargo features and MSRV
 //!
-//! `all-engines` (default) links every engine family `poly-core` carries, which is the dev and
-//! test shape. `--no-default-features` gives the released core shape: the quality tier is linked
-//! and every outside engine is a downloadable component. The MSRV is the workspace's
-//! `rust-version` (`1.100`), and the crate follows the workspace version while it is `publish =
-//! false`; its version policy is recorded in ADR 0110.
+//! There are three build shapes:
+//!
+//! - `all-engines` (the default) links every engine family `poly-core` carries: the dev and test
+//!   shape, and the one the crate's own tests run under.
+//! - `--no-default-features` links no engine family at all. Formatting falls to the tree-sitter
+//!   generic tier and every outside engine is a downloadable component.
+//! - `--features core` is the release shape on every triple except the bundled musl build
+//!   (ADR 0043): poly's own quality rules are linked and every other engine is a downloadable
+//!   component. Develop an embedder against this shape: a family the default links but the release
+//!   does not is one a user of the published binary installs as a component.
+//!
+//! The examples above run under the default `all-engines` shape; a reduced build needs the
+//! component that serves the language they name.
+//!
+//! The MSRV is the workspace's `rust-version` (`1.100`), and the crate follows the workspace
+//! version while it is `publish = false`; its version policy is recorded in ADR 0110.
 //!
 //! # Versioning
 //!
-//! The crate is not published to crates.io yet. Everything re-exported here is the surface meant
-//! to be stable once it is; the underlying crates remain `publish = false` and free to change,
-//! so do not depend on them directly in code that embeds the facade.
+//! The crate is not published to crates.io yet; the name is available there and will be claimed
+//! at publication. Everything re-exported here is the surface meant to be stable once it is; the
+//! underlying crates remain `publish = false` and free to change, so do not depend on them
+//! directly in code that embeds the facade.
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
@@ -86,12 +110,17 @@ pub use error::Error;
 pub use linter::{Linter, LinterBuilder};
 pub use request::{FormatRequest, LintRequest};
 
-// The types the façade's signatures name, re-exported under stable names so an embedder never has
-// to depend on a `poly-*` crate to call it.
+// The types the façade's signatures and results name, re-exported under stable names so an
+// embedder never has to depend on a `poly-*` crate to call it or to read what it returns.
 pub use poly_cache::CacheStore;
 pub use poly_config::trust::TrustMode;
-pub use poly_config::worker_budget::{WorkerBudget, WorkerSlots};
 pub use poly_config::{RunControl, Stopped};
-pub use poly_core::components::ComponentServices;
-pub use poly_core::{FormatRun, LintRun};
-pub use poly_engine_api::tool_executor::{ToolExecutor, ToolInvocation, ToolOutput};
+pub use poly_core::components::{ComponentServices, ComponentsReport, MissingComponent};
+pub use poly_core::engine::BaselineState;
+pub use poly_core::timings::{EngineTimings, PhaseTiming, TimingsReport};
+pub use poly_core::{
+    Applicability, ConfigFingerprint, DegradedTool, Diagnostic, DiscoveryReport, Edit, EngineDebug, ExcludedRule, Fix,
+    FormatError, FormatResult, FormatRun, Language, LintError, LintResult, LintRun, RunDebug, Severity, SkippedFile,
+    Span, SuppressedDiagnostic, SuppressedFinding, SuppressionReason,
+};
+pub use poly_engine_api::tool_executor::{ToolExecutor, ToolInvocation, ToolKind, ToolOutput};

@@ -31,6 +31,7 @@ impl LinterBuilder {
     /// Use `store` for every run's results, in place of the on-disk cache the config selects.
     ///
     /// The store is the caller's to configure and is shared by every run the linter starts.
+    #[must_use]
     pub fn cache(mut self, store: Arc<dyn CacheStore>) -> Self {
         self.cache = Some(store);
         self
@@ -38,6 +39,7 @@ impl LinterBuilder {
 
     /// Load downloadable engine components through `services` — a host kept warm across runs, a
     /// replacement index, or both (ADR 0106).
+    #[must_use]
     pub fn components(mut self, services: ComponentServices) -> Self {
         self.components = services;
         self
@@ -47,6 +49,7 @@ impl LinterBuilder {
     ///
     /// The executor is shared by every run, so a host can gate, trace or sandbox tool calls in one
     /// place (ADR 0099).
+    #[must_use]
     pub fn tool_executor(mut self, executor: Arc<dyn ToolExecutor>) -> Self {
         self.executor = Some(executor);
         self
@@ -54,6 +57,16 @@ impl LinterBuilder {
 
     /// Bound the worker pools every run of this linter builds with a process-wide budget of
     /// `workers` slots (ADR 0103). Unset leaves the budget to `POLY_JOBS` and the run's `jobs`.
+    ///
+    /// The budget is the process's, shared with every other run in it — other linters, the
+    /// in-process hooks — and it only ever shrinks: the first caller to ask sets the capacity, and
+    /// a later smaller request lowers it for everyone. It never grows back.
+    ///
+    /// A call that cannot get its slots blocks until another run releases them. It blocks the
+    /// calling thread, so a caller that runs one linter call from inside another's callback (an
+    /// executor, a component callback) can deadlock once both need more slots than the budget
+    /// holds; run the two on separate threads instead.
+    #[must_use]
     pub fn workers(mut self, workers: usize) -> Self {
         self.workers = Some(workers);
         self
@@ -61,6 +74,7 @@ impl LinterBuilder {
 
     /// Forbid every run from touching the network, as `--offline` does: a component that is not
     /// already installed is unavailable rather than downloaded.
+    #[must_use]
     pub fn offline(mut self, offline: bool) -> Self {
         self.offline = offline;
         self
@@ -127,11 +141,13 @@ impl Linter {
     ///
     /// # Errors
     ///
+    /// [`Error::InvalidRequest`] when the request sets both `only` and `skip`,
     /// [`Error::Config`] when a config does not parse or merge, [`Error::Paths`] when a named path
-    /// does not exist, [`Error::Io`] when a file cannot be read, [`Error::Component`] when a needed
-    /// component is unavailable, [`Error::Engine`] when the requested engine selection is invalid,
-    /// [`Error::Stopped`] when a [`RunControl`](poly_config::RunControl) stopped the run, and
-    /// [`Error::Run`] for anything else the run failed on before checking its files.
+    /// (or the explicit config file) does not exist, [`Error::Io`] when a file cannot be read,
+    /// [`Error::Component`] when a needed component is unavailable, [`Error::Engine`] when the
+    /// requested engine selection is invalid, [`Error::Stopped`] when a
+    /// [`RunControl`](poly_config::RunControl) stopped the run, and [`Error::Run`] for anything
+    /// else the run failed on before checking its files.
     ///
     /// Findings are not errors: a run that checked its files returns `Ok` however many findings it
     /// reports, and a file an engine failed on is in [`LintRun::errors`].

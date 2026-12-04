@@ -71,7 +71,7 @@ use stop::{checkpoint, examined};
 // The suppression record lives beside the filters that produce it; re-exported
 // here so a consumer reaches it next to `SkippedFile`, the accounting it
 // completes.
-pub use crate::filter::suppressed::{SuppressedDiagnostic, SuppressionReason};
+pub use crate::filter::suppressed::{SuppressedDiagnostic, SuppressedFinding, SuppressionReason};
 // Re-exported so `poly_core::runner::LintResult` keeps naming the same type it
 // always has: the split below is a file boundary, not an API one.
 pub use types::{

@@ -69,7 +69,9 @@ impl LintRequest {
     }
 
     /// Use one explicit config file for every file, instead of discovering nested `poly.toml`
-    /// files (ADR 0018). A relative path resolves against [`root`](Self::root).
+    /// files (ADR 0018). A relative path resolves against [`root`](Self::root) and must exist: a
+    /// missing one fails the call with [`Error::Paths`](crate::Error::Paths), like a missing
+    /// request path.
     pub fn config(mut self, config: impl Into<PathBuf>) -> Self {
         self.spec.config = Some(config.into());
         self
@@ -104,12 +106,18 @@ impl LintRequest {
     /// Restrict the run to the engines with these names, as `--only` does. It never enables an
     /// engine the config left off; a name nothing answers to fails the call with
     /// [`Error::Engine`](crate::Error::Engine).
+    ///
+    /// Cannot be combined with [`skip`](Self::skip): the call fails with
+    /// [`Error::InvalidRequest`](crate::Error::InvalidRequest), as the CLI refuses the two flags
+    /// together.
     pub fn only(mut self, engines: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.spec.only = engines.into_iter().map(Into::into).collect();
         self
     }
 
     /// Drop the engines with these names from the run, as `--skip` does.
+    ///
+    /// Cannot be combined with [`only`](Self::only); see there.
     pub fn skip(mut self, engines: impl IntoIterator<Item = impl Into<String>>) -> Self {
         self.spec.skip = engines.into_iter().map(Into::into).collect();
         self
@@ -128,6 +136,15 @@ impl LintRequest {
     }
 
     /// Apply the available autofixes in place before reporting what remains, as `--fix` does.
+    ///
+    /// # The tree changes as the run goes
+    ///
+    /// A fix is written as soon as the file it belongs to is processed, not after the whole run
+    /// succeeds. A call that then fails — [`Error::Component`](crate::Error::Component) for a
+    /// component that turned out to be unusable, [`Error::Stopped`](crate::Error::Stopped) when a
+    /// control stops the run, [`Error::Run`](crate::Error::Run) from a later phase — leaves those
+    /// earlier rewrites in place, and the error does not say which files they touched. Run with
+    /// `fix(false)` first when that matters.
     pub fn fix(mut self, fix: bool) -> Self {
         self.fix = fix;
         self
@@ -226,6 +243,15 @@ impl FormatRequest {
     }
 
     /// Rewrite changed files in place instead of reporting that they would change.
+    ///
+    /// # The tree changes as the run goes
+    ///
+    /// A rewritten file is written as soon as it is processed, not after the whole run succeeds.
+    /// A call that then fails — [`Error::Component`](crate::Error::Component) for a component that
+    /// turned out to be unusable, [`Error::Stopped`](crate::Error::Stopped) when a control stops
+    /// the run, [`Error::Run`](crate::Error::Run) from a later phase — leaves those earlier
+    /// rewrites in place, and the error does not say which files they touched. A dry run (the
+    /// default) is the way to see what would change first.
     pub fn write(mut self, write: bool) -> Self {
         self.write = write;
         self
