@@ -4,6 +4,7 @@
 //! `UPDATE_SCHEMA=1 cargo test -p poly-core --test document_schema`.
 #![cfg(feature = "schemars")]
 
+use poly_core::baseline::{BASELINE_SCHEMA, Baseline};
 use poly_core::report::{
     FORMAT_DOCUMENT_SCHEMA, FormatDocument, LINT_DOCUMENT_SCHEMA, LintDocument, SCHEMA_VERSION, generated_schema,
 };
@@ -47,6 +48,21 @@ fn committed_format_document_schema_matches_generated() {
         FORMAT_DOCUMENT_SCHEMA,
         generated_schema::<FormatDocument>(),
     );
+}
+
+#[test]
+fn committed_baseline_schema_matches_generated() {
+    check(
+        "baseline.v1.schema.json",
+        BASELINE_SCHEMA,
+        generated_schema::<Baseline>(),
+    );
+}
+
+#[test]
+fn the_baseline_schema_names_its_version() {
+    let schema = generated_schema::<Baseline>();
+    assert_eq!(schema["properties"]["schema_version"]["const"], 1);
 }
 
 #[test]

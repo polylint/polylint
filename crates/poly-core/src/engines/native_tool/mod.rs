@@ -153,6 +153,7 @@ mod go_imports;
 mod isolate;
 mod lint;
 mod lint_batch;
+mod parse_decline;
 mod probe;
 mod provision;
 mod spec;

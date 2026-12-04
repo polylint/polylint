@@ -101,6 +101,13 @@ const MAX_FORMAT_PASSES: usize = 5;
 /// regen that discards the formatting. `--fix-generated` is the way out.
 const HASH_STAMPED_SKIP: &str = "hash-stamped generated file (pass --fix-generated to format)";
 
+/// Opening words of the reason recorded when a routed text file cannot be decoded.
+///
+/// Shared by lint and format so [`SkipKind::InvalidUtf8`](crate::SkipKind) recognises either
+/// wording; the format reason completes it with the byte offset so a corrupted file stays
+/// diagnosable.
+pub(crate) const INVALID_UTF8_PREFIX: &str = "file is not valid UTF-8";
+
 /// Reason recorded when a routed text file cannot be decoded for linting.
 const INVALID_UTF8_SKIP: &str = "file is not valid UTF-8; text linting was skipped";
 

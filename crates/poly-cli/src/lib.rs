@@ -11,6 +11,7 @@ use crate::component_notes::report_blocking_components;
 
 pub mod adr_cmd;
 pub mod auto_lock;
+pub mod baseline_cmd;
 pub mod cache_cmd;
 mod changed_since;
 pub mod cli;
@@ -40,6 +41,7 @@ pub mod trust_cmd;
 pub mod workspace_phase;
 
 pub use adr_cmd::{AdrArgs, run_adr};
+pub use baseline_cmd::{BaselineArgs, BaselineFailOn, run_baseline};
 pub use cache_cmd::{CacheArgs, run_cache};
 pub use commit::{CommitArgs, run_commit_lint};
 pub use components_cmd::{ComponentsArgs, run_components};
@@ -336,6 +338,25 @@ pub struct LintArgs {
     /// Flags shared with `poly fmt`.
     #[command(flatten)]
     pub common: CommonArgs,
+
+    /// Classify every finding against this baseline file (`poly baseline write`).
+    ///
+    /// Each finding carries `baseline: "new"` or `"existing"`; findings the baseline records but
+    /// this run no longer finds are listed under `fixed_since_baseline`, and the document's
+    /// `summary` gains `new`, `existing` and `fixed_since_baseline` counts. Existing findings are
+    /// still reported, never hidden. `--baseline` alone does not change the exit code;
+    /// `--baseline-fail-on` decides that.
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
+
+    /// With `--baseline`, whether existing findings fail the run (exit 1).
+    ///
+    /// `all` (the default) keeps today's behaviour: any finding crossing `--fail-on` fails the run,
+    /// however old. `new` fails only on findings the baseline does not record, which is how a team
+    /// adopts poly on a codebase that already has findings. A run that did not verify (exit 2)
+    /// keeps priority either way.
+    #[arg(long, value_enum, value_name = "WHICH", default_value_t = BaselineFailOn::All, requires = "baseline")]
+    pub baseline_fail_on: BaselineFailOn,
 }
 
 impl LintArgs {
@@ -395,6 +416,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     let force_workspace = args.workspace == WorkspaceMode::Always;
     let gate = args.gate();
     let unsafe_fixes = args.unsafe_fixes;
+    let baseline_fail_on = args.baseline_fail_on;
     let scope_request = match report_scope::request(args.report_scope, args.hunk_context) {
         Ok(request) => request,
         Err(code) => return code,
@@ -413,6 +435,15 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         Err(code) => return code,
     };
     opts.unsafe_fixes = unsafe_fixes;
+    // Read before the run: a baseline that cannot be read means the comparison cannot happen, and
+    // failing fast beats a long lint whose classification is then discarded.
+    let baseline = match args.baseline.as_deref() {
+        Some(path) => match baseline_cmd::load_baseline(path) {
+            Ok(loaded) => Some(loaded),
+            Err(code) => return code,
+        },
+        None => None,
+    };
 
     // Explicit paths scope the run. Without this, `poly lint some/file.py` looks
     // like a sub-second operation but escalates to an unbounded whole-workspace
@@ -491,11 +522,26 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Classified before `--report-scope` narrows the run: a finding filtered out of the report by
+    // scope was still found, so it must not read as fixed since the baseline.
+    let comparison = baseline.as_ref().map(|loaded| {
+        let scope = poly_core::baseline::scope_of(&paths, &loaded.base);
+        poly_core::baseline::compare(&mut run, &loaded.baseline, &loaded.base, scope)
+    });
+    let fail_on_new = comparison.is_some() && baseline_fail_on == BaselineFailOn::New;
+    let budget = run_request(&common).max_skips;
+    let verdict_of = |run: &poly_core::LintRun| match fail_on_new {
+        true => Verdict::of_lint_new_only(run, budget, &gate),
+        false => Verdict::of_lint(run, budget, &gate),
+    };
     let scope = match scope_request.map(|request| report_scope::apply(&mut run, &common, request)) {
         Some(Err(code)) => return code,
         Some(Ok(applied)) => Some(applied),
         None => None,
     };
+    // Computed after `--report-scope` narrowed the run, like the document's own verdict, so the
+    // stated outcome describes the findings the document carries.
+    let new_only_verdict = fail_on_new.then(|| Verdict::document_of_lint_new_only(&run, budget, &gate));
     let results = &run.results;
     let mut sarif_deferred = false;
 
@@ -522,8 +568,16 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
             .as_ref()
             .and_then(|outcome| outcome.as_ref().ok())
             .and_then(|outcome| outcome.document_report(common.fix));
-        poly_core::report::LintDocument::from_run_with_budget(&run, run_request(&common).max_skips)
-            .with_whole_project(report)
+        let document = poly_core::report::LintDocument::from_run_with_budget(&run, run_request(&common).max_skips)
+            .with_whole_project(report);
+        match (&baseline, &comparison) {
+            (Some(loaded), Some(comparison)) => document.with_baseline(
+                comparison,
+                loaded.file.to_string_lossy().into_owned(),
+                new_only_verdict.clone(),
+            ),
+            _ => document,
+        }
     };
 
     let _ = match common.format {
@@ -559,6 +613,12 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // Reported here, folded into the exit code at the end: a strictness flag
     // must change the verdict, not what else the run does.
     report_skip_budget(&common, &run.skipped);
+    if let (Some(loaded), Some(comparison)) = (&baseline, &comparison) {
+        report::eprint_baseline_note(&report::BaselineReport::of(
+            comparison,
+            loaded.file.to_string_lossy().into_owned(),
+        ));
+    }
     report_blocking_components(&run.components);
     trust_cmd::eprint_untrusted_note();
 
@@ -626,10 +686,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
         let context = report::SarifContext {
             tool_version: env!("CARGO_PKG_VERSION"),
             root: &root,
-            execution_successful: !matches!(
-                Verdict::of_lint(&run, run_request(&common).max_skips, &gate),
-                Verdict::NotVerified(_)
-            ),
+            execution_successful: !matches!(verdict_of(&run), Verdict::NotVerified(_)),
             phase_error: phase_error.as_deref(),
         };
         if let Err(code) = emit_structured(report::report_lint_sarif_run(&run, &context)) {
@@ -650,8 +707,8 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     // coverage failures in 2 — never in 1, which callers treat as "findings to
     // fix" and, under `--fix`, as success. The findings that *were* produced are
     // still reported above; only the verdict changes.
-    let verdict = Verdict::of_lint(&run, run_request(&common).max_skips, &gate);
-    report_gate(&gate, &run, &verdict);
+    let verdict = verdict_of(&run);
+    report_gate(&gate, &run, &verdict, fail_on_new);
     match verdict {
         Verdict::Clean if workspace_ok => ExitCode::SUCCESS,
         // A failing whole-project tool is a finding, like an error-severity diagnostic.
@@ -662,14 +719,22 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
 
 /// Name what crossed a widened `--fail-on` / `--max-warnings` gate, on stderr so it survives
 /// `--format json` piping. Said only for a run that verified: exit 2 outranks the gate.
-fn report_gate(gate: &Gate, run: &poly_core::LintRun, verdict: &Verdict) {
+///
+/// Under `--baseline-fail-on new` only findings the baseline does not record are counted, so the
+/// line agrees with the exit code the gate produced.
+fn report_gate(gate: &Gate, run: &poly_core::LintRun, verdict: &Verdict, new_only: bool) {
     if *verdict != Verdict::Findings {
         return;
     }
-    let severities = run
-        .results
-        .iter()
-        .flat_map(|result| result.diagnostics.iter().map(|d| d.severity));
+    let severities = run.results.iter().flat_map(|result| {
+        result
+            .diagnostics
+            .iter()
+            .filter(move |diagnostic| {
+                !new_only || diagnostic.baseline != Some(poly_core::engine::BaselineState::Existing)
+            })
+            .map(|diagnostic| diagnostic.severity)
+    });
     for reason in gate.widened_reasons(severities) {
         eprintln!("error: {reason}");
     }

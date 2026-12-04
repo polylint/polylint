@@ -158,6 +158,18 @@ impl RunContext {
         &self.control
     }
 
+    /// This context with `control` in place of whatever stop handle it carried.
+    ///
+    /// For a host that wants the process snapshot of [`from_process`](Self::from_process) — trust,
+    /// offline mode, overrides, worker budget — and still needs to hand the run a stop handle of
+    /// its own, which the builder cannot add to an already-built context.
+    #[must_use]
+    pub fn with_control(&self, control: RunControl) -> Self {
+        let mut context = self.clone();
+        context.control = control;
+        context
+    }
+
     /// The value of type `T` a higher layer attached with [`RunContextBuilder::extension_with`].
     #[must_use]
     pub fn extension<T: Any + Send + Sync>(&self) -> Option<&T> {

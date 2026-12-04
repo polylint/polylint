@@ -6705,6 +6705,7 @@ dependencies = [
  "insta",
  "poly-buildinfo",
  "poly-cache",
+ "poly-config",
  "poly-core",
  "poly-frontend-api",
  "poly-host-services",

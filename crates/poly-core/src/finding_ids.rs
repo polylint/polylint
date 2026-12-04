@@ -60,7 +60,7 @@ fn derive_rule_id(diagnostic: &Diagnostic, language: Option<&str>) -> String {
 ///
 /// A target outside `base` is reached with `..` components rather than its absolute path, so the
 /// machine's directory names never enter a fingerprint.
-fn slash_path(path: &Path, base: Option<&Path>) -> String {
+pub(crate) fn slash_path(path: &Path, base: Option<&Path>) -> String {
     let relative = match base {
         Some(base) if path.is_absolute() && base.is_absolute() => path
             .strip_prefix(base)
@@ -150,6 +150,21 @@ fn stamp_result(result: &mut LintResult, root: Option<&Path>) {
     }
     let cwd = std::env::current_dir().ok();
     let path = slash_path(&result.path, root.or(cwd.as_deref()));
+    let identities = identities_in(result, &path);
+    for (diagnostic, (id, identity)) in result.diagnostics.iter_mut().zip(identities) {
+        diagnostic.fingerprint = Some(identity);
+        diagnostic.rule_id = Some(id);
+    }
+}
+
+/// The rule id and fingerprint of every diagnostic of `result`, in report order, with the path in
+/// the fingerprint spelled `path`.
+///
+/// The occurrence ordinal is the number of earlier findings of the same file that share the rule id
+/// and the normalised line text, so the first of two identical findings is distinguished from the
+/// second. This is the one place that ordinal is assigned; [`stamp`] and the baseline comparison
+/// both read it, so a baseline fingerprint and a live one agree for the same base.
+fn identities_in(result: &LintResult, path: &str) -> Vec<(String, String)> {
     let language = Language::from_path(&result.path);
     let content = std::fs::read(&result.path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
     let lines: Vec<&str> = content
@@ -157,14 +172,33 @@ fn stamp_result(result: &mut LintResult, root: Option<&Path>) {
         .map(|text| text.lines().collect())
         .unwrap_or_default();
     let mut seen: BTreeMap<(String, String), u32> = BTreeMap::new();
-    for diagnostic in &mut result.diagnostics {
-        let id = derive_rule_id(diagnostic, language.as_ref().map(Language::id));
-        let text = span_line_text(diagnostic, &lines);
-        let counter = seen.entry((id.clone(), text.clone())).or_insert(0);
-        diagnostic.fingerprint = Some(fingerprint(&id, &path, &text, *counter));
-        *counter += 1;
-        diagnostic.rule_id = Some(id);
-    }
+    result
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let id = derive_rule_id(diagnostic, language.as_ref().map(Language::id));
+            let text = span_line_text(diagnostic, &lines);
+            let counter = seen.entry((id.clone(), text.clone())).or_insert(0);
+            let identity = fingerprint(&id, path, &text, *counter);
+            *counter += 1;
+            (id, identity)
+        })
+        .collect()
+}
+
+/// The `(rule_id, fingerprint)` of every diagnostic of `result`, with the path spelled relative to
+/// the absolute directory `base`.
+///
+/// A baseline file is written and compared through this, so its fingerprints name a file relative
+/// to the baseline's own directory rather than the current working directory: the file is the same
+/// bytes on every machine, however poly was invoked. The result path is resolved against the
+/// working directory first, so a relative path from discovery and an absolute one agree.
+///
+/// An unreadable file leaves every line text empty, exactly as [`stamp`] does; only the occurrence
+/// ordinals of findings without a readable line differ, and those are still deterministic.
+pub(crate) fn identities_under(result: &LintResult, base: &Path) -> Vec<(String, String)> {
+    let absolute = std::path::absolute(&result.path).unwrap_or_else(|_| result.path.clone());
+    identities_in(result, &slash_path(&absolute, Some(base)))
 }
 
 /// [`stamp_result`] for every result of a run.

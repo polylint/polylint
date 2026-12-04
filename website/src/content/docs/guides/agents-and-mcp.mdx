@@ -46,8 +46,17 @@ codex plugin marketplace add polylint/polylint
 codex plugin add poly@poly
 ```
 
-The plugin assumes `poly` is already on `PATH` — it does not bundle the binary — and its version
-tracks the binary version in lock-step.
+The plugin starts `poly mcp` through `scripts/mcp-launch.sh`. It uses an already-installed `poly` (or
+the copy it cached under the plugin) when that binary is at least the version the plugin pins;
+otherwise it runs exactly `@polylint/polylint@<pin>` through `npx`, which carries the same prebuilt
+binaries in per-platform npm packages. A GitHub release archive is downloaded only when neither works,
+and Homebrew is used only when explicitly requested, so the plugin never mutates the host implicitly:
+
+```sh
+POLY_LAUNCHER=auto|npx|brew|download   # default: auto (cached/PATH -> npx -> download)
+```
+
+The plugin's version tracks the binary version in lock-step.
 
 ### OpenCode and Pi
 
@@ -95,6 +104,10 @@ Any MCP-capable client can run poly directly:
 ```
 
 `poly mcp --config <PATH>` pins a fallback config file for requests that do not name one.
+
+The server is also published to the MCP Registry as `io.github.polylint/polylint`, whose entry points
+at the pinned `@polylint/polylint` npm package, so a registry-aware client can add it without a local
+install.
 
 The server honours a repository's config keys that run programs (tool `bin`, `env` and argv,
 `[hooks]` whole-project jobs) only when the repository is [trusted](/polylint/guides/trust/) with

@@ -586,6 +586,24 @@ configured directories when `paths` names several. Writes stay inside the direct
 the nearest `poly.toml` and never follow a symlink. A core build asks the `web` component, installing it
 on demand unless `--offline` or `[components] install = "never"`.
 
+## `poly baseline` — record existing findings
+
+```text
+poly baseline write [PATHS] [-o poly.baseline.json] [--update] [--no-cache] [-j N]
+poly lint --baseline poly.baseline.json [--baseline-fail-on new|all]
+```
+
+`baseline write` runs the per-file lint tier with the same config, exclusions and engine selection
+`poly lint` uses, and records every finding's fingerprint, rule id, path, severity and title in a
+sorted JSON file. `poly lint --baseline` classifies each finding `new` or `existing`, lists the
+recorded ones it no longer finds under `fixed_since_baseline`, and adds `new`, `existing` and
+`fixed_since_baseline` counts to `summary`. `--baseline` alone never changes the exit code;
+`--baseline-fail-on new` fails only on findings the baseline does not record (`all` is the
+default), while `--fail-on` still decides which severities count. `write` refuses to replace an
+existing file without `--update`, which rewrites it and reports the entries it pruned. Paths are
+relative to the baseline file's directory, and the file is byte-stable across runs and machines.
+`poly config schema --kind baseline` prints its schema. See [Baselines](/polylint/guides/baselines/).
+
 ## `poly trust` — allow a repository's programs
 
 ```text

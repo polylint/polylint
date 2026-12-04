@@ -176,6 +176,31 @@ grep -qxF "PINNED_VERSION=\"$VERSION\"" plugin/.ai-rulez/scripts/mcp-launch.sh |
   exit 1
 }
 
+# The MCP Registry entry names the npm package and the version it serves, so it moves with the
+# release like the launcher pin. The registry verifies the npm package itself (it must exist at
+# this version and carry the same `mcpName`), which is asserted below.
+echo "→ server.json → $VERSION"
+VERSION="$VERSION" python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+path = Path("server.json")
+entry = json.loads(path.read_text(encoding="utf-8"))
+entry["version"] = os.environ["VERSION"]
+for package in entry["packages"]:
+    package["version"] = os.environ["VERSION"]
+path.write_text(json.dumps(entry, indent=2) + "\n", encoding="utf-8")
+PY
+if ! jq -e --arg v "$VERSION" \
+  '.name == "io.github.polylint/polylint" and .version == $v and ([.packages[].version] | all(. == $v))' \
+  server.json >/dev/null; then
+  fail "server.json entry and every package must be io.github.polylint/polylint at $VERSION"
+fi
+if ! jq -e '.mcpName == "io.github.polylint/polylint"' npm-package/package.json >/dev/null; then
+  fail "npm-package/package.json must carry the mcpName the MCP Registry verifies"
+fi
+
 echo "→ regenerating ai-rulez plugin outputs"
 AI_RULEZ="${AI_RULEZ:-ai-rulez}"
 "$AI_RULEZ" generate --plugin

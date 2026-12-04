@@ -11,6 +11,7 @@ use super::theme::Theme;
 use crate::config::Kind;
 use crate::discover::DiscoveryReport;
 use crate::runner::{DegradedTool, LintError, LintResult, LintRun, SkippedFile};
+use poly_engine_api::engine::BaselineState;
 
 /// Build the human-oriented lint report as a string. By default one terse line
 /// per diagnostic: `level  engine  code?  line:col?  title`. `--verbose` adds
@@ -70,7 +71,12 @@ fn render_lint_core(
             if !d.fix.is_empty() && !r.fix_withheld_generated {
                 fixable += 1;
             }
-            let mut segments: Vec<String> = Vec::with_capacity(5);
+            let mut segments: Vec<String> = Vec::with_capacity(6);
+            // A finding absent from the baseline is the one the reader must act on, so it is the
+            // only one marked; existing findings are still listed, just not flagged.
+            if d.baseline == Some(BaselineState::New) {
+                segments.push(theme.code("new"));
+            }
             segments.push(theme.severity(d.severity));
             segments.push(theme.engine(&d.engine));
             if let Some(code) = d.code.as_deref() {

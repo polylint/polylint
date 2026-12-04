@@ -20,6 +20,7 @@ use poly_component_protocol::{
     Describe, PROTOCOL_VERSION, Payload, Request, Response, WireErrorKind, WireFormatOutput, decode_describe,
     decode_response, encode_describe, encode_request, encode_response,
 };
+use poly_engine_api::declined::Declined;
 use poly_engine_api::engine::{Engine, FormatOutput, SourceFile};
 use poly_engine_api::language::Language;
 use serde_json::json;
@@ -419,13 +420,17 @@ mod real {
     }
 
     #[test]
-    fn a_syntax_error_leaves_the_file_alone() {
+    fn a_syntax_error_is_a_decline() {
         let Some(real) = start() else { return };
-        let out = real
+        let error = real
             .engine()
             .format(&shell("if [ 1 ]; then\n  echo \"open\n"), &config(2))
-            .unwrap();
-        assert!(matches!(out, FormatOutput::Unchanged));
+            .expect_err("a file the parser rejected is a decline, not a clean answer");
+        assert_eq!(
+            Declined::reason(&error),
+            Some("source does not parse as Shell"),
+            "{error:#}"
+        );
     }
 
     #[test]
@@ -513,6 +518,25 @@ mod real {
 
     fn testdata() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../components/sidecars/sh/testdata")
+    }
+
+    /// A formatter that is not idempotent makes the runner rewrite a file until it gives up with
+    /// "formatting did not settle". The fixture is the escaped newline inside a quoted default
+    /// value that shfmt 3.14 re-indented by two more spaces on every pass; a second format call
+    /// must report the first call's output unchanged.
+    #[test]
+    fn formatting_the_continuation_fixture_twice_is_a_no_op() {
+        let Some(real) = start() else { return };
+        let engine = real.engine();
+        let path = testdata().join("continuation.sh");
+        let source = std::fs::read_to_string(&path).expect("read continuation.sh");
+        let once = format(&engine, &source, 2, false);
+        assert_ne!(once, source, "the fixture must be reformatted on the first call");
+        assert_eq!(
+            format(&engine, &once, 2, false),
+            once,
+            "a second format call changed the output again"
+        );
     }
 
     /// The sidecar's output is the host `shfmt -i <width>` output, byte for byte, over the fixtures.

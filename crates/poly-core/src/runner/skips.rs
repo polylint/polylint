@@ -182,8 +182,9 @@ pub const GENERATED_SKIP: &str = "machine-generated file ([discovery] generated 
 ///
 /// Deliberately not phrased as a decode failure. poly *does* report malformed
 /// text — an error-severity `invalid-utf8` diagnostic on the lint path, a
-/// per-file error on the format path — and that report is the point: a source
-/// file that lost a byte is a defect a reader must see. A compiled artifact is
+/// charged skip naming the byte offset on the format path — and that report is
+/// the point: a source file that lost a byte is a defect a reader must see. A
+/// compiled artifact is
 /// the opposite case. Nothing is wrong with it, poly simply had no business
 /// reading it, and reporting the two identically is what made `poly fmt
 /// --check` exit 2 over Django's 1,263 compiled `.mo` catalogs.

@@ -82,11 +82,7 @@ fn an_inline_allow_suppresses_the_finding_and_names_itself() {
     .unwrap();
     let result = run(allowed.path(), &enabled(BTreeMap::new()));
     assert!(!reports_rule(&result));
-    let entries: Vec<_> = result
-        .suppressed
-        .iter()
-        .filter(|s| s.code.as_deref() == Some(RULE))
-        .collect();
+    let entries: Vec<_> = result.suppressed.iter().filter(|s| s.code() == Some(RULE)).collect();
     assert_eq!(entries.len(), 1, "{:?}", result.suppressed);
     assert_eq!(entries[0].path, path);
     assert_eq!(entries[0].reason, SuppressionReason::InlineSuppression);

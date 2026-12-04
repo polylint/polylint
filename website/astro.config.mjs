@@ -85,6 +85,7 @@ export default defineConfig({
           label: "Guides",
           items: [
             { label: "Adopting polylint", slug: "guides/adopting" },
+            { label: "Baselines", slug: "guides/baselines" },
             { label: "Configuration", slug: "guides/configuration" },
             { label: "Toolchains, runtimes and recipes", slug: "guides/toolchains" },
             { label: "Components and offline use", slug: "guides/components" },

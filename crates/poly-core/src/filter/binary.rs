@@ -5,9 +5,9 @@
 //! — each reaches the runner looking like any other discovered file, and the
 //! first thing the runner did with it was `String::from_utf8`. That call fails,
 //! and the failure was reported as *malformed text*: an error-severity
-//! `invalid-utf8` diagnostic on the lint path and a per-file error on the
-//! format path. Django's 1,263 `.mo` catalogs turned `poly fmt --check` into
-//! exit 2 on a repository with nothing wrong in it.
+//! `invalid-utf8` diagnostic on the lint path and, on the format path, a run
+//! error (exit 2) — now a charged skip. Django's 1,263 `.mo` catalogs turned
+//! `poly fmt --check` into exit 2 on a repository with nothing wrong in it.
 //!
 //! The two cases need different answers because they call for different action.
 //! Malformed *text* is a defect in a file someone wrote and poly should say so.
