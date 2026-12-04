@@ -49,8 +49,10 @@ surface change with a deployment choice that belongs to one binary.
 - **The exporter is a privacy boundary, not just a transport.** A wrapping `SpanExporter`
   allow-lists span attributes (`engine`, `language`, `phase`, `tool`, `kind`, `outcome`,
   `command`), drops every span event and link, and therefore drops the per-engine `path` field and
-  anything a future backend adds. Metrics carry the documented low-cardinality names only. No span
-  or metric attribute carries a file path, a diagnostic message or source text.
+  anything a future backend adds. `tool` is a bounded identity — a catalog tool or binary name,
+  never the executable path a call site resolved — because a pinned download's path can contain a
+  home directory. Metrics carry the documented low-cardinality names only. No span or metric
+  attribute carries a file path, a diagnostic message or source text.
 - **A failed export is observability noise, not a run failure.** A guarded exporter logs exactly
   one `warn` on the first error and returns success to the SDK; `shutdown` is called on every exit
   path (including Ctrl-C) and its result is ignored. The exit code, findings and stdout report are
@@ -78,6 +80,25 @@ surface change with a deployment choice that belongs to one binary.
 - Neutral, because an MCP call served by the downloaded `mcp` component cannot yet carry
   `_meta.traceparent` across the component ABI. The in-process server (the default build) does;
   the component path is a documented follow-up rather than a silent claim.
+
+## Alternatives considered
+
+- **Link the OpenTelemetry SDK into `poly-core`.** Rejected: every embedder and the released core
+  binary would carry the SDK, its async runtime and its TLS stack for a deployment choice that
+  belongs to one binary.
+- **Export from a wrapper process around `poly`.** Rejected: a wrapper sees one process boundary,
+  not per-engine, per-tool or per-MCP-call spans, and cannot join a run to an inbound
+  `TRACEPARENT` without re-implementing the pipeline.
+- **Build traces from the existing JSON/TOON report.** Rejected: a report holds per-file results,
+  not span timing or hierarchy; it cannot show which engine or tool a slow run waited on.
+- **Instrument only the MCP server.** Rejected: `poly lint` and `poly fmt` runs, and the
+  subprocess tools they start, would export nothing.
+- **Add CLI flags for exporter configuration.** Rejected: operators already configure collectors
+  with the standard `OTEL_*` environment, and a second surface would need its own precedence
+  rules. Environment-only keeps the CLI surface unchanged.
+- **Put a span-field seam in every library that needs parenting.** Rejected: the exporter
+  re-parents the one span that carries the fields (MCP), so the crates stay exporter-free and
+  the seam is a field on a span rather than a new dependency edge.
 
 ## Out of scope
 

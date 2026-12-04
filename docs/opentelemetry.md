@@ -54,7 +54,9 @@ the process environment is the whole configuration surface.
   the job's trace.
 - A child span per engine call (`engine`), nested under the run's phase spans, with `engine` and
   `language` attributes.
-- A span per subprocess tool call (`tool`), with `tool`, `kind` and `outcome`.
+- A span per subprocess tool call (`tool`), with `tool`, `kind` and `outcome`. `tool` is a
+  bounded identity — the catalog tool or binary name — never the executable path, which can
+  contain a home directory.
 - A span per MCP tool call (`poly.mcp.tool`). A request whose `_meta` carries `traceparent`
   (and optionally `tracestate`) is exported as a child of that trace. This applies to the
   in-process server (`bundled-mcp`, the default build). The downloaded `mcp` component receives
@@ -87,7 +89,9 @@ The exporter keeps an **allow-list** of span attributes: `engine`, `language`, `
 `kind`, `outcome`, `command`. Everything else is dropped, including the per-engine `path` field,
 any future local, and trace-location attributes. Span events are dropped entirely, because a log
 line can quote a diagnostic message or a file path; the metrics carry only the low-cardinality
-names in the table above. No span or metric attribute carries a file path, a diagnostic message or
+names in the table above. `tool` (in spans and in the `poly.tool.*` metrics) is the tool's bounded
+identity — a catalog tool or binary name — even when the call site resolved an executable path for
+a pinned download. No span or metric attribute carries a file path, a diagnostic message or
 source text.
 
 ## Failure behaviour
@@ -95,7 +99,9 @@ source text.
 The collector is observability infrastructure. An unreachable collector, a bad endpoint or a
 failed export is logged **once** at `warn` and otherwise ignored: the exit code, the findings and
 the report on stdout are exactly those of a run without telemetry. The exporter is flushed on
-every exit path, including a failed run and Ctrl-C.
+every exit path, including a failed run and Ctrl-C. A run interrupted by Ctrl-C exports only the
+spans that had already ended: the process exits without dropping its root span or its run metric,
+so that run appears in the trace as its finished children rather than as a complete run.
 
 ## Testing it yourself
 
