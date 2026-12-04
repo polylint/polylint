@@ -4,7 +4,8 @@
 //! MessagePack-encoded [`Request`] (structs as positional arrays, see [`encode_request`]); file
 //! content travels in the separate `body` slice and requests carry offsets and lengths into it. The
 //! reply is a MessagePack-encoded [`Response`], positional too; only [`Describe`] keeps named fields. A JSON Schema of every message is committed at
-//! `schemas/component-protocol.json` for non-Rust implementers ([`json_schema`]).
+//! `schemas/component-protocol.json` for non-Rust implementers (`json_schema`, behind the
+//! `schemars` feature).
 //!
 //! A sidecar component (an executable, not a dylib) carries the same two calls over alef's framed
 //! stdio transport; [`sidecar`] defines how (and the schema's `ProtocolSchema` documents it).
