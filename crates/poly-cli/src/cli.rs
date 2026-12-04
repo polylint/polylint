@@ -155,8 +155,11 @@ fn install_interrupt_cleanup() {
         // SIGINT; stop them before their scratch directories are removed.
         poly_core::children::kill_all();
         poly_core::tempreg::cleanup_all();
-        // An interrupted run is still a run an operator wants in the trace.
-        crate::telemetry::shutdown();
+        // Flush the spans that already ended. The interrupted run's root span and its run metric
+        // are not exported: `exit` runs no destructors, so neither the root span nor the
+        // `RunGuard` that records the duration is dropped. The bound is short on purpose: Ctrl-C
+        // must not wait the SDK's five-second default for an unreachable collector.
+        crate::telemetry::shutdown_interrupted();
         std::process::exit(130);
     });
 }

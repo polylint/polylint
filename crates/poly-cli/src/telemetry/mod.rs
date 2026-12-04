@@ -14,9 +14,9 @@ use poly_core::{FormatRun, LintRun, RunOptions};
 pub(crate) mod active;
 
 #[cfg(feature = "otel")]
-pub(crate) use active::{event_layer, init, otel_layer, root_span, shutdown};
+pub(crate) use active::{event_layer, init, otel_layer, root_span, shutdown, shutdown_interrupted};
 #[cfg(not(feature = "otel"))]
-pub(crate) use inactive::{init, root_span, shutdown};
+pub(crate) use inactive::{init, root_span, shutdown, shutdown_interrupted};
 
 #[cfg(not(feature = "otel"))]
 mod inactive;

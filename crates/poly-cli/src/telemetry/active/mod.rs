@@ -5,7 +5,7 @@ mod export;
 mod metrics;
 
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use opentelemetry::global;
 use opentelemetry::metrics::MeterProvider as _;
@@ -25,6 +25,13 @@ use self::metrics::{Metrics, RunCounters};
 /// The service name used when neither `OTEL_SERVICE_NAME` nor
 /// `OTEL_RESOURCE_ATTRIBUTES["service.name"]` names one.
 const DEFAULT_SERVICE_NAME: &str = "poly";
+
+/// The SDK's own shutdown default, kept explicit so the two exit paths read side by side.
+const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What the interrupt path waits for a flush. Ctrl-C is the user asking to stop now; a collector
+/// that cannot take the spans within this bound loses them, and the process still exits.
+const INTERRUPT_SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Everything a process needs to flush at exit.
 struct Global {
@@ -172,14 +179,24 @@ pub(crate) fn status() -> bool {
     state().is_some()
 }
 
-/// Flush and stop both providers. Called on every exit path, including a failed or interrupted
-/// run; a second call is a no-op.
+/// Flush and stop both providers. Called on every exit path, including a failed run; a second
+/// call is a no-op.
 pub(crate) fn shutdown() {
+    flush(DEFAULT_SHUTDOWN_TIMEOUT);
+}
+
+/// [`shutdown`] for the interrupt path: bound the flush so Ctrl-C exits promptly even when the
+/// collector is slow or unreachable.
+pub(crate) fn shutdown_interrupted() {
+    flush(INTERRUPT_SHUTDOWN_TIMEOUT);
+}
+
+fn flush(timeout: Duration) {
     if let Some(Some(global)) = STATE.get() {
         // Export errors are logged once by the guarded exporter and deliberately do not reach the
         // exit code.
-        let _ = global.meter_provider.shutdown();
-        let _ = global.tracer_provider.shutdown();
+        let _ = global.meter_provider.shutdown_with_timeout(timeout);
+        let _ = global.tracer_provider.shutdown_with_timeout(timeout);
     }
 }
 

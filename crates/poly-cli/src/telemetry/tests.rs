@@ -40,6 +40,47 @@ struct Call {
     lint: bool,
 }
 
+/// Sets `TRACEPARENT` and clears `TRACESTATE` for its lifetime, restoring both on drop so a
+/// failed assertion cannot leave the process's environment changed for the tests after it.
+struct TraceEnv {
+    traceparent: Option<OsString>,
+    tracestate: Option<OsString>,
+}
+
+impl TraceEnv {
+    fn enter(traceparent: &str) -> Self {
+        let previous = Self {
+            traceparent: std::env::var_os("TRACEPARENT"),
+            tracestate: std::env::var_os("TRACESTATE"),
+        };
+        // SAFETY: this test is the only one in the binary that reads or writes these variables,
+        // and the guard restores them on the way out, including when an assertion unwinds.
+        unsafe {
+            std::env::set_var("TRACEPARENT", traceparent);
+            std::env::remove_var("TRACESTATE");
+        }
+        previous
+    }
+}
+
+impl Drop for TraceEnv {
+    fn drop(&mut self) {
+        let traceparent = self.traceparent.take();
+        let tracestate = self.tracestate.take();
+        // SAFETY: see `enter`.
+        unsafe {
+            match traceparent {
+                Some(value) => std::env::set_var("TRACEPARENT", value),
+                None => std::env::remove_var("TRACEPARENT"),
+            }
+            match tracestate {
+                Some(value) => std::env::set_var("TRACESTATE", value),
+                None => std::env::remove_var("TRACESTATE"),
+            }
+        }
+    }
+}
+
 /// A tool executor that answers probes with a plausible version and records every call's
 /// environment, so the test sees the `TRACEPARENT` a real child would receive.
 #[derive(Debug, Default)]
@@ -75,12 +116,7 @@ fn exports_one_tree_parented_by_traceparent_without_a_path_or_message() {
         .with(super::active::event_layer())
         .try_init();
 
-    // SAFETY: this test is the only one in the binary that reads or writes these variables, and
-    // the values are removed again before it returns.
-    unsafe {
-        std::env::set_var("TRACEPARENT", PARENT_TRACEPARENT);
-        std::env::remove_var("TRACESTATE");
-    }
+    let _env = TraceEnv::enter(PARENT_TRACEPARENT);
 
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("bad.py"), "import os\n").expect("python fixture");
@@ -137,10 +173,6 @@ fn exports_one_tree_parented_by_traceparent_without_a_path_or_message() {
     assert_tool_parent(&spans, root, &engine_ids, &tool);
     assert_mcp_parent(&all);
     assert_privacy(&all, dir.path());
-
-    unsafe {
-        std::env::remove_var("TRACEPARENT");
-    }
 }
 
 fn assert_root(root: &SpanData) {
