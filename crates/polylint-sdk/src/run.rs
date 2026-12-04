@@ -6,14 +6,16 @@ use std::sync::Arc;
 use poly_config::LocalPathResolver;
 use poly_core::{Config, FormatRun, LintRun, RunOptions};
 
-use crate::error::Error;
+use crate::error::{Error, find};
 use crate::linter::Inner;
 use crate::request::RunSpec;
 
 /// Lint `spec`; see [`Linter::lint`](crate::Linter::lint).
 pub(crate) fn lint(inner: &Inner, spec: &RunSpec, fix: bool, debug: bool) -> Result<LintRun, Error> {
-    let prepared = Prepared::new(inner, spec)?;
+    // The guard is taken first: preparing the run reads configs, which fills the same memos a run
+    // does, so a failed prepare must restore the boundary too.
     let _memo = MemoReset;
+    let prepared = Prepared::new(inner, spec)?;
     let run =
         poly_core::lint_run(&prepared.paths, &prepared.config, &prepared.options, fix, debug).map_err(Error::run)?;
     check_components(&run.components)?;
@@ -22,8 +24,8 @@ pub(crate) fn lint(inner: &Inner, spec: &RunSpec, fix: bool, debug: bool) -> Res
 
 /// Format `spec`; see [`Linter::format`](crate::Linter::format).
 pub(crate) fn format(inner: &Inner, spec: &RunSpec, write: bool, debug: bool) -> Result<FormatRun, Error> {
-    let prepared = Prepared::new(inner, spec)?;
     let _memo = MemoReset;
+    let prepared = Prepared::new(inner, spec)?;
     let run = poly_core::format_run(&prepared.paths, &prepared.config, &prepared.options, write, debug)
         .map_err(Error::run)?;
     check_components(&run.components)?;
@@ -40,7 +42,8 @@ struct Prepared {
 
 impl Prepared {
     fn new(inner: &Inner, spec: &RunSpec) -> Result<Self, Error> {
-        let paths = check_paths(&spec.paths, spec.root.as_deref())?;
+        validate(spec)?;
+        let paths = check_paths(spec)?;
         let context = Arc::new(inner.context(spec)?);
         // The load reads the context's trust mode, offline flag and overrides, so it happens with
         // the context pinned exactly as the run's own workers will have it.
@@ -65,6 +68,20 @@ impl Prepared {
     }
 }
 
+/// Refuse a request the CLI's argument parser also refuses.
+///
+/// `only` narrows the run to a set and `skip` removes from it; together they can leave the run
+/// checking nothing, which is exactly the silent green result a report over no files already
+/// means. `poly_host_services::run::validate` refuses the same combination for the MCP surface.
+fn validate(spec: &RunSpec) -> Result<(), Error> {
+    if spec.only.is_empty() || spec.skip.is_empty() {
+        return Ok(());
+    }
+    Err(Error::invalid_request(
+        "`only` and `skip` cannot be combined: pass one of them",
+    ))
+}
+
 /// The config governing `spec`'s root, or the explicit file when it names one.
 fn load_config(spec: &RunSpec) -> Result<Config, Error> {
     let resolver = LocalPathResolver;
@@ -75,27 +92,33 @@ fn load_config(spec: &RunSpec) -> Result<Config, Error> {
             Config::load_with(&start, &resolver)
         }
     };
-    loaded.map_err(|error| match find_io(&error) {
-        Some(io) => Error::Io {
-            message: format!("{error:#}"),
-            kind: io.kind(),
-        },
+    loaded.map_err(|error| match find::<std::io::Error>(&error) {
+        Some(io) => Error::io(io.kind(), error),
         None => Error::config(error),
     })
 }
 
-/// The request's paths, refused when any does not exist.
+/// The request's paths, refused when any named path does not exist.
 ///
 /// An empty list is the whole root, as `poly lint` with no arguments means the working directory.
-fn check_paths(paths: &[PathBuf], root: Option<&Path>) -> Result<Vec<PathBuf>, Error> {
-    let paths = if paths.is_empty() {
+/// The explicit config file is one of the named paths: a caller that names one that does not exist
+/// made the same mistake as one that names a missing source directory, and both are
+/// [`Error::Paths`] rather than an I/O failure the run only reports later.
+///
+/// The CLI and the MCP server make the same check through
+/// `poly_host_services::paths::missing_paths_message`; the facade cannot depend on that crate (ADR
+/// 0110) and must anchor a relative path at the request's root, so it answers with the typed list
+/// instead of the shared message.
+fn check_paths(spec: &RunSpec) -> Result<Vec<PathBuf>, Error> {
+    let paths = if spec.paths.is_empty() {
         vec![PathBuf::from(".")]
     } else {
-        paths.to_vec()
+        spec.paths.clone()
     };
     let missing: Vec<PathBuf> = paths
         .iter()
-        .filter(|path| !anchored(root, path).exists())
+        .chain(spec.config.iter())
+        .filter(|path| !anchored(spec.root.as_deref(), path).exists())
         .cloned()
         .collect();
     if missing.is_empty() {
@@ -124,22 +147,19 @@ fn check_components(report: &poly_core::components::ComponentsReport) -> Result<
     }
 }
 
-/// The first `std::io::Error` in `error`'s context chain.
-fn find_io(error: &anyhow::Error) -> Option<&std::io::Error> {
-    error.chain().find_map(|cause| cause.downcast_ref())
-}
-
 /// Forgets the per-run memo state when the call ends, successfully or not.
 ///
 /// `poly_core` clears the memos at the start of every run, which is enough for the CLI's one run
 /// per process. A long-lived `Linter` would otherwise leave the last run's config lookups (and a
 /// shared component's memos) sitting in the process between calls, so each call ends where it
-/// started. Dropping one run's memos can only cost a concurrent run a lookup it would have
-/// memoised; it never changes the answer for an unchanged tree.
+/// started. This is the same boundary the runner itself takes: the host hooks' memos, the
+/// tree-sitter tier's `.clang-format` lookups and rustfmt's `Cargo.toml` editions. Dropping one
+/// run's memos can only cost a concurrent run a lookup it would have memoised; it never changes
+/// the answer for an unchanged tree.
 struct MemoReset;
 
 impl Drop for MemoReset {
     fn drop(&mut self) {
-        poly_core::host_hooks::forget_run_memos();
+        poly_core::engines::forget_run_memos();
     }
 }

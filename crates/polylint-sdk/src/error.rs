@@ -20,15 +20,31 @@ use poly_config::Stopped;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// A `poly.toml` — the request's explicit file, a discovered one, or one that a run's
-    /// hierarchical resolution reached — did not parse or merge.
+    /// The request itself is unusable, refused before the run starts.
+    ///
+    /// Today this is a request that sets both [`only`](crate::LintRequest::only) and
+    /// [`skip`](crate::LintRequest::skip), which the CLI also refuses: one narrows the run to a
+    /// set, the other removes from it, and honouring both leaves nothing to run.
+    InvalidRequest {
+        /// What is wrong with the request and how to fix it.
+        message: String,
+    },
+    /// A `poly.toml` did not parse or merge — the request's explicit file, a discovered one, or
+    /// one a run's hierarchical resolution reached.
+    ///
+    /// The classification is the typed `toml::de::Error` a config failure carries, so a failure
+    /// with no such cause is [`Error::Run`] instead: a config naming an `extends` base that does
+    /// not exist reaches the facade as an untyped `anyhow` error.
     Config {
         /// The failure as the config layer reported it, with the file it names.
         message: String,
-        /// The underlying parse or merge error, when one was preserved.
-        source: Option<Box<dyn StdError + Send + Sync>>,
+        /// The underlying parse or merge error.
+        source: Box<dyn StdError + Send + Sync>,
     },
     /// A path the request named does not exist.
+    ///
+    /// This covers every path the request names, including its explicit
+    /// [`config`](crate::LintRequest::config) file.
     ///
     /// The run refuses rather than checking the paths that do exist: a report over a subset of
     /// what was asked for is a green result that verified less than it claims.
@@ -38,6 +54,9 @@ pub enum Error {
     },
     /// A downloadable engine component the run needed is unavailable, and the run's policy makes
     /// that a failure rather than a skip (`[components] on_missing = "skip"` turns it into skips).
+    ///
+    /// The run has already finished: a `write` or `fix` call may have rewritten files before this
+    /// is returned.
     Component {
         /// The component's name, as the index and `poly components` name it.
         id: String,
@@ -45,7 +64,7 @@ pub enum Error {
         message: String,
     },
     /// The run could not plan an engine it was asked for: a name in `only`/`skip` that nothing
-    /// answers to, or a host-supplied engine source that collided with another engine.
+    /// answers to.
     Engine {
         /// The engine's name, as the caller spelled it.
         engine: String,
@@ -53,18 +72,22 @@ pub enum Error {
         path: Option<PathBuf>,
         /// The failure as the planning layer reported it.
         message: String,
-        /// The typed engine error, when a layer below preserved one.
-        source: Option<Box<dyn StdError + Send + Sync>>,
+        /// The typed engine error, so [`source`](StdError::source) walks what the run saw.
+        source: Box<dyn StdError + Send + Sync>,
     },
     /// A file could not be read: a config, a source file, or an engine's own input.
     ///
     /// A config file that cannot be *read* is an `Io` error, while one that reads but does not
-    /// parse or merge is [`Error::Config`].
+    /// parse or merge is [`Error::Config`]. [`source`](StdError::source) exposes the failure
+    /// chain, whose leaf is the underlying `std::io::Error`; `kind` is that error's
+    /// [`ErrorKind`], kept on the variant so a caller branches on it without walking the chain.
     Io {
         /// The operating system's description of the failure.
         message: String,
         /// The `std::io::ErrorKind`, for a caller that branches on it.
         kind: ErrorKind,
+        /// The failure itself, so [`source`](StdError::source) walks what the run saw.
+        source: Box<dyn StdError + Send + Sync>,
     },
     /// The run was stopped through its [`RunControl`](crate::RunControl), or its deadline passed.
     Stopped(Stopped),
@@ -81,11 +104,18 @@ pub enum Error {
 }
 
 impl Error {
+    /// A request the run cannot honour.
+    pub(crate) fn invalid_request(message: impl Into<String>) -> Self {
+        Self::InvalidRequest {
+            message: message.into(),
+        }
+    }
+
     /// `error`, classified as a configuration failure.
     pub(crate) fn config(error: anyhow::Error) -> Self {
         Self::Config {
             message: format!("{error:#}"),
-            source: Some(Box::new(Cause(error))),
+            source: Cause::boxed(error),
         }
     }
 
@@ -102,6 +132,15 @@ impl Error {
         }
     }
 
+    /// A read failure, classified from the `std::io::Error` its chain carries.
+    pub(crate) fn io(kind: ErrorKind, error: anyhow::Error) -> Self {
+        Self::Io {
+            message: format!("{error:#}"),
+            kind,
+            source: Cause::boxed(error),
+        }
+    }
+
     /// A run-level failure, classified from the source types it preserved.
     pub(crate) fn run(error: anyhow::Error) -> Self {
         if let Some(stopped) = find::<Stopped>(&error) {
@@ -112,30 +151,18 @@ impl Error {
                 engine: unknown.names.first().cloned().unwrap_or_default(),
                 path: None,
                 message: format!("{error:#}"),
-                source: Some(Box::new(Cause(error))),
-            };
-        }
-        if let Some(collision) = find::<poly_core::EngineSourceError>(&error) {
-            let poly_core::EngineSourceError::Collision { engine, .. } = collision;
-            return Self::Engine {
-                engine: engine.clone(),
-                path: None,
-                message: format!("{error:#}"),
-                source: Some(Box::new(Cause(error))),
+                source: Cause::boxed(error),
             };
         }
         if let Some(io) = find::<std::io::Error>(&error) {
-            return Self::Io {
-                message: format!("{error:#}"),
-                kind: io.kind(),
-            };
+            return Self::io(io.kind(), error);
         }
         if find::<toml::de::Error>(&error).is_some() {
             return Self::config(error);
         }
         Self::Run {
             message: format!("{error:#}"),
-            source: Box::new(Cause(error)),
+            source: Cause::boxed(error),
         }
     }
 }
@@ -143,6 +170,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidRequest { message } => write!(f, "invalid request: {message}"),
             Self::Config { message, .. } => write!(f, "invalid configuration: {message}"),
             Self::Paths { missing } => {
                 write!(
@@ -174,17 +202,17 @@ impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Stopped(stopped) => Some(stopped),
-            Self::Config { source, .. } | Self::Engine { source, .. } => {
-                source.as_deref().map(|error| error as &(dyn StdError + 'static))
-            }
-            Self::Run { source, .. } => Some(source.as_ref()),
-            Self::Paths { .. } | Self::Component { .. } | Self::Io { .. } => None,
+            Self::Config { source, .. }
+            | Self::Engine { source, .. }
+            | Self::Io { source, .. }
+            | Self::Run { source, .. } => Some(source.as_ref()),
+            Self::InvalidRequest { .. } | Self::Paths { .. } | Self::Component { .. } => None,
         }
     }
 }
 
 /// The first `T` in `error`'s context chain.
-fn find<T: StdError + 'static>(error: &anyhow::Error) -> Option<&T> {
+pub(crate) fn find<T: StdError + 'static>(error: &anyhow::Error) -> Option<&T> {
     error.chain().find_map(|cause| cause.downcast_ref::<T>())
 }
 
@@ -192,6 +220,12 @@ fn find<T: StdError + 'static>(error: &anyhow::Error) -> Option<&T> {
 /// without making `anyhow` part of its public surface.
 #[derive(Debug)]
 struct Cause(anyhow::Error);
+
+impl Cause {
+    fn boxed(error: anyhow::Error) -> Box<dyn StdError + Send + Sync> {
+        Box::new(Self(error))
+    }
+}
 
 impl fmt::Display for Cause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

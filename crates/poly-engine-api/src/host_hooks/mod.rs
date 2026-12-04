@@ -167,6 +167,7 @@ pub fn forget_run_memos() {
 ///
 /// A test-observability accessor: it counts the ruff target lookup, the one memo a run over a
 /// Python file fills without any host tool installed, and reports nothing else.
+#[doc(hidden)]
 #[must_use]
 pub fn memo_entries() -> usize {
     ruff_target::memo_len()

@@ -77,13 +77,27 @@ fn an_unknown_engine_name_is_an_engine_error() {
 
 #[test]
 fn a_config_that_cannot_be_read_is_an_io_error() {
+    use std::error::Error as _;
+
     let dir = common::project(&[("app.py", "x = 1\n")]);
     std::fs::write(dir.path().join("poly.toml"), [0xff_u8, 0xfe]).expect("the fixture config");
     let error = linter()
         .lint(LintRequest::new(["."]).root(dir.path()).no_cache(true))
         .expect_err("an unreadable config must fail the call");
-    match error {
-        Error::Io { kind, .. } => assert_eq!(kind, ErrorKind::InvalidData),
+    match &error {
+        Error::Io { kind, .. } => {
+            assert_eq!(*kind, ErrorKind::InvalidData);
+            // The cause is kept, not flattened into the message: the chain still reaches the
+            // `std::io::Error` the run failed on.
+            let mut source = error.source().expect("an i/o error keeps its cause");
+            loop {
+                if let Some(io) = source.downcast_ref::<std::io::Error>() {
+                    assert_eq!(io.kind(), ErrorKind::InvalidData);
+                    break;
+                }
+                source = source.source().expect("the chain ends at a std::io::Error");
+            }
+        }
         other => panic!("expected Error::Io, got {other:?}"),
     }
 }

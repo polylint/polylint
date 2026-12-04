@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use poly_core::RunOptions;
 use polylint_sdk::{FormatRequest, LintRequest, Linter, TrustMode};
@@ -28,6 +28,39 @@ fn format(linter: &Linter, root: &Path) -> poly_core::FormatRun {
         .expect("a format run over the fixture")
 }
 
+/// Fill the memos a raw `poly_core` run leaves behind, and prove they are there.
+///
+/// Two memo families, so the test observes the whole boundary the facade must clear: the host
+/// hooks' ruff target lookup, and the tier-2 formatter's `.clang-format` lookup, which lives
+/// outside `host_hooks`.
+fn raw_runs_fill_memos(root: &Path) {
+    let config = common::config(root);
+    let options = RunOptions {
+        no_cache: true,
+        root: Some(root.to_path_buf()),
+        ..RunOptions::default()
+    };
+    poly_core::lint_run(&[PathBuf::from(".")], &config, &options, false, false).expect("the baseline lint run");
+    assert!(
+        poly_core::host_hooks::memo_entries() > 0,
+        "the raw run filled the memo the facade must clear"
+    );
+
+    let clang = common::project(&[(".clang-format", "---\n"), ("src/a.c", "int main(){return 0;}\n")]);
+    let clang_config = common::config(clang.path());
+    let clang_options = RunOptions {
+        no_cache: true,
+        root: Some(clang.path().to_path_buf()),
+        ..RunOptions::default()
+    };
+    poly_core::format_run(&[PathBuf::from(".")], &clang_config, &clang_options, false, false)
+        .expect("the baseline format run");
+    assert!(
+        poly_core::engines::memo_entries() > poly_core::host_hooks::memo_entries(),
+        "the raw format run filled a memo outside the host hooks' own"
+    );
+}
+
 #[test]
 fn one_handle_matches_separate_runs_and_leaves_no_memos() {
     let first = common::lint_project();
@@ -38,20 +71,7 @@ fn one_handle_matches_separate_runs_and_leaves_no_memos() {
     let separate_second = lint(&linter(), second.path());
     let separate_format = format(&linter(), second.path());
 
-    // The memo accessor observes a real memo first: a raw poly_core run leaves the entries the
-    // facade is expected to drop.
-    let config = common::config(first.path());
-    let options = RunOptions {
-        no_cache: true,
-        root: Some(first.path().to_path_buf()),
-        ..RunOptions::default()
-    };
-    poly_core::lint_run(&[std::path::PathBuf::from(".")], &config, &options, false, false)
-        .expect("the baseline lint run");
-    assert!(
-        poly_core::host_hooks::memo_entries() > 0,
-        "the raw run filled the memo the facade must clear"
-    );
+    raw_runs_fill_memos(first.path());
 
     let handle = linter();
 
@@ -66,7 +86,7 @@ fn one_handle_matches_separate_runs_and_leaves_no_memos() {
             format!("{separate_second:?}")
         );
         assert_eq!(
-            poly_core::host_hooks::memo_entries(),
+            poly_core::engines::memo_entries(),
             0,
             "a finished call leaves no per-run memo behind"
         );
@@ -75,7 +95,7 @@ fn one_handle_matches_separate_runs_and_leaves_no_memos() {
         format!("{:?}", format(&handle, second.path())),
         format!("{separate_format:?}")
     );
-    assert_eq!(poly_core::host_hooks::memo_entries(), 0);
+    assert_eq!(poly_core::engines::memo_entries(), 0);
 
     // Concurrent: overlapping calls on one handle report the same thing as separate ones.
     let roots = [first.path().to_path_buf(), second.path().to_path_buf()];
@@ -100,7 +120,7 @@ fn one_handle_matches_separate_runs_and_leaves_no_memos() {
         );
     }
     assert_eq!(
-        poly_core::host_hooks::memo_entries(),
+        poly_core::engines::memo_entries(),
         0,
         "the last concurrent call drops the memos too"
     );

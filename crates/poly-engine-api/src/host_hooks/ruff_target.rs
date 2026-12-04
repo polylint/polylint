@@ -48,6 +48,7 @@ pub fn forget_targets() {
 ///
 /// Test-observability only: it lets a test prove a run filled the memo and that the boundary
 /// after it emptied it ([`super::memo_entries`]).
+#[doc(hidden)]
 #[must_use]
 pub fn memo_len() -> usize {
     TARGETS.lock().unwrap_or_else(PoisonError::into_inner).len()
