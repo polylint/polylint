@@ -14,9 +14,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   LintDocument, FormatDocument}` can no longer be built with a struct literal or matched exhaustively outside their
   crate, so a field added later is not a breaking change. Build them with the new constructors:
   `Diagnostic::new(engine, severity, title)` with `with_code`, `with_description`, `with_span`, `with_url`, `with_fix`
-  and `with_metadata`; `Edit::new(start, end, replacement)`; and `new` on the others. Replace
-  and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored, missing_components)`;
-  and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
+  and `with_metadata`; `Edit::new(start, end, replacement)`; `RunSummary::new(checked, skipped, errored,
+  missing_components)`; and `LintDocument::from_run` / `FormatDocument::from_run` for the report documents. Replace
   `Diagnostic { engine, code, severity, title, description, span, url, fix, metadata }` with
   `Diagnostic::new(engine, severity, title).with_code(code).with_span(span)…`, and add `..` to struct patterns.
   `Span` stays a plain struct.
@@ -319,7 +318,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
-- **The engine dependencies are refreshed.** ruff moves to 0.17.6 (and `ruff_db` / `ruff_python_*` / `ty_*` to 0.0.23), `selene-lib` to 0.33 with selene and stylua now sharing `full_moon` 3.1, mago to 1.63.2, `jsonschema` to 0.64, `tree-sitter-language-pack` to 1.29, and the component ABI to `alef-component-abi` 0.133.1 (every downloadable component is rebuilt against it). The sh sidecar moves to `mvdan.cc/sh` 3.15, matching the shfmt 3.15 convergence fix. Some of this changes what a run reports or prints: ruff 0.17.6 fixes an `F823` false negative, mago 1.63 no longer reports false `docblock-type-contradiction` findings, typstyle 0.15.3 fixes its formatting of semicolon-after-`#`-code and text wrapping, the typos dictionary gains entries, and `full_moon` 3.1 caps Lua nesting at 64 levels — selene reports a new parse diagnostic on deeper files, while stylua leaves them unchanged. Engine version strings are part of the result cache key, so the first run after upgrading re-checks every file.
+- **The engine dependencies are refreshed.** The web family moves to Oxc 0.161 (`oxc_formatter*`), with `polylint-rumdl`, `adrlint` 0.5.4 and `skif` 0.9.3 on the same revision, and ruff moves to 0.17.6 (and `ruff_db` / `ruff_python_*` / `ty_*` to 0.0.23), `selene-lib` to 0.33 with selene and stylua now sharing `full_moon` 3.1, mago to 1.63.2, `jsonschema` to 0.64, `tree-sitter-language-pack` to 1.29, and the component ABI to `alef-component-abi` 0.133.1 (every downloadable component is rebuilt against it). The sh sidecar moves to `mvdan.cc/sh` 3.15, matching the shfmt 3.15 convergence fix. Some of this changes what a run reports or prints: ruff 0.17.6 fixes an `F823` false negative, mago 1.63 no longer reports false `docblock-type-contradiction` findings, typstyle 0.15.3 fixes its formatting of semicolon-after-`#`-code and text wrapping, the typos dictionary gains entries, and `full_moon` 3.1 caps Lua nesting at 64 levels — selene reports a new parse diagnostic on deeper files, while stylua leaves them unchanged. Engine version strings are part of the result cache key, so the first run after upgrading re-checks every file.
 - **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
   `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
   `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
@@ -331,15 +330,16 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `poly: allow-file[failed]` and `[per-file-ignores]`. A line-scoped `poly: allow[failed]` cannot suppress a spanless
   finding; it needs the file-scoped form. Findings from recipe-tier tools are unchanged, and results cached before this
   change are not served.
-- **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
-  `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
-  `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
-  `POLY_GRAMMAR_MIRROR` redirects the manifest fetch the way `POLY_COMPONENT_MIRROR` redirects components. The pack's
-  `TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL` and `TREE_SITTER_LANGUAGE_PACK_TLS_ROOTS` are documented. **Upgrading costs a
-  one-time grammar re-download**; the old cache directory is no longer used and can be deleted. See ADR 0097.
 
 ### Fixed
 
+- **A run whose only engine table is language-scoped no longer demands that engine's component.** The v2 loader
+  materializes `[engines.rumdl.lang.markdown]` as a language layer, and the plan read any `[engines.X]` table as
+  naming X's component for every run, so a lone Python file demanded the web component. Only a top-level table,
+  `[components] enable` or a backend-selection option selects a component outright; a language layer selects it
+  for that language.
+- **`poly metrics` prepares the grammar cache before measuring.** It shares the lint path's preparation, so an
+  unusable grammar cache fails the run (exit 2) instead of being bypassed through the pack cache.
 - **`tasks/cancel` and a dropped MCP request stop their run.** The server bridged no cancellation to the run's
   `RunControl`, so rmcp acknowledged `tasks/cancel` while the lint or format kept running and settled `completed`, and
   a cancelled `fix` could still write. The task body and a blocking call now enter a per-call context, cancel it when
@@ -365,9 +365,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
   formatter failures that are not parse errors still fail the run.
   A decline after another formatter already changed the file fails that file and writes nothing.
-- **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
-  tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
-  `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
 - **`--offline` no longer downloads tier-2 grammars while planning.** The lint and format planning pass prefetched
   tree-sitter grammars without checking the offline switch, so it fetched a manifest from `github.com`. Under
   `--offline` it now prefetches nothing, and files whose grammar is not cached get the per-file not-cached outcome.
