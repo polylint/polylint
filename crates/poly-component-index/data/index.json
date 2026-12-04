@@ -1954,7 +1954,7 @@
             "fix": true,
             "project": false
           },
-          "version": "mago-1.63.1+advisory-sev1+filename+fmt-fields",
+          "version": "mago-1.63.2+advisory-sev1+filename+fmt-fields",
           "option_keys": [
             {
               "table": "Lint",
@@ -2410,7 +2410,7 @@
             "fix": false,
             "project": false
           },
-          "version": "0.10.44+dict-0.14.5+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1",
+          "version": "0.10.45+dict-0.14.6+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2527,7 +2527,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ast-grep-core-0.51.3-engine-6+tslp1.28.0+builtin-pack-5",
+          "version": "ast-grep-core-0.51.3-engine-6+tslp1.29.0+builtin-pack-5",
           "option_keys": [
             {
               "table": "Lint",
@@ -2599,7 +2599,7 @@
             "fix": true,
             "project": false
           },
-          "version": "uncomment-3.12.1+map2-codeonly+prose3-blocks+cols1+shared-parse1",
+          "version": "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2784,7 +2784,7 @@
             "fix": false,
             "project": false
           },
-          "version": "harper-core-3.2.0+comments1+select1+stable1",
+          "version": "harper-core-3.2.0+comments1+select1+stable2",
           "option_keys": [
             {
               "table": "Lint",
@@ -2869,7 +2869,7 @@
             "fix": false,
             "project": false
           },
-          "version": "selene-lib-0.33.0+lint1",
+          "version": "selene-lib-0.33.0+full_moon3.1.0+lint1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2936,7 +2936,7 @@
             "fix": false,
             "project": false
           },
-          "version": "stylua-2.6.0+fmt1",
+          "version": "stylua-2.6.0+full_moon3.1.0+fmt1",
           "option_keys": [
             {
               "table": "Lint",
@@ -3303,7 +3303,7 @@
             "fix": false,
             "project": false
           },
-          "version": "typstyle-core-0.15.2+fmt1",
+          "version": "typstyle-core-0.15.3+fmt1",
           "option_keys": [
             {
               "table": "Lint",
