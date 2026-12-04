@@ -4,7 +4,7 @@
 version = 1
 ai_rulez_version = '5.16.0'
 scope = 'all'
-tree = 'sha256:533d98d8339416c65b4b4e5f98278b3a43cc7f28d7faebdadf83b3847e32c2d8'
+tree = 'sha256:c36b87ab809cb19d6b82f71650eb9f1b93f85d564e0a32822c79f2809d2a3517'
 
 [[item]]
 kind = 'command'
@@ -22,7 +22,7 @@ digest = 'sha256:8706263bd29ee479020cc4dbef32166282ac2857c09d34dd97de92b73049448
 kind = 'skill'
 id = 'poly-lint-and-format'
 path = 'skills/poly-lint-and-format'
-digest = 'sha256:83f0ef6a6cc45762f40188e8b1b4e065b7ed91070a496af7a9bfaeac06d6c105'
+digest = 'sha256:5c97af01af9a510d6cf602075e56414b2e93fc6c1a5a687dda79c045a033a219'
 
 [[item]]
 kind = 'skill'
@@ -34,16 +34,16 @@ digest = 'sha256:001bf81934a368ba6bddc8cb34275ff90bebb42d6d255fac5d975a356ccac23
 kind = 'skill'
 id = 'poly-orchestrator'
 path = 'skills/poly-orchestrator'
-digest = 'sha256:dd3e1ba4844d1f35e59969136441ab6e459c7e874d182943d73bc0df57600f60'
+digest = 'sha256:31eb0150b666c2f97f2675d93b5df1d2361745deaebdc5d6a3c6ad42815c1740'
 
 [[item]]
 kind = 'skill'
 id = 'poly-overview'
 path = 'skills/poly-overview'
-digest = 'sha256:7355e88d7178fe2ab7dbe319a9c36330a070b4f6c8b5138eb3021d065d5ccc29'
+digest = 'sha256:0b2c9f56e8454dfe9497c051755c28fa7a5801265061615830959c1eed068f28'
 
 [[item]]
 kind = 'skill'
 id = 'poly-tiers-and-scope'
 path = 'skills/poly-tiers-and-scope'
-digest = 'sha256:3256823ea1b21546655f487d0426981cc130f8b32b25f766e9001cb22b946d7d'
+digest = 'sha256:6300f41a44a0b2645dc4e420be5aa4aad3ef25351d100e95cab2a93727e2556a'
