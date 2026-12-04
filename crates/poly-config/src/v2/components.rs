@@ -94,12 +94,12 @@ pub enum OnMissing {
 
 /// How a component's code runs: inside the poly process (the default), or in a child process.
 ///
-/// A dylib component has only an in-process form. Under [`Isolation::Process`] it is reported
-/// through `on_missing` rather than loaded in-process, because no in-tree Rust engine ships an
-/// executable form yet; a component whose index entry says `kind = "sidecar"` is an executable
-/// and runs as a child in either mode (ADR 0045, ADR 0111).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+/// A dylib component has no executable form, so `process` reports it through `on_missing` rather
+/// than loading it in-process; a sidecar component (`kind = "sidecar"`) is an executable and runs
+/// as a child in either mode (ADR 0045, ADR 0111).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
+#[schemars(rename = "ComponentIsolationMode")]
 pub enum Isolation {
     /// Load the component's library into the poly process (today's default).
     #[default]
@@ -118,20 +118,6 @@ impl<'de> Deserialize<'de> for Isolation {
                 "invalid component isolation mode `{other}`: expected \"in-process\" or \"process\""
             ))),
         }
-    }
-}
-
-impl JsonSchema for Isolation {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "ComponentIsolationMode".into()
-    }
-
-    fn json_schema(_generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        schemars::json_schema!({
-            "description": "`\"in-process\"` (load the library into poly) or `\"process\"` (run the component's \
-                            executable form as a child process).",
-            "enum": ["in-process", "process"]
-        })
     }
 }
 
@@ -220,12 +206,13 @@ fn warn_once(message: &str) {
 /// Check a loaded config's `[components]` against the component index.
 ///
 /// Errors (the load fails): a name in `enable` that is neither a component nor a preset, a name
-/// in both `enable` and `disable`, and a name in `isolation_overrides` that is not a component. Warnings (printed once per run to stderr, still an error
-/// in `poly config validate`): an unknown name in `disable`, and an engine configured under a
-/// disabled component (`[engines.<id>]`, `[lint.<lang>.<id>]`, `[fmt.<lang>.<id>]` or a
-/// cross-cutting `[lint.<id>]`) unless that table, or its language table, sets `enabled = false`.
-/// The warnings are not errors because an `extends` base or a parent monorepo config may
-/// configure an engine a child config or `poly.local.toml` disables; that has always worked.
+/// in both `enable` and `disable`, and a name in `isolation_overrides` that is not a component.
+/// Warnings (printed once per run to stderr, still an error in `poly config validate`): an unknown
+/// name in `disable`, and an engine configured under a disabled component (`[engines.<id>]`,
+/// `[lint.<lang>.<id>]`, `[fmt.<lang>.<id>]` or a cross-cutting `[lint.<id>]`) unless that table,
+/// or its language table, sets `enabled = false`. The warnings are not errors because an `extends`
+/// base or a parent monorepo config may configure an engine a child config or `poly.local.toml`
+/// disables; that has always worked.
 ///
 /// # Errors
 ///

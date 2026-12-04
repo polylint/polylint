@@ -1502,6 +1502,17 @@ fn a_component_in_both_enable_and_disable_is_a_load_error() {
 }
 
 #[test]
+fn an_unknown_name_in_components_isolation_overrides_is_a_load_error() {
+    let message = components_error("[components.isolation_overrides]\nbogus = \"process\"\n");
+    assert!(
+        message.contains("invalid [components] config")
+            && message.contains("`[components.isolation_overrides]` names `bogus`"),
+        "{message}"
+    );
+    assert!(message.contains("known:") && message.contains("python"), "{message}");
+}
+
+#[test]
 fn known_names_presets_and_an_enable_all_with_a_disable_are_accepted() {
     load_components("[components]\nenable = [\"python\", \"web\"]\ndisable = [\"ruby\"]\n").expect("names");
     load_components("[components]\nenable = [\"all\"]\ndisable = [\"ruby\"]\n").expect("a preset minus one");
