@@ -9,8 +9,8 @@ metadata:
 
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
-Content-Hash: blake3:e1f83103977707b9d506be3043c135df006cbf39ae29e0f9115cbca003608633
-Source-Hash: blake3:9a838dc85924fbe92c6f7ac3a825de79caf27a95cf1e4562353a28d234f0fe1f
+Content-Hash: blake3:0c2c5a7a3c5e4a707790b4e84fec150f3dee6e59cda1df133bc4ce221e27bb57
+Source-Hash: blake3:ac82fda1119ca0f1666435684b6c07574b66a4ba9c1f4d16b6cfde02023eb282
 Schema-Version: v1
 -->
 
@@ -45,6 +45,11 @@ ast-grep rule pack, behind one binary, one config, and one report.
   (`--replace-lefthook` discards it), and `--overwrite` discards any preserved hook.
   `poly hooks uninstall` restores what was there before; `poly hooks run [stage]` runs a stage
   by hand (`--all-files` for the whole tree, `-v` to show passing jobs' output).
+- **Adopting an existing tree.** `poly baseline write -o poly.baseline.json` records today's
+  findings; commit the file and gate with `poly lint --baseline poly.baseline.json
+  --baseline-fail-on new`, so only findings that appeared since fail the run. Refresh it with
+  `poly baseline write --update` after fixes. Existing findings stay in the report; the `baseline`
+  block says whether the config and scope still match, and `summary.new` is the count to watch.
 - **`poly trust`** — a cloned `poly.toml` cannot run programs until the repository is trusted. Until
   then poly ignores `[tools.<name>]` `bin` paths, `url`/`sha256`, `env`, `args` and the
   `*_extra_args` keys, whole-project `[hooks]` jobs (`poly lint` reports that phase as `skipped
@@ -82,11 +87,18 @@ in following steps.
 - uses: actions/checkout@v4
 - uses: polylint/polylint@v0        # inputs: version (latest, or from-config), config-file, components, cache, github-token
 - run: poly fmt .
+# use one of these two lint steps:
 - run: poly lint --deny-skips .
+- run: poly lint --baseline poly.baseline.json --baseline-fail-on new --deny-skips .
 ```
 
 `--deny-skips` makes a file poly could not check an exit-2 failure, so CI cannot pass while
-covering nothing.
+covering nothing. Add `--fail-on warning` to make warnings blocking, or `--max-warnings N` to
+hold their count, without rewriting every rule's severity. With `--baseline-fail-on new`, exit `1`
+means a **new** finding crossed the gate; existing findings are still reported. Read `summary.new`
+in the JSON document rather than the exit code alone, since `0` only means nothing new crossed the
+gate. For trend data between builds, `poly metrics --format json .` emits each function and type's
+length, parameters, complexity and nesting; it is not a gate.
 
 A CI checkout is untrusted, so a repository whose `poly.toml` sets gated keys (`[hooks]` jobs,
 `[tools.<name>]` arguments, `env` or `bin` paths) needs `POLY_TRUST=1` in the job's environment,
