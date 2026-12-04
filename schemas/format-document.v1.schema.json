@@ -243,7 +243,7 @@
           "const": "hash_stamped"
         },
         {
-          "description": "The file is not valid UTF-8, so text linting did not run.",
+          "description": "The file is not valid UTF-8, so text linting or formatting did not run.",
           "type": "string",
           "const": "invalid_utf8"
         },

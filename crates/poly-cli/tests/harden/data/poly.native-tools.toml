@@ -11,14 +11,14 @@
 # It extends rather than copies, so the rule list has one home.
 extends = ["poly.toml"]
 
-[fmt.rust.rustfmt]
+[engines.rustfmt]
 enabled = true
 
-[fmt.go.gofmt]
+[engines.gofmt]
 enabled = true
 
-[fmt.shell.shfmt]
+[engines.shfmt]
 enabled = true
 
-[lint.shell.shellcheck]
+[engines.shellcheck]
 enabled = true

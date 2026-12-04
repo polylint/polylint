@@ -126,8 +126,11 @@ enabled = false
 enabled = false
 "#;
 
-/// This repository's own configuration, the largest real v1 file available.
-const REPO_POLY_TOML: &str = include_str!("../../../poly.toml");
+/// This repository's own configuration as it was before the v2 conversion: the largest real v1
+/// file available. It is frozen here because the live `poly.toml` is v2 now and the importer
+/// only accepts a v1 source; the migration snapshot test in `src/migrate/v2/tests.rs` keeps the
+/// live file as its subject.
+const REPO_POLY_TOML_V1: &str = include_str!("fixtures/poly_toml_v1.toml");
 
 fn write(dir: &Path, text: &str) -> poly_config::PolyConfig {
     let path = dir.join("poly.toml");
@@ -270,6 +273,6 @@ fn enabled_toggles_resolve_identically_after_migration() {
 }
 
 #[test]
-fn this_repos_own_poly_toml_resolves_identically_after_migration() {
-    assert_equivalent("poly.toml", REPO_POLY_TOML);
+fn this_repos_v1_poly_toml_resolves_identically_after_migration() {
+    assert_equivalent("poly.toml v1", REPO_POLY_TOML_V1);
 }
