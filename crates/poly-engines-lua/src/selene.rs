@@ -38,7 +38,7 @@ use selene_lib::{Checker, CheckerConfig, LintVariation};
 
 /// Cache-key version: the `selene-lib` crate version plus a marker for this backend's config mapping. Bump
 /// when the crate is updated or the mapping changes.
-const VERSION: &str = "selene-lib-0.31.0+lint1";
+const VERSION: &str = "selene-lib-0.33.0+lint1";
 
 static LANGUAGES: &[Language] = &[Language::Lua];
 
@@ -96,7 +96,7 @@ fn level_text(level: &toml::Value) -> String {
 /// A checker built for one [`Settings`], with the Lua version its standard library parses.
 struct Prepared {
     checker: Checker<serde_json::Value>,
-    lua_version: full_moon_2::LuaVersion,
+    lua_version: full_moon::LuaVersion,
 }
 
 thread_local! {
@@ -234,7 +234,7 @@ impl Engine for SeleneEngine {
             Err(message) => return Ok(vec![diagnostic("unsupported-std", Severity::Warning, message, None)]),
         };
         let index = LineIndex::new(&src.content);
-        let ast = match full_moon_2::parse_fallible(&src.content, ready.lua_version).into_result() {
+        let ast = match full_moon::parse_fallible(&src.content, ready.lua_version).into_result() {
             Ok(ast) => ast,
             Err(errors) => {
                 return Ok(errors

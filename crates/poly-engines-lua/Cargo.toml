@@ -16,7 +16,7 @@ path = "src/lib.rs"
 
 [dependencies]
 anyhow.workspace = true
-full_moon_2.workspace = true
+full_moon.workspace = true
 poly-engine-api.workspace = true
 selene-lib.workspace = true
 serde.workspace = true

@@ -239,6 +239,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
+- **The engine dependencies are refreshed.** ruff moves to 0.17.6 (and `ruff_db` / `ruff_python_*` / `ty_*` to 0.0.23), `selene-lib` to 0.33 with selene and stylua now sharing `full_moon` 3, mago to 1.63, `jsonschema` to 0.64, `fancy-regex` to 0.21, `tree-sitter-language-pack` to 1.29, and the component ABI to `alef-component-abi` 0.133.1 (every downloadable component is rebuilt against it). The sh sidecar moves to `mvdan.cc/sh` 3.15, matching the shfmt 3.15 convergence fix. Engine version strings are part of the result cache key, so the first run after upgrading re-checks every file.
 - **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
   `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
   `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.
