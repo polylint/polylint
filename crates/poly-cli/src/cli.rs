@@ -99,6 +99,7 @@ impl Command {
             self,
             Self::Lint(_)
                 | Self::Fmt(_)
+                | Self::Metrics(_)
                 | Self::Hooks(_)
                 | Self::Migrate(_)
                 | Self::Rules(_)
