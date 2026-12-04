@@ -209,7 +209,7 @@
           "type": ["string", "null"]
         },
         "fix": {
-          "description": "The edits `--fix` applies, applied atomically: either all edits apply, or none do (see\n`runner::apply_edits`).\n\nAn alias for the edits of the first [`Applicability::Safe`] entry of [`fixes`](Self::fixes);\nan engine whose own `unsafe_fixes` option is on also offers an unsafe fix here (see\n[`Diagnostic::offer_unsafe_fix`]). Deprecated for the 0.x series: read `fixes`.",
+          "description": "The edits `--fix` applies, applied atomically: either all edits apply, or none do (see\n`runner::apply_edits`).\n\nAn alias for the edits of the first [`Applicability::Safe`](crate::engine::Applicability::Safe) entry\nof [`fixes`](Self::fixes); an engine whose own `unsafe_fixes` option is on also offers an unsafe\nfix here (see [`Diagnostic::offer_unsafe_fix`]). Deprecated for the 0.x series: read `fixes`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Edit"
@@ -510,7 +510,7 @@
           "const": "hash_stamped"
         },
         {
-          "description": "The file is not valid UTF-8, so text linting did not run.",
+          "description": "The file is not valid UTF-8, so text linting or formatting did not run.",
           "type": "string",
           "const": "invalid_utf8"
         },
