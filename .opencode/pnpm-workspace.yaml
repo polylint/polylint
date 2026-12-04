@@ -4,3 +4,9 @@
 # approved — otherwise `pnpm install` fails with ERR_PNPM_IGNORED_BUILDS.
 allowBuilds:
   msgpackr-extract: false
+
+# The upstream SDK pins cross-spawn 7.0.6, which predates the 7.1.0/7.1.1
+# `cmd.exe` escaping and 7.1.2 batch-file path fixes; force 7.1.2 (8.x is
+# ESM-only).
+overrides:
+  cross-spawn: ^7.1.2

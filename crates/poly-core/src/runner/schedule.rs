@@ -47,6 +47,10 @@ where
     // a worker inside another run's nested parallel section still has that run's context entered,
     // and may take this run's item, which must not use the other run's services.
     let pinned = poly_config::RunContext::current();
+    // A `tracing` span is thread-local, so the root run span a caller entered would stop at this
+    // boundary and every engine span would become a separate root. Capture it here and enter it on
+    // each item, which is what makes an exported trace one tree (ADR 0109).
+    let parent = tracing::Span::current();
     work.into_iter()
         .par_bridge()
         .filter_map(|item| {
@@ -55,6 +59,7 @@ where
                 Some(context) => context.enter(),
                 None => poly_config::RunContext::leave(),
             };
+            let _span = parent.enter();
             poly_config::run_context::check_stopped().ok().map(|()| op(item))
         })
         .collect()

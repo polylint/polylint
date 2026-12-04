@@ -12,6 +12,7 @@
 //! empty every plan, check nothing, find nothing, and exit 0.
 
 use std::collections::BTreeSet;
+use std::fmt;
 
 use poly_component_index::ComponentIndex;
 
@@ -117,6 +118,33 @@ pub(super) fn apply(
     (kept, narrowed_away)
 }
 
+/// A selection naming an engine nothing in this run answers to.
+///
+/// Its own type rather than a formatted message so a library caller (the `polylint-sdk` facade)
+/// can tell a mistyped engine name from any other run failure without matching on prose. The
+/// display text is the one the CLI prints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownEngine {
+    /// The names the caller asked for that nothing answers to, in the order given.
+    pub names: Vec<String>,
+    /// Every engine name the run could have planned, sorted.
+    pub known: Vec<String>,
+}
+
+impl fmt::Display for UnknownEngine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "unknown engine {}: {}\nrecognized engines: {}",
+            if self.names.len() == 1 { "name" } else { "names" },
+            self.names.join(", "),
+            self.known.join(", "),
+        )
+    }
+}
+
+impl std::error::Error for UnknownEngine {}
+
 /// Reject a selection naming an engine this run could never have planned.
 ///
 /// Checked once, before the file walk. A typo'd `--only ruffs` otherwise reads
@@ -171,12 +199,11 @@ pub(super) fn validate_selection(
         return Ok(());
     }
     let known: Vec<&str> = known.into_iter().collect();
-    anyhow::bail!(
-        "unknown engine {}: {}\nrecognized engines: {}",
-        if unknown.len() == 1 { "name" } else { "names" },
-        unknown.join(", "),
-        known.join(", "),
-    )
+    Err(UnknownEngine {
+        names: unknown.into_iter().map(str::to_owned).collect(),
+        known: known.into_iter().map(str::to_owned).collect(),
+    }
+    .into())
 }
 
 #[cfg(test)]

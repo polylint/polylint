@@ -13,6 +13,18 @@ use crate::language::Language;
 use poly_cache::ResultCache;
 
 #[test]
+fn only_a_lookup_that_missed_counts_as_a_cache_miss() {
+    assert_eq!(file_outcome(None, CacheAnswer::Hit), FileOutcome::Cached);
+    assert_eq!(file_outcome(None, CacheAnswer::Miss), FileOutcome::Checked);
+    // `--no-cache`, `[cache] enabled = false`, or a stat failure: no lookup ran.
+    assert_eq!(file_outcome(None, CacheAnswer::NotAsked), FileOutcome::Uncached);
+    assert_eq!(
+        file_outcome(Some("generated"), CacheAnswer::Hit),
+        FileOutcome::Skipped("generated")
+    );
+}
+
+#[test]
 fn cache_write_policy_skips_cheap_results() {
     assert!(!should_cache_result(
         MIN_CACHE_DURATION - std::time::Duration::from_nanos(1)

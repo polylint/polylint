@@ -23,6 +23,18 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Opt-in OpenTelemetry export (`--features otel`).** `poly-cli` gains an `otel` cargo feature, off by default,
+  that installs a `tracing-opentelemetry` layer beside the text subscriber and exports traces and metrics over
+  OTLP (gRPC or HTTP/protobuf, selected by the standard `OTEL_EXPORTER_OTLP_*_PROTOCOL` variables). Export starts
+  only when `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set; `OTEL_SERVICE_NAME`,
+  `OTEL_RESOURCE_ATTRIBUTES`, headers and the sampler are honoured. A run's root span is parented by an inbound W3C
+  `TRACEPARENT`, subprocess tools receive `TRACEPARENT` for their own span, and an MCP call with `_meta.traceparent`
+  joins that trace. The metric set covers run and engine duration, engine file counts, findings by severity and
+  engine, cache hits/misses, tool duration/timeouts/failures, and component downloads/verifications. Exported
+  attributes are allow-listed, so no span or metric carries a path, a diagnostic message or source text. An
+  unreachable collector logs one warning and never changes the exit code, findings or report. Libraries stay
+  exporter-free: with the feature off, `cargo tree -p poly-cli` contains no `opentelemetry*` crate. Variables,
+  metric names and the privacy boundary: `docs/opentelemetry.md`; decision: ADR 0109.
 - **Baseline files: record existing findings and gate on new ones (ADR 0108).** `poly baseline write [PATHS] -o
   poly.baseline.json` records every finding's fingerprint plus its rule id, path, severity and title, along with the
   run's configuration fingerprints and the paths it covered; `poly lint --baseline <file>` classifies each finding
@@ -47,6 +59,31 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   declares the MCP Registry identity in `mcpName`, a root `server.json` describes the entry, and
   `publish.yaml` publishes it best-effort after the npm package with GitHub OIDC, skipping a version
   the registry already holds.
+- **A documented embedding facade, `polylint-sdk` (ADR 0110).** A new `crates/polylint-sdk` crate is
+  the supported library surface over poly's lint and format pipeline: a long-lived, `Send + Sync`,
+  cheap-to-clone `Linter` that owns a cache store, component host and index, tool executor and
+  worker-budget size, and builds a fresh per-run context (ADR 0083) and its own worker pool per
+  `lint`/`format` call, clearing the per-run memos (the host hooks', the tree-sitter tier's
+  `.clang-format` lookups and rustfmt's editions) when the call returns so sequential and
+  concurrent calls on one handle behave like separate `poly` invocations. Requests take owned,
+  typed inputs (paths, root, explicit config, `--set`-style overrides, trust mode, a `RunControl`,
+  excludes, an engine selection); results are today's `LintRun`/`FormatRun`, and every type their
+  fields name is re-exported. `Error` is a documented `#[non_exhaustive]` enum with
+  `std::error::Error::source` and matchable `InvalidRequest` (today `only` combined with `skip`),
+  `Config`, `Paths` (every named path, the explicit config file included), `Component { id }`,
+  `Engine { engine, path }`, `Io` (its cause kept as `source`), `Stopped` and `Run` variants,
+  classified from the source types below instead of message text (`anyhow` stays internal); a
+  blocking component is a failed call rather than a smaller report, and because it is known only
+  after the run resolves components, a `write`/`fix` call may already have rewritten files when it
+  is returned. The crate builds in three shapes: `all-engines` (default, dev and test),
+  `--no-default-features` (tier-2 plus components) and `--features core` (the release shape on
+  every triple but the bundled musl build). The crate stays `publish = false` with the rest of the
+  workspace: publishing it needs its dependency chain published first, tracked as a follow-up.
+  `mise run check:semver-sdk` runs `cargo-semver-checks` against a named baseline and refuses to
+  report a pass until one exists, so it is not a CI gate.
+- **`poly_core::UnknownEngine`.** The engine-selection failure is a typed error naming the unknown
+  names and the recognized set, so a library caller can distinguish it from any other run failure;
+  its display text is unchanged.
 - **Opt-in process isolation for engine components (ADR 0111).** `[components] isolation = "process"` runs a
   component's executable form as a child process through the sidecar transport instead of loading its library into
   poly, so a native crash takes only the files in flight. `[components.isolation_overrides]` sets the mode per
@@ -263,6 +300,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
+- **The engine dependencies are refreshed.** ruff moves to 0.17.6 (and `ruff_db` / `ruff_python_*` / `ty_*` to 0.0.23), `selene-lib` to 0.33 with selene and stylua now sharing `full_moon` 3.1, mago to 1.63.2, `jsonschema` to 0.64, `tree-sitter-language-pack` to 1.29, and the component ABI to `alef-component-abi` 0.133.1 (every downloadable component is rebuilt against it). The sh sidecar moves to `mvdan.cc/sh` 3.15, matching the shfmt 3.15 convergence fix. Some of this changes what a run reports or prints: ruff 0.17.6 fixes an `F823` false negative, mago 1.63 no longer reports false `docblock-type-contradiction` findings, typstyle 0.15.3 fixes its formatting of semicolon-after-`#`-code and text wrapping, the typos dictionary gains entries, and `full_moon` 3.1 caps Lua nesting at 64 levels — selene reports a new parse diagnostic on deeper files, while stylua leaves them unchanged. Engine version strings are part of the result cache key, so the first run after upgrading re-checks every file.
 - **Tree-sitter grammars are cached and mirrored under poly's own settings.** The grammar cache is now
   `POLY_GRAMMAR_CACHE`, else `grammars/` in poly's cache home (`POLY_CACHE_HOME`), instead of the platform directory of
   `tree-sitter-language-pack`, and is created owner-only and refused when another user owns it, like the component cache.

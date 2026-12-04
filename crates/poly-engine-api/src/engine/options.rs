@@ -1,0 +1,410 @@
+//! The option-key vocabulary an [`Engine`](super::Engine) declares its config table against, and
+//! the checks poly runs on that declaration (ADR 0016, amendment §4).
+
+/// Which config table an [`OptionKeys`] declaration describes.
+///
+/// A backend that both lints and formats reads a *different* key set from each
+/// of its two tables — `[lint.python.ruff] select` and `[fmt.python.ruff]
+/// line_length` are not interchangeable — and the four cross-cutting backends
+/// have a third, language-agnostic table on top of that.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionTable {
+    /// `[lint.<lang>.<engine>]`.
+    Lint,
+    /// `[fmt.<lang>.<engine>]`.
+    Format,
+    /// The language-agnostic `[lint.<engine>]` table of a cross-cutting backend
+    /// (`typos`, `quality`, `uncomment`, `astgrep`). Backends without one leave
+    /// this [`OptionKeys::UNCHECKED`].
+    CrossCuttingLint,
+}
+
+/// The TOML value types an option key can usefully be given.
+///
+/// A backend reads its options with a *typed* accessor — `as_integer`,
+/// `as_bool`, `as_array` — which answers `None` for a value of any other type
+/// and leaves the backend on its default. Nothing about that is visible from
+/// outside, so `mccabe_max_complexity = "oops"` reads exactly like a working
+/// setting (issue #16). Declaring the type alongside the key is what makes the
+/// difference reportable.
+///
+/// The variants are a bit set so a key that genuinely accepts more than one
+/// shape can say so — ruff's `docstring_code_line_length` takes an integer *or*
+/// the string `"dynamic"` — via [`OptionType::or`]. Widening is the safe
+/// direction: an accepted type left out of a declaration is a false warning,
+/// which is the one outcome worse than a missed one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OptionType(u8);
+
+impl OptionType {
+    /// `key = true`.
+    pub const BOOLEAN: OptionType = OptionType(1 << 0);
+    /// `key = 10`.
+    pub const INTEGER: OptionType = OptionType(1 << 1);
+    /// `key = 1.5`.
+    pub const FLOAT: OptionType = OptionType(1 << 2);
+    /// `key = "text"`.
+    pub const STRING: OptionType = OptionType(1 << 3);
+    /// `key = ["a", "b"]`.
+    pub const ARRAY: OptionType = OptionType(1 << 4);
+    /// `key = { a = 1 }`, or the `[table.key]` sub-table form.
+    pub const TABLE: OptionType = OptionType(1 << 5);
+    /// `key = 1979-05-27T07:32:00Z`. No option declares it; it exists so every
+    /// TOML value maps to exactly one bit and a datetime is therefore reported
+    /// rather than silently unclassifiable.
+    const DATETIME: OptionType = OptionType(1 << 6);
+
+    /// The type set as wire bits: 1 boolean, 2 integer, 4 float, 8 string,
+    /// 16 array, 32 table, 64 datetime (`WireOptionKey::types`).
+    #[must_use]
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// Rebuild a type set from wire bits; `None` for zero or any bit above 64.
+    #[must_use]
+    pub const fn from_bits(bits: u8) -> Option<OptionType> {
+        if bits == 0 || bits & 0x80 != 0 {
+            None
+        } else {
+            Some(OptionType(bits))
+        }
+    }
+
+    /// A key that accepts either shape.
+    #[must_use]
+    pub const fn or(self, other: OptionType) -> OptionType {
+        OptionType(self.0 | other.0)
+    }
+
+    /// Whether `value` is one of the shapes this declaration accepts.
+    ///
+    /// An integer is accepted where a float is expected — TOML spells `1` and
+    /// `1.0` differently but `serde` widens the former, so rejecting it would be
+    /// a false warning.
+    pub fn accepts(self, value: &toml::Value) -> bool {
+        let found = OptionType::of(value);
+        if self.0 & found.0 != 0 {
+            return true;
+        }
+        found == OptionType::INTEGER && self.0 & OptionType::FLOAT.0 != 0
+    }
+
+    /// The single type `value` has.
+    fn of(value: &toml::Value) -> OptionType {
+        match value {
+            toml::Value::Boolean(_) => OptionType::BOOLEAN,
+            toml::Value::Integer(_) => OptionType::INTEGER,
+            toml::Value::Float(_) => OptionType::FLOAT,
+            toml::Value::String(_) => OptionType::STRING,
+            toml::Value::Array(_) => OptionType::ARRAY,
+            toml::Value::Table(_) => OptionType::TABLE,
+            toml::Value::Datetime(_) => OptionType::DATETIME,
+        }
+    }
+
+    /// This type as an English noun phrase with its article, e.g. `an integer`
+    /// or `an integer or a string`, for a diagnostic message.
+    pub fn describe(self) -> String {
+        let names = [
+            (OptionType::BOOLEAN, "a boolean"),
+            (OptionType::INTEGER, "an integer"),
+            (OptionType::FLOAT, "a number"),
+            (OptionType::STRING, "a string"),
+            (OptionType::ARRAY, "an array"),
+            (OptionType::TABLE, "a table"),
+            (OptionType::DATETIME, "a datetime"),
+        ];
+        let described: Vec<&str> = names
+            .iter()
+            .filter(|(bit, _)| self.0 & bit.0 != 0)
+            .map(|(_, name)| *name)
+            .collect();
+        if described.is_empty() {
+            return "no value".to_string();
+        }
+        described.join(" or ")
+    }
+
+    /// The type of `value` as the same noun phrase [`OptionType::describe`]
+    /// produces, so a message can name both sides in one vocabulary.
+    pub fn describe_value(value: &toml::Value) -> String {
+        OptionType::of(value).describe()
+    }
+}
+
+/// The option keys a backend reads out of one of its config tables, each with
+/// the value type the backend reads it as.
+///
+/// `[lint.*]` and `[fmt.*]` are raw `toml::Table`s with no schema, so **every**
+/// key a user writes parses by construction and a key that does nothing is
+/// indistinguishable from one that works. This is the declaration that makes the
+/// difference visible: `poly` warns about any key in an engine's table that the
+/// engine's own declaration does not cover (ADR 0016, amendment §4), and about
+/// any declared key whose value the backend's own accessor cannot use (issue
+/// #16).
+///
+/// A declaration is a claim about behaviour, so it is checked rather than
+/// trusted: `engines::config_keys::tests` asserts that every declared key is one
+/// the backend actually reads *at the declared type*, and that no backend leaves
+/// a table [`UNCHECKED`](OptionKeys::UNCHECKED) without being on an explicit,
+/// justified list.
+#[derive(Debug, Clone, Copy)]
+pub struct OptionKeys {
+    /// `false` for [`OptionKeys::UNCHECKED`]: no key in the table is reported.
+    checked: bool,
+    /// Keys the backend reads by name, with the type it reads each one as.
+    declared: &'static [(&'static str, OptionType)],
+    /// The backend parses poly's uniform rule-selection vocabulary
+    /// ([`RULE_SELECTION_KEYS`]) out of this table.
+    rule_selection: bool,
+    /// Derives the recognised keys from the serde type the backend deserializes
+    /// the *whole* table into. `None` from the probe means "could not tell"
+    /// (a malformed table), which is treated as "everything is recognised" so a
+    /// type error never turns into a pile of unknown-key warnings.
+    derived: Option<DerivedProbe>,
+    /// Extra guidance rendered as the diagnostic's description.
+    note: Option<&'static str>,
+}
+
+/// A probe deriving the option keys a serde type recognises out of the table it
+/// is offered. Returns `None` when the answer cannot be established. See
+/// `engines::config_keys::probe`.
+pub type DerivedOptionKeys = fn(&toml::Table) -> Option<Vec<String>>;
+
+/// Where a derived option-key probe runs.
+#[derive(Debug, Clone, Copy)]
+pub enum DerivedProbe {
+    /// An in-process probe over a serde type linked into this binary.
+    Local(DerivedOptionKeys),
+    /// A probe that lives in a downloaded engine component; the component host
+    /// resolves it by asking `engine` of `component` (the wire request
+    /// `DerivedOptionKeys`). Until resolved, [`OptionKeys::accepts`] treats every
+    /// key as recognised, exactly like a probe that "could not tell".
+    Component {
+        /// Component (package) name that hosts the engine.
+        component: &'static str,
+        /// Engine name inside that component.
+        engine: &'static str,
+    },
+}
+
+impl DerivedProbe {
+    /// Run the probe when it is local. `None` for a [`DerivedProbe::Component`]
+    /// (unresolved here) and for a local probe that could not tell.
+    pub fn recognized(&self, table: &toml::Table) -> Option<Vec<String>> {
+        match self {
+            DerivedProbe::Local(probe) => probe(table),
+            DerivedProbe::Component { .. } => None,
+        }
+    }
+}
+
+/// poly's uniform rule-selection vocabulary (ADR 0016), accepted by every
+/// backend that declares [`OptionKeys::with_rule_selection`].
+///
+/// `rules` carries two readers: as an array it is an allow-list of rule codes,
+/// as a table it is the per-rule parameter form, and backends accept both.
+pub const RULE_SELECTION_KEYS: &[(&str, OptionType)] = &[
+    ("select", OptionType::ARRAY),
+    ("extend_select", OptionType::ARRAY),
+    ("ignore", OptionType::ARRAY),
+    ("rules", OptionType::ARRAY.or(OptionType::TABLE)),
+];
+
+/// Keys every per-language engine table accepts regardless of the backend.
+///
+/// `indent_width` is read for *any* engine by `Config::engine_config`, and the
+/// `rules` sub-table's `level` overrides are applied for any engine by the
+/// runner's post-lint severity remap — neither goes through the backend, so
+/// neither belongs in a backend's own declaration.
+///
+/// Kept apart from [`ALWAYS_OPTION_KEYS`] because these two are dropped by the
+/// cross-cutting merge in `Config::engine_config`, so they are accepted only in
+/// a per-language table.
+pub const UNIVERSAL_OPTION_KEYS: &[(&str, OptionType)] = &[
+    ("indent_width", OptionType::INTEGER),
+    ("rules", OptionType::ARRAY.or(OptionType::TABLE)),
+];
+
+/// Keys every engine table accepts, per-language and cross-cutting alike.
+///
+/// `enabled` is read by the runner's plan (`runner::plan::plan_engines`) rather
+/// than by any backend, so no backend declares it and every backend honours it.
+/// Three backends — `native_tool`, `uncomment`, `quality` — additionally read it
+/// themselves to pick their own default, and re-declaring it there is harmless:
+/// [`OptionKeys::known_keys`] dedups.
+pub const ALWAYS_OPTION_KEYS: &[(&str, OptionType)] = &[(ENABLED_OPTION_KEY, OptionType::BOOLEAN)];
+
+/// The key that switches any engine off, in any table that configures one.
+pub const ENABLED_OPTION_KEY: &str = "enabled";
+
+impl OptionKeys {
+    /// The backend has not declared what it reads; nothing in the table is
+    /// reported. The fallback for engines outside the registry (test stubs, the
+    /// catalog tier, which is configured under `[tools.<name>]` instead).
+    pub const UNCHECKED: OptionKeys = OptionKeys {
+        checked: false,
+        declared: &[],
+        rule_selection: false,
+        derived: None,
+        note: None,
+    };
+
+    /// Declare the exact set of keys the backend reads from this table, each
+    /// paired with the value type the backend's own accessor reads it as.
+    pub const fn declared(keys: &'static [(&'static str, OptionType)]) -> OptionKeys {
+        OptionKeys {
+            checked: true,
+            declared: keys,
+            rule_selection: false,
+            derived: None,
+            note: None,
+        }
+    }
+
+    /// Additionally accept poly's uniform rule-selection vocabulary.
+    #[must_use]
+    pub const fn with_rule_selection(mut self) -> OptionKeys {
+        self.rule_selection = true;
+        self
+    }
+
+    /// Additionally accept whatever the serde type the backend deserializes the
+    /// whole table into recognises, as reported by `probe`.
+    #[must_use]
+    pub const fn with_derived(mut self, probe: DerivedOptionKeys) -> OptionKeys {
+        self.derived = Some(DerivedProbe::Local(probe));
+        self
+    }
+
+    /// Like [`OptionKeys::with_derived`], but the probe lives in the engine
+    /// component `component`, answered at run time by the component host.
+    #[must_use]
+    pub const fn with_component_derived(mut self, component: &'static str, engine: &'static str) -> OptionKeys {
+        self.derived = Some(DerivedProbe::Component { component, engine });
+        self
+    }
+
+    /// Whether the table accepts poly's uniform rule-selection vocabulary ([`RULE_SELECTION_KEYS`]).
+    pub fn has_rule_selection(&self) -> bool {
+        self.rule_selection
+    }
+
+    /// The derived probe this table declares, if any.
+    pub fn derived_probe(&self) -> Option<DerivedProbe> {
+        self.derived
+    }
+
+    /// Attach guidance shown with each unknown-key warning for this table.
+    #[must_use]
+    pub const fn with_note(mut self, note: &'static str) -> OptionKeys {
+        self.note = Some(note);
+        self
+    }
+
+    /// The keys the backend declares by name for this table, with their types,
+    /// excluding the uniform vocabulary and anything a derived probe recognises.
+    pub fn declared_keys(&self) -> &'static [(&'static str, OptionType)] {
+        self.declared
+    }
+
+    /// Whether this table's keys are checked at all.
+    pub fn is_checked(&self) -> bool {
+        self.checked
+    }
+
+    /// Guidance to render with an unknown-key warning for this table.
+    pub fn note(&self) -> Option<&'static str> {
+        self.note
+    }
+
+    /// Whether `key` is one this table accepts.
+    ///
+    /// `universal` adds [`UNIVERSAL_OPTION_KEYS`]; it is off for the
+    /// language-agnostic cross-cutting table, whose merge in
+    /// `Config::engine_config` drops both of those keys.
+    pub fn accepts(&self, key: &str, options: &toml::Table, universal: bool) -> bool {
+        if !self.checked {
+            return true;
+        }
+        if self.expected_type(key, universal).is_some() {
+            return true;
+        }
+        match self.derived {
+            // `None` means the probe could not tell — accept rather than
+            // invent a warning out of a parse failure.
+            Some(probe) => probe
+                .recognized(options)
+                .is_none_or(|recognized| recognized.iter().any(|k| k == key)),
+            None => false,
+        }
+    }
+
+    /// The type this table reads `key` as, or `None` when the answer cannot be
+    /// established from the declaration alone.
+    ///
+    /// `None` covers both "no such key" and "the key is recognised by a derived
+    /// serde probe", whose expected type is a property of an upstream type
+    /// rather than anything declared here.
+    pub fn expected_type(&self, key: &str, universal: bool) -> Option<OptionType> {
+        if !self.checked {
+            return None;
+        }
+        let lookup = |table: &[(&str, OptionType)]| {
+            table
+                .iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, option_type)| *option_type)
+        };
+        // Declaration order matters only if a backend re-declares a universal
+        // key (taplo's `indent_width`); the backend's own reading wins.
+        lookup(self.declared)
+            .or_else(|| self.rule_selection.then(|| lookup(RULE_SELECTION_KEYS)).flatten())
+            .or_else(|| universal.then(|| lookup(UNIVERSAL_OPTION_KEYS)).flatten())
+            .or_else(|| lookup(ALWAYS_OPTION_KEYS))
+    }
+
+    /// The type `key` should have been given, when `value` is one this table
+    /// cannot use — and `None` when there is nothing to report.
+    ///
+    /// Silent when the expected type is unknown, and silent when a derived
+    /// serde probe recognises the key as well: the upstream type is then the
+    /// authority on what it accepts, not poly's hand-written declaration.
+    pub fn value_problem(&self, key: &str, value: &toml::Value, universal: bool) -> Option<OptionType> {
+        let expected = self.expected_type(key, universal)?;
+        if expected.accepts(value) {
+            return None;
+        }
+        if let Some(probe) = self.derived {
+            let mut single = toml::Table::new();
+            single.insert(key.to_string(), value.clone());
+            // `None` — the probe could not tell — counts as "recognised", for
+            // the same reason it does in `accepts`.
+            if probe
+                .recognized(&single)
+                .is_none_or(|recognized| recognized.iter().any(|k| k == key))
+            {
+                return None;
+            }
+        }
+        Some(expected)
+    }
+
+    /// Every key this table accepts, for the "recognized keys" hint on a
+    /// warning. Derived keys are excluded: they are whatever a serde type
+    /// accepts, which is not enumerable here.
+    pub fn known_keys(&self, universal: bool) -> Vec<&'static str> {
+        let mut keys: Vec<&'static str> = self.declared.iter().map(|(name, _)| *name).collect();
+        if self.rule_selection {
+            keys.extend(RULE_SELECTION_KEYS.iter().map(|(name, _)| *name));
+        }
+        if universal {
+            keys.extend(UNIVERSAL_OPTION_KEYS.iter().map(|(name, _)| *name));
+        }
+        keys.extend(ALWAYS_OPTION_KEYS.iter().map(|(name, _)| *name));
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
+}

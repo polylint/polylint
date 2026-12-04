@@ -259,6 +259,11 @@ jobs:
           tool: cargo-hack
       # No --locked: --no-dev-deps rewrites the manifests, which makes cargo re-resolve the lock file.
       - run: cargo hack check -p poly-core --each-feature --no-dev-deps
+      # The opt-in exporter is off in the default build, so nothing else compiles it. `--lib` runs
+      # the span-tree, TRACEPARENT and MCP-parenting unit tests; `--test otel_export` runs the real
+      # binary and the real OTLP exporter against a closed port.
+      - name: otel feature
+        run: cargo test -p poly-cli --features otel --lib --test otel_export
 
   plugin-tests:
     name: plugin tests
@@ -755,6 +760,12 @@ jobs:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
       - name: the released core flavour builds warning-free
         run: cargo clippy --locked -p poly-cli --no-default-features --features core -- -D warnings
+      # The facade documents three build shapes (ADR 0110); only its default is covered by the
+      # workspace test job, so the two reduced shapes get their tests and clippy here.
+      - name: polylint-sdk's reduced shapes pass their tests and clippy
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run check:sdk-shapes
       - name: no git dependencies in the root workspace
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"

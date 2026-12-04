@@ -30,6 +30,7 @@ impl RunEvents for Recorder {
     fn file_done(&self, file: &Path, outcome: FileOutcome<'_>) {
         let label = match outcome {
             FileOutcome::Checked => "checked".to_owned(),
+            FileOutcome::Uncached => "uncached".to_owned(),
             FileOutcome::Cached => "cached".to_owned(),
             FileOutcome::Skipped(reason) => format!("skipped: {reason}"),
             FileOutcome::Errored => "errored".to_owned(),
@@ -92,8 +93,12 @@ fn every_discovered_file_reports_once_and_each_phase_reports_a_pair() {
     expected.sort();
     assert_eq!(paths, expected, "one outcome per discovered file: {files:?}");
 
-    // The counts agree with the run's own account, which is what a host streams against.
-    let checked = files.iter().filter(|(_, outcome)| outcome == "checked").count();
+    // The counts agree with the run's own account, which is what a host streams against. A file
+    // checked without a cache lookup reports `uncached` but is still checked.
+    let checked = files
+        .iter()
+        .filter(|(_, outcome)| outcome == "checked" || outcome == "uncached")
+        .count();
     let skipped = files
         .iter()
         .filter(|(_, outcome)| outcome.starts_with("skipped"))

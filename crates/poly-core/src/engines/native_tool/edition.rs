@@ -37,6 +37,12 @@ pub(crate) fn forget() {
         .clear();
 }
 
+/// How many directory answers the cache holds now; test observability only
+/// ([`super::super::memo_entries`]).
+pub(crate) fn len() -> usize {
+    cache().lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
+}
+
 /// Resolve the Rust edition that applies to `path` by walking up to the nearest
 /// `Cargo.toml` and following workspace inheritance. Returns a `'static` edition
 /// string (an interned, owned-by-the-cache value) so callers avoid an

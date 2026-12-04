@@ -105,7 +105,10 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0106](0106-component-host-in-run-context.md) | A Run's Component Host and Index Are Supported `RunContext` Services | Accepted |
 | [0107](0107-plugin-launcher-npm-first.md) | The Agent Plugin Resolves poly Through npm Before Any Download | Accepted |
 | [0108](0108-baseline-files.md) | Baseline Files: Record Existing Findings and Gate on New Ones | Accepted |
+| [0109](0109-otel-export.md) | Opt-In OpenTelemetry Export Lives in the CLI | Accepted |
+| [0110](0110-sdk-facade-and-linter.md) | `polylint-sdk`: A Documented Facade with a Long-Lived `Linter` and Typed Errors | Accepted |
 | [0111](0111-component-process-isolation.md) | Opt-In Process Isolation for Engine Components | Accepted |
+| [0113](0113-lua-engines-share-one-full-moon.md) | Lua Engines Share One `full_moon` | Accepted |
 
 ## Conventions
 

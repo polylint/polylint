@@ -67,11 +67,23 @@ pub use poly_engines_uncomment::uncomment;
 /// rustfmt's `Cargo.toml` editions.
 ///
 /// Within a run they are the point: a tree of files costs one lookup per directory. A long-lived
-/// process (`poly mcp`) starts many runs, and each must see the configs as they are now. An
-/// engine component holds its own copy of the host hooks' memos; starting the run here is what
-/// makes its host announce the run to it before the next request.
-pub(crate) fn forget_run_memos() {
+/// process (`poly mcp`, or a host holding a `polylint-sdk` linter) starts many runs, and each must
+/// see the configs as they are now. Calling this after a run as well returns the process to the
+/// state it started in. An engine component holds its own copy of the host hooks' memos; starting
+/// the run here is what makes its host announce the run to it before the next request.
+pub fn forget_run_memos() {
     poly_engine_api::host_hooks::begin_run();
     treesitter::clang_format::forget();
     native_tool::edition::forget();
+}
+
+/// How many entries the per-run project-file memos hold now, across every memo
+/// [`forget_run_memos`] clears.
+///
+/// A test-observability accessor: it lets a test prove a long-lived host drops the memos a run
+/// fills, not only the host hooks' own ([`poly_engine_api::host_hooks::memo_entries`]).
+#[doc(hidden)]
+#[must_use]
+pub fn memo_entries() -> usize {
+    poly_engine_api::host_hooks::memo_entries() + treesitter::clang_format::len() + native_tool::edition::len()
 }

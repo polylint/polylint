@@ -49,8 +49,12 @@ impl Captured {
 const MAX_EXPLANATION: usize = 2000;
 
 /// Run `launcher` with `argv` in `cwd`, feeding `input` on stdin.
+///
+/// `tool` is the catalog tool's name, the identity telemetry records; the launcher's program
+/// stays the thing that is started.
 pub(super) fn run_with_stdin(
     launcher: &Launcher,
+    tool: &str,
     argv: &[String],
     cwd: &Path,
     env: &BTreeMap<String, String>,
@@ -63,12 +67,11 @@ pub(super) fn run_with_stdin(
         .current_dir(cwd)
         .envs(env)
         .env("NO_COLOR", "1");
-    captured(command, launcher, Some(Arc::from(input.as_bytes())))
+    captured(command, tool, Some(Arc::from(input.as_bytes())))
 }
 
-fn captured(mut command: Command, launcher: &Launcher, stdin: Option<Arc<[u8]>>) -> Result<Captured> {
-    let name = launcher.program.display().to_string();
-    let output = crate::tool_run::run(&mut command, &name, stdin, crate::tool_run::Budget::Unit)?;
+fn captured(mut command: Command, tool: &str, stdin: Option<Arc<[u8]>>) -> Result<Captured> {
+    let output = crate::tool_run::run(&mut command, tool, stdin, crate::tool_run::Budget::Unit)?;
     Ok(Captured {
         code: output.status.code(),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -89,19 +92,20 @@ fn captured(mut command: Command, launcher: &Launcher, stdin: Option<Arc<[u8]>>)
 /// refuses rather than reading as a clean run.
 pub(super) fn run(
     launcher: &Launcher,
+    tool: &str,
     argv: &[String],
     cwd: &Path,
     env: &BTreeMap<String, String>,
     unset: &[&str],
 ) -> Result<Captured> {
     if !argv.iter().any(|arg| arg.contains(OUTPUT_PLACEHOLDER)) {
-        return run_plain(launcher, argv, cwd, env, unset);
+        return run_plain(launcher, tool, argv, cwd, env, unset);
     }
     let scratch = crate::tempreg::RegisteredTempDir::new("poly-report-").context("creating a report directory")?;
     let report = scratch.path().join("report");
     let report_arg = report.to_string_lossy();
     let argv = substitute_output(argv, &report_arg);
-    let mut captured = run_plain(launcher, &argv, cwd, env, unset)?;
+    let mut captured = run_plain(launcher, tool, &argv, cwd, env, unset)?;
     captured.stdout = std::fs::read(&report)
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default();
@@ -115,6 +119,7 @@ fn substitute_output(argv: &[String], path: &str) -> Vec<String> {
 
 fn run_plain(
     launcher: &Launcher,
+    tool: &str,
     argv: &[String],
     cwd: &Path,
     env: &BTreeMap<String, String>,
@@ -130,7 +135,7 @@ fn run_plain(
         .current_dir(cwd)
         .envs(env)
         .env("NO_COLOR", "1");
-    captured(command, launcher, None)
+    captured(command, tool, None)
 }
 
 #[cfg(test)]
@@ -164,7 +169,7 @@ mod tests {
             "sh".to_owned(),
             "$OUTPUT".to_owned(),
         ];
-        let captured = run(&launcher, &argv, Path::new("/"), &BTreeMap::new(), &[]).expect("runs");
+        let captured = run(&launcher, "sh", &argv, Path::new("/"), &BTreeMap::new(), &[]).expect("runs");
         assert_eq!(captured.stdout, "REPORT");
         assert_eq!(captured.stderr.trim(), "err");
     }
@@ -178,7 +183,7 @@ mod tests {
             identity: String::new(),
         };
         let argv = vec!["echo ignored".to_owned(), "sh".to_owned(), "$OUTPUT".to_owned()];
-        let captured = run(&launcher, &argv, Path::new("/"), &BTreeMap::new(), &[]).expect("runs");
+        let captured = run(&launcher, "sh", &argv, Path::new("/"), &BTreeMap::new(), &[]).expect("runs");
         assert_eq!(captured.stdout, "");
     }
 }

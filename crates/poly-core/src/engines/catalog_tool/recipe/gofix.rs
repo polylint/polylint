@@ -17,7 +17,7 @@ use poly_catalog::Group;
 use super::argv::Template;
 use super::lint::{Member, directory_of, is_ignored_by_go_tooling};
 use super::mirror::Mirror;
-use super::{RecipeTool, exec, paths};
+use super::{RecipeTool, paths};
 
 /// Directories never copied into the scratch module.
 const SKIPPED_DIRS: &[&str] = &[".git", "node_modules"];
@@ -166,7 +166,7 @@ impl RecipeTool {
                     let argv = pass.render(&dirs[chunk]);
                     let captured = {
                         let _turn = self.serial_turn();
-                        exec::run(&self.launcher, &argv, &module_dir, &env, self.unset_env)?
+                        self.exec(&argv, &module_dir, &env)?
                     };
                     if !captured.exited_ok(&self.recipe.ok_exits) {
                         return Err(anyhow!("{} failed: {}", self.tool.name, captured.explanation()));

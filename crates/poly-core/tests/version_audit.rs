@@ -145,8 +145,12 @@ fn engine_versions_track_cargo_lock() {
         check("ini", IniEngine.version(), vec!["rust-ini"]),
         check("typstyle", TypstEngine.version(), vec!["typstyle-core"]),
         check("tex-fmt", LatexEngine.version(), vec!["tex-fmt"]),
-        check("stylua", StyluaEngine.version(), vec!["stylua"]),
-        check("selene", SeleneEngine.version(), vec!["selene-lib"]),
+        // Both Lua engines parse through the workspace's one `full_moon` copy, and a
+        // parser bump can change what stylua prints (3.1 adds a 64-level nesting cap
+        // that turns deeper input into a parse error, which stylua reports as
+        // `Unchanged`) and what selene accepts, so both keys track it.
+        check("stylua", StyluaEngine.version(), vec!["stylua", "full_moon"]),
+        check("selene", SeleneEngine.version(), vec!["selene-lib", "full_moon"]),
         // `astgrep` parses with the same grammar pack as `treesitter`, so both
         // must embed the same `tree-sitter-language-pack` version — new grammars
         // change what rules match. It was omitted from this list until the pack
@@ -166,5 +170,24 @@ fn engine_versions_track_cargo_lock() {
 
     for Check { engine, version, deps } in &checks {
         assert_tracks(engine, version, deps, &lock);
+    }
+}
+
+/// ruff_db and ty are compiled against salsa 0.28.5's macro expansion: 0.28.7 renamed `lru` to
+/// `eviction_capacity` and passes four arguments to a cycle initializer, which neither release
+/// accepts. Both macro crates are caret dependencies of `salsa`, so an ordinary `cargo update`
+/// can move them past the workspace pins; this fails the build when it does.
+#[test]
+fn salsa_macro_crates_stay_at_the_pinned_version() {
+    let lock = parse_cargo_lock();
+    for crate_name in ["salsa-macros", "salsa-macro-rules"] {
+        assert_eq!(
+            lock.get(crate_name).map(String::as_str),
+            Some("0.28.5"),
+            "crate `{crate_name}` must resolve to 0.28.5 in Cargo.lock, not {}: ruff 0.17 and ty 0.0.23 \
+             do not compile against salsa's 0.28.7 macro change (`lru` renamed to `eviction_capacity`, \
+             four-argument cycle initializers).",
+            lock.get(crate_name).map_or("a missing entry", String::as_str),
+        );
     }
 }

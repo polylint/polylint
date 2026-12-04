@@ -204,27 +204,27 @@ run = "mise run check:deps"
 files = ["Cargo.lock", "deny.toml"]
 workspace = true
 
-[lint.typos]
+[engines.typos]
 enabled = true
 
-[lint.python.typos]
+[engines.typos.lang.python.lint]
 extend_ignore_words = ["certifi"]
 
-[lint.toml.typos]
+[engines.typos.lang.toml.lint]
 extend_ignore_words = ["certifi", "markdwon", "restructredtext", "brightscripter", "teh", "inh", "tha"]
 
-[lint.markdown.typos]
+[engines.typos.lang.markdown.lint]
 extend_ignore_words = ["markdwon", "restructredtext", "brightscripter"]
 
 # fixtures in their `#[cfg(test)]` modules (e.g. `_typos.toml` sample dicts).
-[lint.rust.typos]
+[engines.typos.lang.rust.lint]
 extend_ignore_words = ["teh", "inh", "te", "tha"]
 extend_exclude = ["crates/poly-engines-typos/tests/typos.rs"]
 
-[lint.markdown.rumdl]
+[engines.rumdl.lang.markdown.lint]
 disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
 
-[lint.uncomment]
+[engines.uncomment]
 enabled = true
 remove_todos = false
 remove_fixme = false
@@ -262,10 +262,10 @@ preserve_patterns = [
   "specific language governing permissions",
   "limitations under the license",
 ]
-[fmt.markdown.rumdl]
+[engines.rumdl.lang.markdown.format]
 disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
 
-[per-file-ignores]
+[per_file_ignores]
 "e2e/**" = ["comment", "doc-comment"]
 "**/e2e/**" = ["comment", "doc-comment"]
 "test_apps/**" = ["comment", "doc-comment"]

@@ -270,6 +270,16 @@ enum Install {
     Fetch,
 }
 
+impl Install {
+    /// The stable word a telemetry event carries for the operation.
+    fn label(self) -> &'static str {
+        match self {
+            Self::Connect => "connect",
+            Self::Fetch => "fetch",
+        }
+    }
+}
+
 impl ComponentHost {
     /// Make `component_id` usable: report it present, or install it.
     ///
@@ -303,7 +313,24 @@ impl ComponentHost {
                 "components are installed only before a run is planned",
             );
         }
+        let started = std::time::Instant::now();
         let availability = self.ensure_now(component_id, allow_install, install);
+        let (operation, outcome) = match (install, &availability) {
+            (Install::Connect, Availability::Present) => ("connect", "present"),
+            (Install::Connect, Availability::InstalledNow) => ("connect", "installed"),
+            (Install::Fetch, Availability::Present) => ("fetch", "present"),
+            (Install::Fetch, Availability::InstalledNow) => ("fetch", "installed"),
+            (_, Availability::Unavailable(unavailable)) => (install.label(), unavailable.kind.label()),
+        };
+        tracing::debug!(
+            target: "poly.telemetry",
+            metric = "component",
+            component = component_id,
+            operation,
+            outcome,
+            duration_ms = started.elapsed().as_secs_f64() * 1000.0,
+            "component operation"
+        );
         self.shared.record(component_id, availability)
     }
 

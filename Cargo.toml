@@ -44,6 +44,7 @@ members = [
   "crates/poly-host-services",
   "crates/poly-mcp",
   "crates/poly-workspace",
+  "crates/polylint-sdk",
 ]
 
 [workspace.package]
@@ -57,13 +58,13 @@ documentation = "https://github.com/polylint/polylint"
 
 [workspace.dependencies]
 aho-corasick = "1.1.5"
-alef-component-abi = "=0.130.1"
-alef-component-runtime = "=0.130.1"
+alef-component-abi = "=0.133.1"
+alef-component-runtime = "=0.133.1"
 # alejandra — Nix formatter (UNLICENSE, pure Rust via rnix); chosen over
 alejandra = "3.1"
 annotate-snippets = "0.12.18"
-anstream = "1.0.0"
-anstyle-query = "1.1.5"
+anstream = "1.0.1"
+anstyle-query = "1.1.6"
 anyhow = "1"
 assert_cmd = "2"
 assert_fs = "1.1.4"
@@ -85,13 +86,13 @@ dotenv-core = "0.1"
 dunce = "1.0.5"
 enquote = "1.1.0"
 etcetera = "0.11.0"
-fancy-regex = "0.20.2"
 flate2 = "1.1"
 fs-err = "3.3.2"
 fs2 = "0.4"
-# selene-lib 0.31 is built on full_moon 2 while stylua 2.6 is built on full_moon 3, so cargo keeps both. This alias is
-# selene's copy, used to parse a file for selene; it is pinned to the exact version selene-lib resolves.
-full_moon_2 = { package = "full_moon", version = "=2.2.0" }
+# full_moon: selene and stylua share this one copy. Exact pin, because both engines' output depends on its AST:
+# selene's lint results and stylua's printed code, including 3.1's 64-level nesting cap (deeper input becomes a
+# parse error, which stylua maps to `Unchanged`).
+full_moon = "=3.1.0"
 gitfluff = { version = "0.11.2", default-features = false }
 globset = "0.4.22"
 granit-parser = "2.2"
@@ -101,7 +102,7 @@ graphql-parser = "0.4"
 harper-core = { version = "=3.2.0", default-features = false, features = ["concurrent"] }
 hcl-edit = "0.10.0"
 hex = "0.4.3"
-http = "1.5.0"
+http = "1.6.0"
 ignore = "0.4"
 indicatif = "0.18.6"
 indoc = "2.0.8"
@@ -110,22 +111,34 @@ insta-cmd = "0.7.0"
 itertools = "0.15.0"
 json5 = "1.3.8"
 # No default features: they pull the HTTP client and TLS; the engine supplies its own offline retriever.
-jsonschema = { version = "0.63", default-features = false }
+jsonschema = { version = "0.64", default-features = false }
 libc = "0.2.191"
 liblzma = { version = "0.4.9", features = ["static"] }
-mago-allocator = { version = "1.62" }
-mago-database = { version = "1.62" }
-mago-formatter = { version = "1.62", features = ["serde"] }
-mago-linter = { version = "1.62" }
-mago-names = { version = "1.62" }
-mago-php-version = { version = "1.62" }
-mago-reporting = { version = "1.62" }
-mago-span = { version = "1.62" }
-mago-syntax = { version = "1.62" }
-mago-text-edit = { version = "1.62" }
+mago-allocator = { version = "1.63" }
+mago-database = { version = "1.63" }
+mago-formatter = { version = "1.63", features = ["serde"] }
+mago-linter = { version = "1.63" }
+mago-names = { version = "1.63" }
+mago-php-version = { version = "1.63" }
+mago-reporting = { version = "1.63" }
+mago-span = { version = "1.63" }
+mago-syntax = { version = "1.63" }
+mago-text-edit = { version = "1.63" }
 markdown = "1.0.0"
 memchr = "2.8.3"
 mimalloc = { version = "0.1.52", default-features = false }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["trace", "metrics"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = [
+  "trace",
+  "metrics",
+  "http-proto",
+  "reqwest-blocking-client",
+  "reqwest-rustls",
+  "grpc-tonic",
+  "tls-ring",
+  "tls-webpki-roots",
+] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace", "metrics"] }
 owo-colors = { version = "4", features = ["supports-colors"] }
 pest = "2.9.7"
 pest_derive = "2.9.7"
@@ -167,25 +180,31 @@ quick-xml = "0.42"
 rand = "0.10.4"
 rayon = "1"
 regex = "1"
-rmcp = { version = "3.12.0", features = ["schemars"] }
+rmcp = { version = "3.12.1", features = ["schemars"] }
 rmp-serde = "1.3"
-ruff_db = "=0.0.21"
-ruff_formatter = "=0.0.21"
-ruff_linter = "=0.17.4"
-ruff_notebook = "=0.0.21"
-ruff_python_ast = "=0.0.21"
-ruff_python_formatter = "=0.0.21"
-ruff_python_semantic = "=0.0.21"
-ruff_text_size = "=0.0.21"
+ruff_db = "=0.0.23"
+ruff_formatter = "=0.0.23"
+ruff_linter = "=0.17.6"
+ruff_notebook = "=0.0.23"
+ruff_python_ast = "=0.0.23"
+ruff_python_formatter = "=0.0.23"
+ruff_python_semantic = "=0.0.23"
+ruff_text_size = "=0.0.23"
 rust-ini = { version = "0.21", features = ["inline-comment"] }
 rustc-hash = "2.1.3"
 rustix = { version = "1.1.6", features = ["pty", "process", "fs", "termios"] }
+# salsa: ruff_db 0.0.23 emits `lru` in `#[salsa::tracked]` and ty 0.0.23's `cycle_initial`
+# takes three arguments, both of which are 0.28.5 behaviour. Keep both salsa-macros and
+# salsa-macro-rules at 0.28.5 in the lock: 0.28.7 renamed `lru` to `eviction_capacity` and
+# calls a cycle initializer with four arguments, and neither ruff release compiles against it.
+# Both are caret dependencies of `salsa`, so `version_audit`'s salsa test asserts the lock
+# resolves them; a `[workspace.dependencies]` entry would be inert, since no member uses one.
 salsa = { version = "=0.28.5", default-features = false, features = ["macros", "salsa_unstable", "inventory"] }
 same-file = "1.0.6"
 schemars = "1.2.3"
 seahash = "4.1.0"
 # selene-lib: Lua linter (MPL-2.0). Exact pin: the lint set and messages change between 0.x minors.
-selene-lib = "=0.31.0"
+selene-lib = "=0.33.0"
 semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize", "serialize"] }
@@ -212,19 +231,20 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std"] }
 toml = "1.2"
 toml_edit = "0.25"
 tracing = "0.1"
+tracing-opentelemetry = "0.34.0"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "json"] }
 tree-sitter = "0.27"
-tree-sitter-language-pack = "1.28"
-ty_module_resolver = "=0.0.21"
+tree-sitter-language-pack = "1.29"
+ty_module_resolver = "=0.0.23"
 # `testing` only exposes `TestProgramDb` (a salsa-cached `Program` from settings, no extra deps); poly-engines-python's
 # ty database is built on it because `ty_project` is unpublished.
-ty_python_core = { version = "=0.0.21", features = ["testing"] }
-ty_python_semantic = "=0.0.21"
-ty_site_packages = "=0.0.21"
-ty_vendored = "=0.0.21"
+ty_python_core = { version = "=0.0.23", features = ["testing"] }
+ty_python_semantic = "=0.0.23"
+ty_site_packages = "=0.0.23"
+ty_vendored = "=0.0.23"
 typos = "0.10"
 typos-dict = "0.14"
-typstyle-core = { version = "=0.15.2", default-features = false }
+typstyle-core = { version = "=0.15.3", default-features = false }
 uncomment = "3.12"
 unicase = "2"
 unicode-width = { version = "0.2.3", default-features = false }

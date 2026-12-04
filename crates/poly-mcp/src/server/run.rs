@@ -75,7 +75,7 @@ impl PolyMcpServer {
                 } else {
                     None
                 };
-                let work = move || Ok(run_result(run(kind, &backend, &call), repr));
+                let work = move || Ok(run_result(run(kind, apply, &backend, &call), repr));
                 match status {
                     Some(status) => Ok(self.spawn_task(status, work)),
                     None => run_controlled(move || Ok(work()), context.ct.cancelled())
@@ -115,11 +115,31 @@ impl PolyMcpServer {
 
 /// Run `call` on the host. A host that could not answer at all (the service is unreachable or
 /// its reply does not decode) is reported like a failed run, as a pipeline failure.
-fn run(kind: RunKind, backend: &Backend, call: &RunCall) -> RunReply {
-    host_reply(match kind {
+///
+/// `apply` is the tool's action (`check` or `fix`) and decides the command label: `kind` only
+/// selects lint versus format, so a `check` call with `kind: format` is still a check.
+fn run(kind: RunKind, apply: bool, backend: &Backend, call: &RunCall) -> RunReply {
+    let started = std::time::Instant::now();
+    let reply = host_reply(match kind {
         RunKind::Lint => backend.lint(call),
         RunKind::Format => backend.format(call),
-    })
+    });
+    // `poly-cli`'s metrics layer turns this into `poly.run.duration`; without an exporter it is a
+    // filtered-out debug event. Only the action and outcome travel, never a path (ADR 0109).
+    tracing::debug!(
+        target: "poly.telemetry",
+        metric = "run",
+        command = command_label(apply),
+        outcome = if reply.is_error { "error" } else { "ok" },
+        duration_ms = started.elapsed().as_secs_f64() * 1000.0,
+        "run"
+    );
+    reply
+}
+
+/// The `command` attribute an MCP run's metric carries.
+fn command_label(apply: bool) -> &'static str {
+    if apply { "mcp.fix" } else { "mcp.check" }
 }
 
 /// The host's reply, or a pipeline failure when it could not answer at all.
@@ -132,5 +152,18 @@ fn whole_project_status(apply: bool) -> &'static str {
         "running the whole-project phase (fix mode)"
     } else {
         "running the whole-project phase"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::command_label;
+
+    /// The label follows the action. `kind: format` with `check` used to record `mcp.fix`,
+    /// because the label was derived from the lint/format kind instead.
+    #[test]
+    fn the_command_label_is_the_action_not_the_run_kind() {
+        assert_eq!(command_label(false), "mcp.check");
+        assert_eq!(command_label(true), "mcp.fix");
     }
 }

@@ -8,7 +8,7 @@
 #![cfg(feature = "all-engines")]
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use poly_component_index::{Component, ComponentIndex, ComponentKind};
 use poly_core::registered_engines;
@@ -295,4 +295,74 @@ fn every_engine_component_hosts_engines_and_every_engine_has_one_home() {
             );
         }
     }
+}
+
+/// The version a `go.mod` requires for `module`, from a single-line `require` or a `require (` block.
+fn go_mod_require<'a>(go_mod: &'a str, module: &str) -> &'a str {
+    let mut in_block = false;
+    for line in go_mod.lines() {
+        let line = line.trim();
+        if line == "require (" {
+            in_block = true;
+            continue;
+        }
+        if in_block && line == ")" {
+            in_block = false;
+            continue;
+        }
+        let candidate = if in_block {
+            line
+        } else {
+            line.strip_prefix("require ").unwrap_or("")
+        };
+        let mut fields = candidate.split_whitespace();
+        if fields.next() == Some(module) {
+            return fields
+                .next()
+                .unwrap_or_else(|| panic!("`{module}` has no version in the go.mod"));
+        }
+    }
+    panic!("`{module}` is not required by the go.mod");
+}
+
+/// The `sh` and `go` sidecars are Go executables, so `EXTERNAL_COMPONENTS` carries their index
+/// entries over verbatim and no in-process engine checks them. The host compares the description,
+/// version included, when it loads a sidecar (`poly-component-host/src/slot.rs`), so a bumped Go
+/// module would otherwise advertise the previous version and fail the manifest handshake. Read
+/// each `go.mod` instead; this is static and needs no Go toolchain.
+#[test]
+fn sidecar_versions_match_their_go_mods() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let committed = ComponentIndex::parse(&std::fs::read_to_string(index_path()).expect("index.json is committed"))
+        .expect("index.json parses");
+    let engine_version = |component: &str, engine: &str| {
+        committed
+            .component(component)
+            .unwrap_or_else(|| panic!("index lists no `{component}` component"))
+            .engines
+            .iter()
+            .find(|candidate| candidate.name == engine)
+            .unwrap_or_else(|| panic!("component `{component}` hosts no `{engine}` engine"))
+            .version
+            .as_str()
+    };
+
+    let sh_mod = std::fs::read_to_string(root.join("components/sidecars/sh/go.mod")).expect("read the sh go.mod");
+    assert_eq!(
+        engine_version("sh", "shfmt"),
+        go_mod_require(&sh_mod, "mvdan.cc/sh/v3"),
+        "the `sh` sidecar's index version must be the mvdan.cc/sh/v3 version from its go.mod",
+    );
+
+    let go_mod = std::fs::read_to_string(root.join("components/sidecars/go/go.mod")).expect("read the go go.mod");
+    let expected = format!(
+        "gofumpt-{}+x-tools-{}",
+        go_mod_require(&go_mod, "mvdan.cc/gofumpt"),
+        go_mod_require(&go_mod, "golang.org/x/tools"),
+    );
+    assert_eq!(
+        engine_version("go", "gofmt"),
+        expected,
+        "the `go` sidecar's index version must be gofumpt-<gofumpt>+x-tools-<x/tools> from its go.mod",
+    );
 }
