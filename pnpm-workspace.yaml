@@ -17,7 +17,8 @@ minimumReleaseAgeExclude:
   - "@opencode/schema@2.2.0"
   - "@opencode/util@2.2.0"
 
-# The upstream SDK pins the vulnerable cross-spawn 7.0.6 (Windows command
-# injection, GHSA-3xgq-45jj-v275); force the patched 7.1.2.
+# The upstream SDK pins cross-spawn 7.0.6, which predates the 7.1.0/7.1.1
+# `cmd.exe` escaping and 7.1.2 batch-file path fixes; force 7.1.2 (8.x is
+# ESM-only).
 overrides:
   cross-spawn: ^7.1.2

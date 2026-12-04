@@ -310,13 +310,14 @@ The 0.37.0 refresh moved the registry set forward: ruff `0.17.4` -> `0.17.6` wit
 which drops the `full_moon_2` alias and leaves both Lua engines on the one exact `full_moon = "=3.1.0"`
 copy; `jsonschema` `0.63` -> `0.64`; `typstyle-core` `0.15.2` -> `0.15.3`; `tree-sitter-language-pack`
 `1.28` -> `1.29`; `uncomment` `3.12.1` -> `3.12.2`; and `typos` / `typos-dict` `0.10.44` / `0.14.5` ->
-`0.10.45` / `0.14.6`. `salsa` stays at `=0.28.5`, and `salsa-macros` and `salsa-macro-rules` are now
-pinned beside it and asserted by `crates/poly-core/tests/version_audit.rs`: both are caret dependencies
-of `salsa`, so only a lock check keeps a `cargo update` from moving them to the 0.28.7 macro change
-ruff and ty do not compile against.
+`0.10.45` / `0.14.6`. `salsa` stays at `=0.28.5`; `salsa-macros` and `salsa-macro-rules` are caret
+dependencies of it, and `crates/poly-core/tests/version_audit.rs` asserts the lock keeps both at
+0.28.5, because only a lock check prevents a `cargo update` from moving them to the 0.28.7 macro
+change ruff and ty do not compile against.
 
-The dead `fancy-regex = "0.21.0"` workspace dependency is removed; nothing referenced it, and the
-`fancy-regex` the lock still carries (`0.19.2`) is a transitive dependency of another crate.
+The dead `fancy-regex = "0.21.0"` workspace dependency is removed; nothing referenced it. The lock
+still carries both `fancy-regex` copies the dependency graph needs: `0.19.2` (from sqruff) and
+`0.20.2` (from jsonschema).
 
 Re-checked against crates.io on this date: the three git pins are unchanged by this refresh and stand at
 biome `ec3b4b2`, oxc `0601085` and rubyfmt `eb5363a`. `oxc_formatter` is still a 2024 `0.4.0` placeholder,

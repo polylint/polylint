@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-04
-- Amends: [0069](0069-lua-engines-stylua-and-selene.md)
+- Amends: ADR 0069
 
 ## Context
 
