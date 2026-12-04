@@ -622,7 +622,7 @@ repository again. `POLY_CONFIG_HOME` relocates the store. See [Repository trust]
 
 ```text
 poly config show     [--format <toml|json|toon>]
-poly config schema   [--kind <poly-toml|lint-document|format-document>] [--output <PATH>]
+poly config schema   [--kind <poly-toml|lint-document|format-document|baseline>] [--output <PATH>]
 poly config validate [PATHS]...
 ```
 
@@ -688,7 +688,7 @@ poly metrics [PATHS]... [--format <json|toon>] [--no-cache] [-j N] [--exclude GL
 ```
 
 `poly metrics` prints one document with every analysed file and the measurements of its functions and types,
-whatever the `[lint.quality]` thresholds are. Lint reports only a measurement over its threshold; this is the whole
+whatever the `[engines.quality]` thresholds are. Lint reports only a measurement over its threshold; this is the whole
 distribution. A number is the number a quality finding carries for the same symbol.
 
 ```json
@@ -722,7 +722,7 @@ distribution. A number is the number a quality finding carries for the same symb
   omitted: `params` for a type, an anonymous function or a signature without a parameter list; `cyclomatic` and
   `max_nesting` for a type or a grammar without a construct table.
 - A file in a language without a structural model, or over `max_parse_bytes`, has `lines` only.
-- A function a lint rule defers to ruff or oxlint is measured like any other, and `[lint.quality] enabled = false` does
+- A function a lint rule defers to ruff or oxlint is measured like any other, and `[engines.quality] enabled = false` does
   not empty the document.
 - Files nothing was measured on (binary, lock files, over `max_file_size`, generated when `[discovery] generated =
   false`) are listed under `skipped` with the reason. A file discovery never offered to the runner — a lock file or an
