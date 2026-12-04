@@ -44,7 +44,7 @@ preserved a cause:
 | Variant | Produced by |
 | --- | --- |
 | `InvalidRequest` | a request that sets both `only` and `skip` |
-| `Config` | a `poly.toml` that fails to parse or merge, carrying a TOML error |
+| `Config` | a config the facade loads (the explicit file, or the one the root resolves) that fails for a non-I/O reason; inside a run, only when the chain carries a TOML error |
 | `Paths` | a named path, or the explicit config file, that does not exist |
 | `Component` | a needed downloadable component that is unavailable |
 | `Engine` | an engine selection nothing answers to |

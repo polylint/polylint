@@ -117,6 +117,23 @@ fn a_cancelled_run_is_a_stopped_error() {
 }
 
 #[test]
+fn a_root_config_whose_extends_base_is_missing_is_a_config_error() {
+    let dir = common::project(&[("app.py", "x = 1\n"), ("poly.toml", "extends = [\"./absent.toml\"]\n")]);
+    let error = linter()
+        .lint(LintRequest::new(["."]).root(dir.path()).no_cache(true))
+        .expect_err("a config whose base does not exist must fail the call");
+    match error {
+        Error::Config { message, .. } => {
+            assert!(
+                message.contains("extends"),
+                "the config error names the base: {message}"
+            );
+        }
+        other => panic!("expected Error::Config, got {other:?}"),
+    }
+}
+
+#[test]
 fn every_error_exposes_its_cause_where_one_exists() {
     use std::error::Error as _;
 

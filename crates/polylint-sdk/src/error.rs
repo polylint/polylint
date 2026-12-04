@@ -29,12 +29,16 @@ pub enum Error {
         /// What is wrong with the request and how to fix it.
         message: String,
     },
-    /// A `poly.toml` did not parse or merge — the request's explicit file, a discovered one, or
-    /// one a run's hierarchical resolution reached.
+    /// A config did not parse or merge.
     ///
-    /// The classification is the typed `toml::de::Error` a config failure carries, so a failure
-    /// with no such cause is [`Error::Run`] instead: a config naming an `extends` base that does
-    /// not exist reaches the facade as an untyped `anyhow` error.
+    /// Covers the config the facade loads itself — the request's explicit file, or the one its
+    /// root resolves — for **any** failure that is not I/O: an `extends` base it names that does
+    /// not exist, a merge conflict, a parse error. The facade knows the load it performed failed,
+    /// so it can classify that failure without a typed cause.
+    ///
+    /// Deeper in a run the facade only sees the finished chain, so a config failure a run's
+    /// hierarchical resolution reaches (a nested `poly.toml`) is `Config` only when that chain
+    /// carries a `toml::de::Error`; every other one is [`Error::Run`].
     Config {
         /// The failure as the config layer reported it, with the file it names.
         message: String,

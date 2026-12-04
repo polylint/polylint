@@ -94,9 +94,10 @@
 //! # Versioning
 //!
 //! The crate is not published to crates.io yet; the name is available there and will be claimed
-//! at publication. Everything re-exported here is the surface meant to be stable once it is; the
-//! underlying crates remain `publish = false` and free to change, so do not depend on them
-//! directly in code that embeds the facade.
+//! at publication. Everything re-exported here is the surface meant to be stable once it is —
+//! public fields included: adding one to a re-exported report type is a breaking change here, even
+//! though the `poly-*` crates stay `publish = false` and free to change behind that boundary. Do
+//! not depend on them directly in code that embeds the facade.
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
@@ -119,8 +120,8 @@ pub use poly_core::components::{ComponentServices, ComponentsReport, MissingComp
 pub use poly_core::engine::BaselineState;
 pub use poly_core::timings::{EngineTimings, PhaseTiming, TimingsReport};
 pub use poly_core::{
-    Applicability, ConfigFingerprint, DegradedTool, Diagnostic, DiscoveryReport, Edit, EngineDebug, ExcludedRule, Fix,
-    FormatError, FormatResult, FormatRun, Language, LintError, LintResult, LintRun, RunDebug, Severity, SkippedFile,
-    Span, SuppressedDiagnostic, SuppressedFinding, SuppressionReason,
+    Applicability, ConfigFingerprint, DegradedTool, Diagnostic, DiscoveryReport, Edit, EngineDebug, ExcludedDirectory,
+    ExcludedRule, Fix, FormatError, FormatResult, FormatRun, Language, LintError, LintResult, LintRun, RunDebug,
+    Severity, SkippedFile, Span, SuppressedDiagnostic, SuppressedFinding, SuppressionReason,
 };
 pub use poly_engine_api::tool_executor::{ToolExecutor, ToolInvocation, ToolKind, ToolOutput};
