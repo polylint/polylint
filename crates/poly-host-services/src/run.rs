@@ -206,6 +206,25 @@ impl Verdict {
         Self::lint_under(run, budget, gate, true)
     }
 
+    /// The document's verdict for a run gated on new findings
+    /// ([`of_lint_new_only`](Self::of_lint_new_only)), with the same gate applied, so a machine
+    /// consumer never reads `clean` from a run the exit code failed with findings.
+    ///
+    /// [`RunVerdict::of_lint_new_only`] counts only error-severity findings; a new warning past
+    /// `--fail-on warning` or `--max-warnings N` would otherwise leave the document `clean` while
+    /// the process exits 1.
+    #[must_use]
+    pub fn document_of_lint_new_only(run: &LintRun, budget: Option<usize>, gate: &Gate) -> RunVerdict {
+        let mut document = RunVerdict::of_lint_new_only(run, budget);
+        if document.status == VerdictStatus::Clean
+            && matches!(Self::of_lint_new_only(run, budget, gate), Self::Findings)
+        {
+            document.status = VerdictStatus::Findings;
+            document.findings = true;
+        }
+        document
+    }
+
     fn lint_under(run: &LintRun, budget: Option<usize>, gate: &Gate, new_only: bool) -> Self {
         // The document's verdict for this run; a widened gate only ever turns a clean run into
         // findings. A run that did not verify keeps priority, whatever the gate says.

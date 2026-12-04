@@ -47,6 +47,11 @@ fn baseline(root: &Path, extra: &[&str]) {
 
 /// Lint `paths` as JSON against the baseline and return the document.
 fn lint(root: &Path, paths: &[&str]) -> (Value, Output) {
+    lint_with(root, &[], paths)
+}
+
+/// [`lint`], with extra flags such as `--exclude` or `--max-warnings` before the paths.
+fn lint_with(root: &Path, extra: &[&str], paths: &[&str]) -> (Value, Output) {
     let mut args = vec![
         "lint",
         "--format",
@@ -61,6 +66,7 @@ fn lint(root: &Path, paths: &[&str]) -> (Value, Output) {
         "--baseline-fail-on",
         "new",
     ];
+    args.extend_from_slice(extra);
     args.extend_from_slice(paths);
     let output = poly(root, &args);
     let document: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
@@ -118,6 +124,48 @@ fn editing_the_offending_line_makes_the_finding_new() {
     assert_eq!(document["summary"]["existing"], 0, "{document}");
     assert_eq!(document["summary"]["fixed_since_baseline"], 1, "{document}");
     assert_eq!(document["results"][0]["diagnostics"][0]["baseline"], "new");
+    assert_eq!(
+        document["verdict"]["status"], "findings",
+        "a new warning past --fail-on is what exits 1, so the document cannot say clean: {document}"
+    );
+    assert_eq!(document["verdict"]["findings"], true, "{document}");
+}
+
+#[test]
+fn a_new_warning_over_max_warnings_is_findings_in_the_document() {
+    let dir = repo();
+    baseline(dir.path(), &["a.py"]);
+    // Two of the three identical lines are occurrences the baseline never recorded.
+    std::fs::write(dir.path().join("a.py"), "# teh\n# teh\n# teh\nx = 1\n").expect("add new findings");
+
+    let (document, output) = lint_with(dir.path(), &["--max-warnings", "1"], &["a.py"]);
+    assert_eq!(output.status.code(), Some(1), "{}", combined(&output));
+    assert_eq!(document["summary"]["new"], 2, "{document}");
+    assert_eq!(
+        document["verdict"]["status"], "findings",
+        "--max-warnings decides the exit code, so the document states the same outcome: {document}"
+    );
+}
+
+#[test]
+fn a_finding_in_an_excluded_file_is_outside_scope_not_fixed() {
+    let dir = repo();
+    std::fs::write(dir.path().join("b.py"), "# teh\nx = 1\n").expect("a second file with a finding");
+    baseline(dir.path(), &["a.py", "b.py"]);
+    assert_eq!(baseline_findings(dir.path()).len(), 2, "both files are recorded");
+
+    // The baseline's scope still names `b.py`; only discovery's exclusion keeps it unchecked.
+    let (document, output) = lint_with(dir.path(), &["--exclude", "b.py"], &["a.py", "b.py"]);
+    assert_eq!(output.status.code(), Some(0), "{}", combined(&output));
+    assert_eq!(
+        document["summary"]["fixed_since_baseline"], 0,
+        "the excluded file was never checked, so its absence proves nothing: {document}"
+    );
+    assert_eq!(document["baseline"]["outside_scope"], 1, "{document}");
+    assert_eq!(
+        document["summary"]["existing"], 1,
+        "the file that was checked still matches"
+    );
 }
 
 #[test]

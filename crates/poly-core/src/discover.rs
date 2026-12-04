@@ -147,6 +147,17 @@ pub struct DiscoveryReport {
     /// rather than leaving the reader to guess at a bare number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unrecognized_samples: Vec<PathBuf>,
+    /// Every path discovery left out of the walk: a directory an exclude rule pruned (and so
+    /// everything beneath it), a file an exclude rule dropped, or a directory the built-in prune
+    /// set removed.
+    ///
+    /// Never serialized: the document states what discovery pruned by count and sample, and a
+    /// consumer of the document does not need the whole list. It exists for a caller deciding what
+    /// a run actually checked — `poly lint --baseline` must treat a recorded finding here as
+    /// unexamined rather than fixed, since an excluded file's absence proves nothing.
+    #[serde(skip)]
+    #[cfg_attr(feature = "schemars", schemars(skip))]
+    pub excluded_paths: Vec<PathBuf>,
     /// Directories dropped by the built-in vendored/generated prune set rather
     /// than by any rule the user wrote.
     ///
@@ -271,6 +282,8 @@ struct ExcludeHits {
     files: usize,
     directories: usize,
     explicit: usize,
+    /// The excluded paths themselves, for [`DiscoveryReport::excluded_paths`].
+    paths: Vec<PathBuf>,
     /// Per-rule tallies, positionally parallel to [`ExcludeMatcher::per_rule`].
     per_rule: Vec<RuleHits>,
 }
@@ -348,6 +361,7 @@ impl ExcludeMatcher {
         } else {
             hits.files += 1;
         }
+        hits.paths.push(path.to_path_buf());
         if explicit {
             hits.explicit += 1;
         }
@@ -390,6 +404,7 @@ impl ExcludeMatcher {
         report.excluded_files += hits.files;
         report.excluded_directories += hits.directories;
         report.excluded_explicit += hits.explicit;
+        report.excluded_paths.extend(hits.paths.iter().cloned());
         for (rule, tally) in self.rules.iter().zip(&hits.per_rule) {
             // Attribution is reported under the glob its author wrote, never the
             // re-anchored matcher glob: a reader has to be able to find the rule
@@ -436,6 +451,8 @@ const UNREPORTED_PRUNE: &str = ".git";
 #[derive(Debug, Default)]
 struct PruneHits {
     directories: usize,
+    /// The pruned directories themselves, for [`DiscoveryReport::excluded_paths`].
+    paths: Vec<PathBuf>,
     samples: Vec<ExcludedDirectory>,
 }
 
@@ -510,6 +527,7 @@ impl PruneRecorder {
             .unwrap_or_else(|_| path.components().count());
         let mut hits = self.hits.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         hits.directories += 1;
+        hits.paths.push(path.to_path_buf());
         push_pruned_sample(
             &mut hits.samples,
             &ExcludedDirectory {
@@ -523,6 +541,7 @@ impl PruneRecorder {
     fn merge_into(&self, report: &mut DiscoveryReport) {
         let hits = self.hits.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         report.pruned_directories += hits.directories;
+        report.excluded_paths.extend(hits.paths.iter().cloned());
         for sample in &hits.samples {
             push_pruned_sample(&mut report.pruned_samples, sample);
         }

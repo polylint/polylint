@@ -105,9 +105,11 @@ poly baseline write --update -o poly.baseline.json
 ```
 
 `write` refuses to replace an existing baseline unless `--update` is passed, so a committed file is
-never overwritten by accident. `--update` rewrites it from the current run and reports how many
-recorded entries the run no longer matches (pruned) — the same entries `poly lint --baseline`
-would list under `fixed_since_baseline`.
+never overwritten by accident. `--update` **replaces** the file with what the current run finds and
+reports how many recorded entries it no longer matches (pruned). Pruned is not the same thing as
+`fixed_since_baseline`: an update over part of the tree (`poly baseline write --update src/`) drops
+every entry outside that run's scope, so a partial-scope update can remove entries nobody
+re-checked. Refresh from a full-tree run when pruning should mean "fixed".
 
 With `--fix`, a finding poly fixes is gone from the run's results, so it moves to
 `fixed_since_baseline` in the same run; refresh the baseline afterwards to drop it for good.

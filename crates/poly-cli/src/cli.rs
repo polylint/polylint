@@ -223,10 +223,7 @@ pub fn main() -> ExitCode {
             crate::init_logging_with(debug);
             run_adr(args)
         }
-        Command::Baseline(args) => {
-            crate::init_logging_with(debug);
-            run_baseline(args)
-        }
+        Command::Baseline(args) => run_baseline(args),
         Command::Components(args) => {
             crate::init_logging_with(debug);
             run_components(args)

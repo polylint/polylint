@@ -214,13 +214,24 @@ fn findings(count: usize) -> String {
     poly_core::report::quantity(count, "finding", "findings")
 }
 
-/// Refuse a run that failed on files, and say what it did not look at.
+/// Refuse a run that failed on files or needed a component it could not use, and say what it did
+/// not look at.
 ///
 /// A baseline recorded from a run that failed on files would silently omit their findings, so the
-/// next `lint --baseline` would classify them as new — or worse, the run would look clean. Skipped
-/// and degraded coverage is stated for the same reason a lint report states it: the file records
-/// what the run found, and a baseline is only as good as the run behind it.
+/// next `lint --baseline` would classify them as new — or worse, the run would look clean. A
+/// blocking missing component is the same defect through a different door: with `on_missing =
+/// "fail"` its files are reported as skipped, so the run carries no errors and an `--update` would
+/// replace a baseline whose entries for those files were never re-checked. Intentional skips
+/// (`on_missing = "skip"`) and ordinary findings are still recorded. Skipped and degraded coverage
+/// is stated for the same reason a lint report states it: the file records what the run found, and
+/// a baseline is only as good as the run behind it.
 fn check_coverage(run: &poly_core::LintRun) -> Result<()> {
+    if run.components.blocking() {
+        for missing in run.components.missing.iter().filter(|missing| missing.blocking) {
+            eprintln!("error: {}: {}", missing.name, missing.reason);
+        }
+        anyhow::bail!("refusing to record a baseline from a run that needed an unavailable component");
+    }
     if !run.errors.is_empty() {
         for error in &run.errors {
             eprintln!("error: {}: {}", error.path.display(), error.message);
@@ -233,4 +244,72 @@ fn check_coverage(run: &poly_core::LintRun) -> Result<()> {
     poly_core::report::eprint_skip_note(&run.skipped, poly_core::Verbosity::Normal);
     poly_core::report::eprint_degraded_note(&run.degraded, poly_core::config::Kind::Lint);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use poly_core::LintError;
+    use poly_core::components::{ComponentsReport, MissingComponent};
+    use poly_core::discover::DiscoveryReport;
+
+    fn run(components: ComponentsReport) -> poly_core::LintRun {
+        poly_core::LintRun {
+            results: Vec::new(),
+            errors: Vec::new(),
+            checked: 0,
+            skipped: Vec::new(),
+            suppressed: Vec::new(),
+            degraded: Vec::new(),
+            configs: Vec::new(),
+            discovery: DiscoveryReport::default(),
+            components,
+            timings: None,
+        }
+    }
+
+    fn missing(blocking: bool) -> MissingComponent {
+        MissingComponent {
+            name: "python".to_owned(),
+            kind: "offline".to_owned(),
+            reason: "component not installed: python (offline)".to_owned(),
+            blocking,
+        }
+    }
+
+    #[test]
+    fn a_blocking_component_refuses_the_baseline_before_the_error_check() {
+        let mut run = run(ComponentsReport {
+            missing: vec![missing(true)],
+            ..ComponentsReport::default()
+        });
+        run.errors.push(LintError::new("a.py", "unreadable"));
+
+        let error = check_coverage(&run).expect_err("a blocking component must refuse the baseline");
+        assert!(
+            error.to_string().contains("unavailable component"),
+            "the component check runs before the file-error check: {error}"
+        );
+    }
+
+    #[test]
+    fn a_component_skipped_on_purpose_does_not_refuse_the_baseline() {
+        let run = run(ComponentsReport {
+            missing: vec![missing(false)],
+            ..ComponentsReport::default()
+        });
+        assert!(
+            check_coverage(&run).is_ok(),
+            "on_missing = \"skip\" is an instruction, not a failure"
+        );
+    }
+
+    #[test]
+    fn a_failed_file_still_refuses_the_baseline() {
+        let mut run = run(ComponentsReport::default());
+        run.errors.push(LintError::new("a.py", "unreadable"));
+
+        let error = check_coverage(&run).expect_err("a failed file must refuse the baseline");
+        assert!(error.to_string().contains("failed on 1 finding"), "{error}");
+    }
 }

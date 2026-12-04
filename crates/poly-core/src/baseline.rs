@@ -17,7 +17,7 @@
 //! the file ends in one newline. Writing the same tree twice produces the same bytes.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -221,7 +221,8 @@ impl Comparison {
 /// `base` is the absolute directory the baseline file lives in; `scope` is the run's own paths as
 /// [`scope_of`] spells them, used to decide whether an unmatched entry is a finding the run
 /// confirms is fixed or one it never looked at. A recorded finding in a file the run skipped or
-/// failed on is never counted as fixed.
+/// failed on, or that discovery left out of the walk (a `[discovery] exclude` / `--exclude` glob,
+/// the built-in prune set), is never counted as fixed: its absence proves nothing.
 #[must_use]
 pub fn compare(run: &mut LintRun, baseline: &Baseline, base: &Path, scope: Vec<String>) -> Comparison {
     let recorded = baseline.fingerprints();
@@ -230,6 +231,12 @@ pub fn compare(run: &mut LintRun, baseline: &Baseline, base: &Path, scope: Vec<S
         .iter()
         .map(|entry| relative_path(&entry.path, base))
         .chain(run.errors.iter().map(|error| relative_path(&error.path, base)))
+        .collect();
+    let excluded: BTreeSet<String> = run
+        .discovery
+        .excluded_paths
+        .iter()
+        .map(|path| relative_path(path, base))
         .collect();
     let mut matched: BTreeSet<String> = BTreeSet::new();
     let mut new = 0;
@@ -257,7 +264,10 @@ pub fn compare(run: &mut LintRun, baseline: &Baseline, base: &Path, scope: Vec<S
         if matched.contains(&finding.fingerprint) {
             continue;
         }
-        if !unchecked.contains(&finding.path) && in_scope(&finding.path, &scope) {
+        if !unchecked.contains(&finding.path)
+            && !left_out(&finding.path, &excluded)
+            && in_scope(&finding.path, &scope, base)
+        {
             fixed.push(finding.clone());
         } else {
             outside_scope.push(finding.clone());
@@ -311,9 +321,42 @@ fn relative_path(path: &Path, base: &Path) -> String {
 }
 
 /// Whether `path` — a baseline path relative to the baseline directory — sits under one of the
-/// run's `scope` paths. `.` covers everything.
-fn in_scope(path: &str, scope: &[String]) -> bool {
-    scope.iter().any(|entry| {
-        entry == "." || path == entry || path.strip_prefix(entry).is_some_and(|rest| rest.starts_with('/'))
-    })
+/// run's `scope` paths.
+///
+/// Both sides are resolved against `base` before they are compared, so `..` means the same thing
+/// in a scope entry as in a finding path: a baseline in `/repo/sub` covers `../src/a.rs` only when
+/// the run's scope really reaches it, and `.` is the baseline's own directory rather than
+/// everything. Ordinary descendant matching (`src` covers `src/a.rs`) falls out of the prefix test.
+fn in_scope(path: &str, scope: &[String], base: &Path) -> bool {
+    let target = resolve_under(base, path);
+    scope.iter().any(|entry| target.starts_with(resolve_under(base, entry)))
 }
+
+/// `path` as an absolute, lexically normalised path under `base`.
+fn resolve_under(base: &Path, path: &str) -> PathBuf {
+    let mut resolved = PathBuf::new();
+    for component in base.join(path).components() {
+        match component {
+            Component::CurDir => {}
+            // A `..` at the root has nothing left to cancel and stays there, so no scope can
+            // escape the filesystem root.
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            other => resolved.push(other.as_os_str()),
+        }
+    }
+    resolved
+}
+
+/// Whether discovery left `path` out of the run: it is an excluded path, or it sits in an excluded
+/// directory. Either way the run never read the file, so a recorded finding there is not fixed.
+fn left_out(path: &str, excluded: &BTreeSet<String>) -> bool {
+    excluded.contains(path)
+        || path
+            .match_indices('/')
+            .any(|(index, _)| excluded.contains(&path[..index]))
+}
+
+#[cfg(test)]
+mod tests;

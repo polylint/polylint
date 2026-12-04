@@ -541,7 +541,7 @@ pub fn run_lint(args: LintArgs) -> ExitCode {
     };
     // Computed after `--report-scope` narrowed the run, like the document's own verdict, so the
     // stated outcome describes the findings the document carries.
-    let new_only_verdict = fail_on_new.then(|| report::RunVerdict::of_lint_new_only(&run, budget));
+    let new_only_verdict = fail_on_new.then(|| Verdict::document_of_lint_new_only(&run, budget, &gate));
     let results = &run.results;
     let mut sarif_deferred = false;
 
