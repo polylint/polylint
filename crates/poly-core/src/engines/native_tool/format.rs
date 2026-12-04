@@ -31,6 +31,7 @@ use super::spec::ToolSpec;
 /// - [`FormatOutput::Formatted(s)`] when the tool produced different output.
 /// - A [`Declined`] error when the tool refused the *input* as unparseable, which
 ///   the runner reports as a skipped file rather than a run error ([`super::parse_decline`]).
+///   Only a tool that exited on its own can decline; one killed by a signal is a run error.
 /// - `Err` when the tool exits non-zero for any other reason, or is killed. A bad
 ///   tool config, a missing toolchain component and a crash must not be mistaken
 ///   for a file that does not parse; the error names the tool's first stderr line.
@@ -86,7 +87,12 @@ pub(crate) fn format_via_tool(
     )?;
 
     if !output.status.success() {
-        if parse_decline::locates_piped_input(&String::from_utf8_lossy(&output.stderr)) {
+        // Only a process that exited on its own gets parse-error classification: a tool killed by a
+        // signal may already have printed a position before it died, and a crash must stay a run
+        // error rather than become a skipped file.
+        if output.status.code().is_some()
+            && parse_decline::locates_piped_input(&String::from_utf8_lossy(&output.stderr))
+        {
             return Err(anyhow::Error::new(Declined(format!(
                 "source does not parse as {}",
                 src.language.display_name()
@@ -271,6 +277,27 @@ mod tests {
         let tool = crate::tool_run::fake_tool::script(dir.path(), "diefmt", "kill -9 $$");
         let binary: &'static str = Box::leak(tool.to_string_lossy().into_owned().into_boxed_str());
         let err = super::format_via_tool(&spec_for(binary), &rust_source(), 4, false).expect_err("signal is an error");
+        assert!(format!("{err:#}").contains("killed by a signal"), "{err:#}");
+    }
+
+    /// A crash is a run error even when it printed a position first: it never finished looking at
+    /// the file, so it cannot be the one saying the file does not parse.
+    #[cfg(unix)]
+    #[test]
+    fn a_signal_killed_tool_that_named_a_position_is_still_an_error() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = crate::tool_run::fake_tool::script(
+            dir.path(),
+            "dieafterfmt",
+            "cat >/dev/null; echo ' --> <stdin>:2:13' >&2; kill -9 $$",
+        );
+        let binary: &'static str = Box::leak(tool.to_string_lossy().into_owned().into_boxed_str());
+        let err = super::format_via_tool(&spec_for(binary), &rust_source(), 4, false)
+            .expect_err("a kill is an error even with a position on stderr");
+        assert!(
+            poly_engine_api::declined::Declined::reason(&err).is_none(),
+            "a killed tool must not be reported as a parse decline: {err:#}"
+        );
         assert!(format!("{err:#}").contains("killed by a signal"), "{err:#}");
     }
 

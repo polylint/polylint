@@ -267,14 +267,15 @@ def check_skips(res: RepoResult, doc: dict) -> None:
     res.checked = summary.get("checked")
     res.skipped = summary.get("skipped")
     skipped = doc.get("skipped") or []
+    # The skip reason is the only field a check may read: a path is arbitrary text, and one that
+    # happens to contain "component lock" or "generated" must not change what the run skipped. ~keep
+    reasons = [(entry, str(entry.get("reason", "")).lower()) for entry in skipped]
     lock_skips = [
-        entry
-        for entry in skipped
-        if "component lock" in json.dumps(entry).lower() or "incompatible component" in json.dumps(entry).lower()
+        entry for entry, reason in reasons if "component lock" in reason or "incompatible component" in reason
     ]
     if lock_skips:
         res.flag("component-lock", f"{len(lock_skips)} file(s) skipped: {json.dumps(lock_skips[0])[:200]}")
-    generated = sum(1 for s in skipped if "generated" in json.dumps(s).lower())
+    generated = sum(1 for _, reason in reasons if "generated" in reason)
     total = (res.checked or 0) + (res.skipped or len(skipped))
     if total and generated / total > SKIP_RATIO:
         res.flag("skip-outlier", f"{generated}/{total} files skipped as generated ({generated / total:.0%})")
