@@ -155,14 +155,14 @@ sh = "in-process"            # per-component override; keys are component names
 | --- | --- |
 | `isolation` | `"in-process"` loads the component's library into poly (today's default). `"process"` runs the component's executable form through the same framed-stdio transport the `sh` and `go` sidecars use. |
 | `isolation_overrides` | A per-component mode, keyed by component name. An unknown name is a config error. A component listed here wins over `isolation`. |
-| `sidecar_restarts` | How many times a crashed or hung child may be respawned in one host. The new child is replayed `Init` and the registered configs before its first call. `0` keeps the first failure for the host's life. |
+| `sidecar_restarts` | How many times a crashed or hung child may be respawned in one host. A connection replays its own `Init` and registered configs on the new child before that child serves a request. `0` keeps the first failure for the host's life. |
 
 A process-isolated child that aborts fails only the files in flight: the call is an error, later
 files are served by a respawn within the budget, and other components, hosts and concurrent runs
 keep going. Past the budget the component stays stopped and later calls report the stopped
 connection. A run that is cancelled or reaches its deadline stops a blocked call instead of waiting
-for the per-call deadline (30 s by default), and a child still hung at the run deadline is killed
-then.
+for the per-call deadline (30 s by default); a child still hung after the stop is killed within
+that per-call deadline, since alef exposes no kill handle.
 
 <Aside type="caution" title="No in-tree Rust engine has an executable form yet">
     Under `isolation = "process"` a component whose index entry is a dylib — every Rust engine
@@ -178,6 +178,11 @@ Isolation is not free. One child serializes calls and inflates payloads: the fra
 one process per component, and every call pays its framing in both directions (#189, #190).
 Use it for large trees or a long-lived host once the transport has per-component child pools and a
 compact envelope, not as the default. An `in-process` run is unchanged and pays none of this.
+
+Isolation is **crash containment, not a security sandbox**. The child runs as your user with full
+filesystem and network access, in its component cache directory, with only a filtered environment.
+There is no uid, namespace, seccomp, landlock or rlimit boundary, so it is not a way to run a
+component you do not trust.
 
 ## When downloads happen
 
