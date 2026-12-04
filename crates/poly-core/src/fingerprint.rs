@@ -15,7 +15,7 @@
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::resolve::ConfigSet;
 
@@ -24,7 +24,7 @@ use crate::resolve::ConfigSet;
 const FINGERPRINT_VERSION: &str = "1";
 
 /// The identity of one resolved configuration.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ConfigFingerprint {
     /// Directory the config resolved from, relative to the run's root; omitted

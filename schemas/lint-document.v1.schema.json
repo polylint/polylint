@@ -47,6 +47,24 @@
         "$ref": "#/$defs/SuppressedDiagnostic"
       }
     },
+    "baseline": {
+      "description": "How the run compared to the baseline it was classified against (`--baseline`, ADR 0108):\nthe file, its scope, the new/existing/fixed counts and whether the run was comparable.\nOmitted when no baseline was named.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BaselineReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "fixed_since_baseline": {
+      "description": "Recorded findings this run covered and no longer finds. Omitted when no baseline was named\nor nothing was fixed, so a run without one serializes exactly as before.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BaselineFinding"
+      }
+    },
     "degraded": {
       "description": "Native tools that were configured or on by default and not found, each with the files it\nshould have linted (ADR 0075).\n\nThese files were not skipped — the other engines still ran over them — so they are not in\n`skipped` and not charged to `--deny-skips`; see [`DegradedTool`]. Omitted when empty, like\n`suppressed`, so a run on a host with every tool serializes exactly as before.",
       "type": "array",
@@ -218,6 +236,17 @@
         "fingerprint": {
           "description": "Identity of the finding across runs (`poly1:<hex>`): stable when the finding moves to\nanother line, different when its line text changes. Set by the runner, never by an engine\n(ADR 0087).",
           "type": ["string", "null"]
+        },
+        "baseline": {
+          "description": "How this finding relates to the baseline a run was classified against (ADR 0108). Absent\nunless the run named one, so a run without a baseline serializes exactly as before.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BaselineState"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": ["engine", "severity", "title"]
@@ -340,6 +369,21 @@
           "description": "A suggestion to show, never applied automatically.",
           "type": "string",
           "const": "suggestion"
+        }
+      ]
+    },
+    "BaselineState": {
+      "description": "How a finding relates to the baseline file a run was classified against (ADR 0108).\n\nSet by the caller that loaded the baseline, never by an engine; absent from a run that named no\nbaseline.",
+      "oneOf": [
+        {
+          "description": "The run found this finding and the baseline does not record it.",
+          "type": "string",
+          "const": "new"
+        },
+        {
+          "description": "The baseline records this finding, so it was there when the baseline was written.",
+          "type": "string",
+          "const": "existing"
         }
       ]
     },
@@ -685,6 +729,92 @@
         }
       ]
     },
+    "BaselineReport": {
+      "description": "How a run compared to the baseline it was classified against (`--baseline`, ADR 0108).\n\nThe per-finding classification is on each diagnostic's `baseline` field (`new` or `existing`);\nthis is the run-level account. A configuration or scope mismatch is stated, not treated as an\nerror: the ruleset or the file set moved, so the comparison is flagged rather than refused.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "The baseline file, as the caller named it.",
+          "type": "string"
+        },
+        "new": {
+          "description": "Findings absent from the baseline.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "existing": {
+          "description": "Findings the baseline records.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "fixed_since_baseline": {
+          "description": "Recorded findings this run covered and no longer finds — the length of\n`fixed_since_baseline`.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "outside_scope": {
+          "description": "Recorded findings outside this run's scope, or in a file it skipped or failed on, so their\nabsence is not evidence they were fixed.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "configs_match": {
+          "description": "Whether the run's configuration fingerprints equal the baseline's. `false` means the\nruleset moved since the baseline was written.",
+          "type": "boolean"
+        },
+        "scope_match": {
+          "description": "Whether the run covered the same paths the baseline was written over.",
+          "type": "boolean"
+        },
+        "scope": {
+          "description": "The paths the baseline was written over.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "file",
+        "new",
+        "existing",
+        "fixed_since_baseline",
+        "outside_scope",
+        "configs_match",
+        "scope_match",
+        "scope"
+      ]
+    },
+    "BaselineFinding": {
+      "description": "One recorded finding.",
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "description": "The finding's fingerprint (`poly1:<hex>`, ADR 0087), stable across line moves.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file the finding was in, relative to the baseline file's directory.",
+          "type": "string"
+        },
+        "rule_id": {
+          "description": "The stable rule id (`<engine>/<code>`), so the entry is readable without decoding the hash.",
+          "type": "string"
+        },
+        "severity": {
+          "description": "The severity the finding had. Not part of its identity: a rule that changes severity keeps\nthe entry, and `--baseline-fail-on new` still decides the exit code from the current run.",
+          "$ref": "#/$defs/Severity"
+        },
+        "title": {
+          "description": "The finding's one-line title, for the same reason as [`rule_id`](Self::rule_id).",
+          "type": "string"
+        }
+      },
+      "required": ["fingerprint", "path", "rule_id", "severity", "title"]
+    },
     "DegradedTool": {
       "description": "One native tool that was configured or on by default and absent, and the files it should have\nhandled.\n\n**Not a skip, and not charged to `--deny-skips`.** Every one of these files was still processed:\na format run gave it to the tier-2 reindenter and a lint run ran the other engines over it. A\nskip says poly did not look at a file; this says poly looked with less than the configured tool.\nCounting it as skipped would fail every `--deny-skips` gate on a host without the toolchain,\nwhich is exactly the host ADR 0014 promises keeps working. A file the run did skip or failed on\nis reported there and left out of here, so a file is never named twice for one cause.\n\nSerializes with a `kind` ([`DegradedKind`](crate::DegradedKind)) beside the reason.",
       "type": "object",
@@ -745,6 +875,24 @@
         "missing_components": {
           "description": "Downloadable components the run needed and could not use. Omitted when zero, so a run\nthat needed none serializes exactly as before.",
           "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "new": {
+          "description": "Findings the baseline did not record (`--baseline`). Omitted unless the run was classified\nagainst a baseline, so a run without one serializes exactly as before.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "existing": {
+          "description": "Findings the baseline records.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "fixed_since_baseline": {
+          "description": "Recorded findings this run no longer finds.",
+          "type": ["integer", "null"],
           "format": "uint",
           "minimum": 0
         }

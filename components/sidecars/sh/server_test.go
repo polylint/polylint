@@ -105,7 +105,7 @@ func TestFormat(t *testing.T) {
 		{"four spaces", 4, false, unformatted, "greet() {\n    echo hi\n}\n", "formatted"},
 		{"tabs", 2, true, unformatted, "greet() {\n\techo hi\n}\n", "formatted"},
 		{"already formatted", 2, false, "echo hi\n", "", "unchanged"},
-		{"syntax error is left alone", 2, false, "if [ 1 ]; then\n", "", "unchanged"},
+		{"syntax error is a decline", 2, false, "if [ 1 ]; then\n", "source does not parse as Shell", "declined"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,6 +132,12 @@ func TestFormat(t *testing.T) {
 			var text map[string]string
 			if err := msgpack.Unmarshal(raw, &text); err != nil {
 				t.Fatal(err)
+			}
+			if reason, declined := text["Declined"]; declined {
+				if tt.wantKind != "declined" || reason != tt.want {
+					t.Fatalf("got decline %q, want %q (%s)", reason, tt.want, tt.wantKind)
+				}
+				return
 			}
 			if tt.wantKind != "formatted" || text["Formatted"] != tt.want {
 				t.Fatalf("got %q, want %q (%s)", text["Formatted"], tt.want, tt.wantKind)

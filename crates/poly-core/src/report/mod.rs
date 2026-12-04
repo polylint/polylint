@@ -60,7 +60,7 @@ mod structured;
 pub mod theme;
 mod verdict;
 
-pub use document::{FormatDocument, LintDocument, RunSummary};
+pub use document::{BaselineReport, FormatDocument, LintDocument, RunSummary};
 pub use format::{
     eprint_format_errors, render_format_errors, render_format_pretty, render_format_pretty_run, report_format_pretty,
     report_format_pretty_run,
@@ -73,7 +73,8 @@ pub use lint::{
 #[cfg(feature = "engine-quality")]
 pub use metrics::{METRICS_DOCUMENT_SCHEMA, METRICS_SCHEMA_VERSION, MetricsDocument, metrics_document_schema};
 pub use notes::{
-    eprint_degraded_note, eprint_discovery_note, eprint_skip_note, render_discovery_note, render_skip_note,
+    eprint_baseline_note, eprint_degraded_note, eprint_discovery_note, eprint_skip_note, render_discovery_note,
+    render_skip_note,
 };
 pub use render::{RenderError, render_json, render_toon};
 pub use sarif::{SarifContext, report_lint_sarif_run};

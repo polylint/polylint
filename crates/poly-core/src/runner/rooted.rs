@@ -282,6 +282,9 @@ fn discovery(report: &mut DiscoveryReport, prefix: &Prefix<'_>) {
     for sample in &mut report.unrecognized_samples {
         prefix.path(sample);
     }
+    for path in &mut report.excluded_paths {
+        prefix.path(path);
+    }
     for sample in &mut report.pruned_samples {
         prefix.path(&mut sample.path);
     }

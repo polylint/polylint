@@ -7,6 +7,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
 use clap::{Args, Subcommand, ValueEnum};
+use poly_core::baseline::BASELINE_SCHEMA;
 use poly_core::report::{FORMAT_DOCUMENT_SCHEMA, LINT_DOCUMENT_SCHEMA, render_json, render_toon};
 
 use crate::config_sources::{self, RemoteExtendsResolver};
@@ -34,8 +35,9 @@ enum ConfigCommand {
         #[arg(long, value_enum, default_value_t = ConfigFormat::Toml)]
         format: ConfigFormat,
     },
-    /// Print a JSON Schema: the `poly.toml` schema (the default), or the schema of the document
-    /// `poly lint --format json` or `poly fmt --format json` prints.
+    /// Print a JSON Schema: the `poly.toml` schema (the default), the schema of the document
+    /// `poly lint --format json` or `poly fmt --format json` prints, or the baseline file
+    /// `poly baseline write` reads and writes.
     ///
     /// Editors use the `poly.toml` schema for validation and autocomplete — point them at it with
     /// a `#:schema <path-or-url>` first line in `poly.toml`, or the `taplo` schema association.
@@ -74,6 +76,8 @@ pub enum SchemaKind {
     LintDocument,
     /// The document `poly fmt --format json` prints.
     FormatDocument,
+    /// The file `poly baseline write` reads and writes.
+    Baseline,
 }
 
 /// Output format for `poly config show`.
@@ -135,6 +139,7 @@ fn schema(kind: SchemaKind, output: Option<&Path>) -> Result<ExitCode> {
         }
         SchemaKind::LintDocument => ("lint document", LINT_DOCUMENT_SCHEMA.to_owned()),
         SchemaKind::FormatDocument => ("format document", FORMAT_DOCUMENT_SCHEMA.to_owned()),
+        SchemaKind::Baseline => ("baseline", BASELINE_SCHEMA.to_owned()),
     };
     match output {
         Some(path) => {

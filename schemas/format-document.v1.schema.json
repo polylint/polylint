@@ -454,6 +454,24 @@
           "type": "integer",
           "format": "uint",
           "minimum": 0
+        },
+        "new": {
+          "description": "Findings the baseline did not record (`--baseline`). Omitted unless the run was classified\nagainst a baseline, so a run without one serializes exactly as before.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "existing": {
+          "description": "Findings the baseline records.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
+        },
+        "fixed_since_baseline": {
+          "description": "Recorded findings this run no longer finds.",
+          "type": ["integer", "null"],
+          "format": "uint",
+          "minimum": 0
         }
       },
       "required": ["checked", "skipped", "errored"]

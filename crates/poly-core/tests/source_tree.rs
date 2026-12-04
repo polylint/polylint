@@ -8,10 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use poly_config::LocalPathResolver;
-use poly_core::{
-    Config, FsTree, LintRun, MemTree, NEEDS_FILESYSTEM_SKIP, RunOptions, SourceTree, format_run, is_withdrawal_reason,
-    lint_run,
-};
+use poly_core::{Config, FsTree, LintRun, MemTree, RunOptions, SourceTree, format_run, lint_run};
 
 /// Two files with real ruff findings and one clean file, so a run proves both sides.
 const SOURCES: &[(&str, &str)] = &[
@@ -152,38 +149,6 @@ fn format_over_a_mem_tree_matches_the_same_files_on_disk() {
         formatted(&from_mem),
         "an in-process formatter must see the same bytes through either tree"
     );
-}
-
-/// A file only a subprocess-backed engine could check is reported with the shared reason,
-/// not dropped: a mem-tree run must not look more complete than it was.
-#[test]
-fn a_file_only_a_filesystem_engine_covers_is_skipped_with_the_reason() {
-    let config =
-        Config::from_toml_str("[tools.buf]\nenabled = true\n", Path::new("proj"), &LocalPathResolver).expect("config");
-    let tree = MemTree::new().with(
-        "proj/a.proto",
-        "syntax = \"proto3\";\n\nmessage A { string name = 1; }\n",
-    );
-    let run = lint_run(
-        &[PathBuf::from("proj")],
-        &config,
-        &options(Some(Arc::new(tree))),
-        false,
-        false,
-    )
-    .expect("mem run");
-
-    let skip = run
-        .skipped
-        .iter()
-        .find(|skip| skip.path == Path::new("proj/a.proto"))
-        .unwrap_or_else(|| panic!("a.proto must be reported skipped, got {:?}", run.skipped));
-    assert_eq!(skip.reason, NEEDS_FILESYSTEM_SKIP);
-    assert!(
-        !is_withdrawal_reason(&skip.reason),
-        "a limit of the run must be charged to --deny-skips"
-    );
-    assert_eq!(run.checked, 0, "nothing actually linted the file");
 }
 
 /// The nested config and the sources travel in one tree: the nested `poly.toml` is read

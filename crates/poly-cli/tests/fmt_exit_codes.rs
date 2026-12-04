@@ -123,6 +123,116 @@ fn check_is_removed_with_a_hint() {
     assert!(!rewritten(dir.path()));
 }
 
+/// Bytes no formatter can read are a skip with a reason. They used to be a run error, so a
+/// single non-UTF-8 fixture anywhere in a tree made `poly fmt` unpassable.
+#[test]
+fn invalid_utf8_is_a_skip_not_a_run_error() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("bad.rs"), b"fn main() {}\n\xff\xfe\n").expect("write fixture");
+
+    let output = poly(dir.path(), &["fmt", "--format", "json", "bad.rs"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "undecodable bytes are a skip, not a failure: {}",
+        stderr(&output)
+    );
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+    assert_eq!(
+        document["errors"].as_array().map(Vec::len),
+        Some(0),
+        "no run error: {}",
+        output.stdout.len()
+    );
+    assert!(
+        document["skipped"][0]["reason"]
+            .as_str()
+            .is_some_and(|reason| reason.contains("not valid UTF-8 at byte 13")),
+        "the skip names the byte: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        document["skipped"][0]["kind"],
+        serde_json::Value::from("invalid_utf8"),
+        "the reason keeps its machine kind"
+    );
+
+    let gated = poly(dir.path(), &["fmt", "--deny-skips", "bad.rs"]);
+    assert_eq!(gated.status.code(), Some(2), "the coverage gate still charges it");
+}
+
+/// A file the canonical Rust formatter cannot parse is a skip, the same contract a Python file
+/// gets from `ruff`. Gated on a real `rustfmt`, since the tier-2 fallback is a different engine.
+#[test]
+fn a_rust_file_the_native_formatter_cannot_parse_is_skipped() {
+    let available = Command::new("rustfmt")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !available {
+        eprintln!("skipping: rustfmt is not on PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("bad.rs"), "fn main( {\n").expect("write fixture");
+
+    let output = poly(dir.path(), &["fmt", "--fix", "bad.rs"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "an unparseable Rust file is a skip, not a failure: {}",
+        stderr(&output)
+    );
+    let combined = format!("{}{}", String::from_utf8_lossy(&output.stdout), stderr(&output));
+    assert!(combined.contains("source does not parse as Rust"), "{combined}");
+
+    let gated = poly(dir.path(), &["fmt", "--deny-skips", "bad.rs"]);
+    assert_eq!(gated.status.code(), Some(2), "{}", stderr(&gated));
+}
+
+/// The other half of the contract: a tool that never reached the input — here the rustup proxy
+/// with the pinned toolchain's `rustfmt` component missing — must still fail the file.
+#[cfg(unix)]
+#[test]
+fn a_native_tool_that_cannot_run_still_fails_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bin = dir.path().join("bin");
+    std::fs::create_dir(&bin).expect("bin dir");
+    let rustfmt = bin.join("rustfmt");
+    std::fs::write(
+        &rustfmt,
+        "#!/bin/sh\ncase \"$1\" in --version) echo 'rustfmt 9.9.9'; exit 0;; esac\n\
+         cat >/dev/null\necho \"error: 'rustfmt' is not installed for the toolchain 'nightly-2026-11-18'.\" >&2\nexit 1\n",
+    )
+    .expect("write fake rustfmt");
+    std::fs::set_permissions(&rustfmt, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    std::fs::write(dir.path().join("bad.rs"), "fn main() {}\n").expect("write fixture");
+
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+    let output = Command::new(POLY)
+        .args(["fmt", "--format", "json", "bad.rs"])
+        .current_dir(dir.path())
+        .env("PATH", path)
+        .output()
+        .expect("run poly");
+
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "a tool that never ran is not a file that does not parse: {}",
+        stderr(&output)
+    );
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+    let message = document["errors"][0]["message"]
+        .as_str()
+        .unwrap_or_else(|| panic!("the failure is reported: {}", String::from_utf8_lossy(&output.stdout)));
+    assert!(message.contains("not installed for the toolchain"), "{message}");
+}
+
 // Needs engine components a lockless core test build cannot fetch; the full build covers it.
 #[cfg(feature = "all-engines")]
 #[test]

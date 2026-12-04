@@ -16,6 +16,7 @@ use super::layout::files;
 use crate::Severity;
 use crate::components::ComponentsReport;
 use crate::runner::{FormatRun, LintRun, SkippedFile, is_withdrawal_reason};
+use poly_engine_api::engine::BaselineState;
 
 /// The outcome a run reports. It is the outcome the exit code reports for a run whose exit code
 /// depends only on the run.
@@ -95,6 +96,21 @@ impl RunVerdict {
             .results
             .iter()
             .any(|result| result.diagnostics.iter().any(|d| d.severity == Severity::Error));
+        Self::classify(run.errors.len(), &run.components, &run.skipped, budget, error_findings)
+    }
+
+    /// The verdict on a lint run gated on findings absent from its baseline (`--baseline-fail-on
+    /// new`, ADR 0108): an error-severity finding the baseline records does not make the run
+    /// `findings`. The reasons for a `not_verified` run are unchanged — a baseline never excuses a
+    /// skip, a failed file or a missing component.
+    #[must_use]
+    pub fn of_lint_new_only(run: &LintRun, budget: Option<usize>) -> Self {
+        let error_findings = run.results.iter().any(|result| {
+            result
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error && d.baseline != Some(BaselineState::Existing))
+        });
         Self::classify(run.errors.len(), &run.components, &run.skipped, budget, error_findings)
     }
 
