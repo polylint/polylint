@@ -259,6 +259,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **`tasks/cancel` and a dropped MCP request stop their run.** The server bridged no cancellation to the run's
+  `RunControl`, so rmcp acknowledged `tasks/cancel` while the lint or format kept running and settled `completed`, and
+  a cancelled `fix` could still write. The task body and a blocking call now enter a per-call context, cancel it when
+  the task's cancellation or the request's token fires, wait for the run to observe the stop, and a cancelled task
+  settles `cancelled`.
 - **A file the native formatter cannot parse is skipped, not failed.** `rustfmt`, `gofmt`, `shfmt`, `zig fmt` and the
   other native-tool backends reported a syntax error as a run error (exit 2), so a tree holding a deliberately broken
   test fixture or a template named `.rs` could never format clean. They now decline the file with

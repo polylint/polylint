@@ -10,6 +10,9 @@ documentation.workspace = true
 publish = false
 description = "Process-wide memo over tree-sitter-language-pack grammar lookups."
 
+[target.'cfg(unix)'.dev-dependencies]
+rustix.workspace = true
+
 [lib]
 name = "poly_grammar"
 path = "src/lib.rs"
@@ -25,9 +28,6 @@ tar.workspace = true
 thiserror.workspace = true
 tree-sitter-language-pack.workspace = true
 zstd.workspace = true
-
-[target.'cfg(unix)'.dev-dependencies]
-rustix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
