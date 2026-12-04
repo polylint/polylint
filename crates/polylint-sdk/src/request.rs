@@ -246,7 +246,7 @@ impl FormatRequest {
     ///
     /// # The tree changes as the run goes
     ///
-    /// A rewritten file is written as soon as it is processed, not after the whole run succeeds.
+    /// A file is rewritten as soon as it is processed, not after the whole run succeeds.
     /// A call that then fails — [`Error::Component`](crate::Error::Component) for a component that
     /// turned out to be unusable, [`Error::Stopped`](crate::Error::Stopped) when a control stops
     /// the run, [`Error::Run`](crate::Error::Run) from a later phase — leaves those earlier
