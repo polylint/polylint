@@ -5,6 +5,8 @@ description: >-
   timeouts, concurrency limits and cancellation with the layers it already uses.
 ---
 
+import { Aside } from '@astrojs/starlight/components';
+
 `polylint-service` wraps the `polylint-sdk` handle in a `tower::Service`. A host already built on
 `tower` gets one composition point for a request timeout, a concurrency limit, load shedding,
 tracing and retries, instead of a bespoke field for each. The crate is optional and separate on
