@@ -1,6 +1,6 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:108cb51618f8d2000c3bacf99e64209137972e6097741656aaf37135531aa454",
+  "source_hash": "blake3:9a838dc85924fbe92c6f7ac3a825de79caf27a95cf1e4562353a28d234f0fe1f",
   "outputs": {
     ".claude-plugin/plugin.json": {
       "content_hash": "blake3:a6ddf00a4c02f50f7172872706ea30dd2bd8758b8fa29248ad03c1b90973eaa3",
@@ -343,7 +343,7 @@
       "mode": "0644"
     },
     "scripts/mcp-launch.sh": {
-      "content_hash": "blake3:a720a80eb75cc1aae2b1b51678e4949883fc9d2dbafddf3e2e6832dcbedba497",
+      "content_hash": "blake3:faf626c55b80a292545b25dc352357ca37442daf447d591d38d724cb998437b4",
       "mode": "0755"
     },
     "skills/poly-lint-and-format/SKILL.md": {

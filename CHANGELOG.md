@@ -35,6 +35,16 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   unreachable collector logs one warning and never changes the exit code, findings or report. Libraries stay
   exporter-free: with the feature off, `cargo tree -p poly-cli` contains no `opentelemetry*` crate. Variables,
   metric names and the privacy boundary: `docs/opentelemetry.md`; decision: ADR 0109.
+- **The agent plugin resolves poly through npm before any download (ADR 0107).** `scripts/mcp-launch.sh`
+  keeps the pinned-version check on a cached or `PATH` binary, then runs exactly
+  `@polylint/polylint@<pin>` through `npx` — the same prebuilt binaries in per-platform packages — and
+  downloads a release archive only when that is unavailable. An unreachable npm registry falls
+  through to the archive instead of ending startup. Homebrew now runs only with
+  `POLY_LAUNCHER=brew`, so `auto` never mutates the host package manager, and `POLY_LAUNCHER` also
+  accepts `npx`. The launcher's repository constant points at `polylint/polylint`. The npm package
+  declares the MCP Registry identity in `mcpName`, a root `server.json` describes the entry, and
+  `publish.yaml` publishes it best-effort after the npm package with GitHub OIDC, skipping a version
+  the registry already holds.
 - **Read-only component stores for pre-seeded installs.** `POLY_COMPONENT_STORE=<dir>[:<dir>...]` (and
   `HostOptions::with_stores`) names roots searched before the writable cache, so an image that ran
   `poly components install all` as root serves a run as an unprivileged user with the store mounted read-only. A
@@ -261,6 +271,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **`tasks/cancel` and a dropped MCP request stop their run.** The server bridged no cancellation to the run's
+  `RunControl`, so rmcp acknowledged `tasks/cancel` while the lint or format kept running and settled `completed`, and
+  a cancelled `fix` could still write. The task body and a blocking call now enter a per-call context, cancel it when
+  the task's cancellation or the request's token fires, wait for the run to observe the stop, and a cancelled task
+  settles `cancelled`.
 - **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
   as a run error (exit 2), so a tree holding a Jinja template named `.py` or a deliberately broken fixture could
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;

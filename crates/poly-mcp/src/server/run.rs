@@ -14,7 +14,7 @@ use rmcp::{ErrorData, RoleServer};
 
 use super::arguments::{WORKSPACE_SCOPE, applicable};
 use super::params::{RunKind, RunParams, Scope};
-use super::{PolyMcpServer, effective_config, run_blocking, supports_tasks};
+use super::{PolyMcpServer, effective_config, run_blocking, run_controlled, supports_tasks};
 use crate::backend::Backend;
 use crate::dto::{run_result, usage_result};
 
@@ -55,7 +55,9 @@ impl PolyMcpServer {
                 let backend = self.backend.clone();
                 let work = move || Ok(run_result(host_reply(backend.workspace_lint(&workspace)), repr));
                 if !tasks {
-                    return run_blocking(move || Ok(work())).await?.map(CallToolResponse::Complete);
+                    return run_controlled(move || Ok(work()), context.ct.cancelled())
+                        .await?
+                        .map(CallToolResponse::Complete);
                 }
                 Ok(self.spawn_task(whole_project_status(apply).to_owned(), work))
             }
@@ -76,7 +78,9 @@ impl PolyMcpServer {
                 let work = move || Ok(run_result(run(kind, &backend, &call), repr));
                 match status {
                     Some(status) => Ok(self.spawn_task(status, work)),
-                    None => run_blocking(move || Ok(work())).await?.map(CallToolResponse::Complete),
+                    None => run_controlled(move || Ok(work()), context.ct.cancelled())
+                        .await?
+                        .map(CallToolResponse::Complete),
                 }
             }
         }
