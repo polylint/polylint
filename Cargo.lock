@@ -6891,6 +6891,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "polylint-service"
+version = "0.36.1"
+dependencies = [
+ "anyhow",
+ "poly-config",
+ "poly-frontend-api",
+ "poly-host-services",
+ "polylint-sdk",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -353,9 +353,17 @@ fn workspace_reply(report: &poly_frontend_api::dto::WorkspaceReport) -> anyhow::
     })
 }
 
-/// A lint run as the three renderings and the error flag. A render failure is an error, never an
-/// empty document: a caller that gets a well-formed empty one cannot tell it from a clean run.
-fn lint_reply(run: &LintRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
+/// A lint run as the wire reply: the three renderings and the error flag.
+///
+/// `lint.run` uses this, and so does a host that holds a run of its own (the `tower` adapter in
+/// `polylint-service`); one renderer is what keeps the two replies identical. A render failure is
+/// an error, never an empty document: a caller that gets a well-formed empty one cannot tell it
+/// from a clean run.
+///
+/// # Errors
+///
+/// When the document cannot be serialized as JSON or TOON.
+pub fn lint_reply(run: &LintRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
     let document = LintDocument::from_run_with_budget(run, max_skips);
     Ok(RunReply {
         is_error: Verdict::from(document.verdict.clone()).is_error(),
@@ -365,8 +373,12 @@ fn lint_reply(run: &LintRun, max_skips: Option<usize>) -> anyhow::Result<RunRepl
     })
 }
 
-/// A format run, as [`lint_reply`].
-fn format_reply(run: &FormatRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
+/// A format run as the wire reply; see [`lint_reply`].
+///
+/// # Errors
+///
+/// When the document cannot be serialized as JSON or TOON.
+pub fn format_reply(run: &FormatRun, max_skips: Option<usize>) -> anyhow::Result<RunReply> {
     let document = FormatDocument::from_run_with_budget(run, max_skips);
     Ok(RunReply {
         is_error: Verdict::from(document.verdict.clone()).is_error(),
