@@ -12,7 +12,7 @@ facade does not re-export stays free to change.
 <Aside type="caution">
 `polylint-sdk` is **not published to crates.io yet**. It stays `publish = false` with the rest of the
 workspace until its dependency chain is publishable; until then, embed it from a path or git
-dependency. The crate name is reserved for the release.
+dependency. The name is available on crates.io and will be claimed when the crate is published.
 </Aside>
 
 ## One handle, many runs
@@ -43,8 +43,9 @@ preserved a cause:
 
 | Variant | Produced by |
 | --- | --- |
-| `Config` | a `poly.toml` that does not parse or merge |
-| `Paths` | a named path that does not exist |
+| `InvalidRequest` | a request that sets both `only` and `skip` |
+| `Config` | a `poly.toml` that fails to parse or merge, carrying a TOML error |
+| `Paths` | a named path, or the explicit config file, that does not exist |
 | `Component` | a needed downloadable component that is unavailable |
 | `Engine` | an engine selection nothing answers to |
 | `Io` | a file that cannot be read |
@@ -53,6 +54,13 @@ preserved a cause:
 
 A run that checked its files returns `Ok` however many findings it reports; a file an engine
 failed on is in `LintRun::errors` / `FormatRun::errors`, exactly as the CLI reports it.
+
+## Writes happen during the run
+
+`FormatRequest::write` and `LintRequest::fix` rewrite each file as it is processed, not after the
+whole run succeeds. A call that then fails — `Error::Component` for a component the run needed,
+`Error::Stopped`, `Error::Run` — leaves the files it already processed rewritten, and the error
+does not name them. Run the dry run first when that matters.
 
 ## Building and testing
 

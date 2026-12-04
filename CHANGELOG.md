@@ -51,14 +51,21 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the supported library surface over poly's lint and format pipeline: a long-lived, `Send + Sync`,
   cheap-to-clone `Linter` that owns a cache store, component host and index, tool executor and
   worker-budget size, and builds a fresh per-run context (ADR 0083) and its own worker pool per
-  `lint`/`format` call, clearing the per-run memos when the call returns so sequential and
+  `lint`/`format` call, clearing the per-run memos (the host hooks', the tree-sitter tier's
+  `.clang-format` lookups and rustfmt's editions) when the call returns so sequential and
   concurrent calls on one handle behave like separate `poly` invocations. Requests take owned,
   typed inputs (paths, root, explicit config, `--set`-style overrides, trust mode, a `RunControl`,
-  excludes, an engine selection); results are today's `LintRun`/`FormatRun`. `Error` is a documented
-  `#[non_exhaustive]` enum with `std::error::Error::source` and matchable `Config`, `Paths`,
-  `Component { id }`, `Engine { engine, path }`, `Io`, `Stopped` and `Run` variants, classified from
-  the source types below instead of message text (`anyhow` stays internal); a blocking component is
-  a failed call rather than a smaller report. The crate stays `publish = false` with the rest of the
+  excludes, an engine selection); results are today's `LintRun`/`FormatRun`, and every type their
+  fields name is re-exported. `Error` is a documented `#[non_exhaustive]` enum with
+  `std::error::Error::source` and matchable `InvalidRequest` (today `only` combined with `skip`),
+  `Config`, `Paths` (every named path, the explicit config file included), `Component { id }`,
+  `Engine { engine, path }`, `Io` (its cause kept as `source`), `Stopped` and `Run` variants,
+  classified from the source types below instead of message text (`anyhow` stays internal); a
+  blocking component is a failed call rather than a smaller report, and because it is known only
+  after the run resolves components, a `write`/`fix` call may already have rewritten files when it
+  is returned. The crate builds in three shapes: `all-engines` (default, dev and test),
+  `--no-default-features` (tier-2 plus components) and `--features core` (the release shape on
+  every triple but the bundled musl build). The crate stays `publish = false` with the rest of the
   workspace: publishing it needs its dependency chain published first, tracked as a follow-up.
   `mise run check:semver-sdk` runs `cargo-semver-checks` against a named baseline and refuses to
   report a pass until one exists, so it is not a CI gate.
