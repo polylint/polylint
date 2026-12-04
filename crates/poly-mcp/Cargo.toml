@@ -25,6 +25,9 @@ blake3.workspace = true
 # The build identity every tool response carries, so an MCP caller can tell
 # which binary answered (an MCP caller cannot run `poly --version`).
 poly-buildinfo.workspace = true
+# The run context and stop handle the server hands the host's run, so `tasks/cancel` and a
+# dropped request stop the run instead of leaving it to finish.
+poly-config.workspace = true
 # The service seam to the host, and the report types both sides share. The `schemars`
 # feature derives the output schemas the tools publish.
 poly-frontend-api = { workspace = true, features = ["schemars"] }

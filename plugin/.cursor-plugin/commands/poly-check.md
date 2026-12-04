@@ -7,7 +7,7 @@ usage: /poly-check [paths]
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
 Content-Hash: blake3:573ff027b2f58d0c7cb2150b6132e728498e83eae067372a6eb72f681b0f573f
-Source-Hash: blake3:108cb51618f8d2000c3bacf99e64209137972e6097741656aaf37135531aa454
+Source-Hash: blake3:9a838dc85924fbe92c6f7ac3a825de79caf27a95cf1e4562353a28d234f0fe1f
 Schema-Version: v1
 -->
 

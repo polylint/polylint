@@ -1,0 +1,24 @@
+# ~keep CodeRabbit reviews the sources it can act on. Every generation touches ~90 files under
+# plugin/ and skills/ whose only diff is an embedded content hash; reviewing them wastes the review
+# budget and pushed the plugin change over the 100-file limit. Run `mise run plugin:verify` locally
+# instead; the generator owns these paths.
+reviews:
+  path_filters:
+    - "!plugin/.ai-rulez-generated.json"
+    - "!plugin/.claude-plugin/**"
+    - "!plugin/.codex-plugin/**"
+    - "!plugin/.cursor-plugin/**"
+    - "!plugin/.factory-plugin/**"
+    - "!plugin/.hermes/**"
+    - "!plugin/.opencode/**"
+    - "!plugin/.pi/**"
+    - "!plugin/.mcp.json"
+    - "!plugin/commands/**"
+    - "!plugin/skills/**"
+    - "!plugin/scripts/**"
+    - "!plugin/gemini-extension.json"
+    - "!plugin/kimi.plugin.json"
+    - "!plugin/mcp.json"
+    - "!plugin/package.json"
+    - "!plugin/plugin.json"
+    - "!skills/**"

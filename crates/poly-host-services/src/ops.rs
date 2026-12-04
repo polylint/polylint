@@ -150,7 +150,11 @@ fn prepare(
     crate::run::validate(request).map_err(|error| RunFailure::from_anyhow(FailureKind::Usage, &error))?;
     let paths = existing_paths(&request.paths)?;
     let (guard, config) = load_for_run(request.config.as_deref(), resolver)?;
-    let options = crate::run::run_options(request, &config, resolver.cloned());
+    let mut options = crate::run::run_options(request, &config, resolver.cloned());
+    // A frontend that started the call with a run context of its own — the MCP server, so a
+    // cancelled call can stop the run and nothing is written after it — pins it on the calling
+    // thread; the runner reads it from the options (ADR 0100).
+    options.context = options.context.take().or_else(poly_config::RunContext::current);
     Ok((guard, paths, config, options))
 }
 

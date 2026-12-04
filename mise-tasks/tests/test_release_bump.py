@@ -33,7 +33,15 @@ class ReleaseBumpTests(unittest.TestCase):
                 self.root / directory,
                 ignore=shutil.ignore_patterns("node_modules", "bin", "dist", "*.tgz", "__pycache__"),
             )
-        for filename in ["Cargo.toml", "poly.toml", "package.json", "mise.toml", "README.md", *DOC_EXAMPLES]:
+        for filename in [
+            "Cargo.toml",
+            "poly.toml",
+            "package.json",
+            "mise.toml",
+            "README.md",
+            "server.json",
+            *DOC_EXAMPLES,
+        ]:
             (self.root / filename).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source / filename, self.root / filename)
         (self.root / "components").mkdir()
@@ -88,6 +96,11 @@ class ReleaseBumpTests(unittest.TestCase):
         self.assertIn("poly 0.29.1 (release build v0.29.1, release)", cli)
         self.assertEqual(len(package["pi"]["skills"]), 5)
         self.assertEqual(len(package["pi"]["prompts"]), 2)
+        registry = json.loads((self.root / "server.json").read_text())
+        self.assertEqual(registry["version"], "0.29.1")
+        self.assertEqual([entry["version"] for entry in registry["packages"]], ["0.29.1"])
+        npm = json.loads((self.root / "npm-package/package.json").read_text())
+        self.assertEqual(npm["mcpName"], "io.github.polylint/polylint")
         marketplace = json.loads((self.root / ".claude-plugin/marketplace.json").read_text())
         self.assertEqual(marketplace["plugins"][0]["source"], "./plugin")
         self.assertNotIn("version", marketplace["plugins"][0])
