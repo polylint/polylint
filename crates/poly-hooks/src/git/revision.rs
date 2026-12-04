@@ -490,7 +490,9 @@ mod tests {
     #[test]
     fn a_space_in_the_repository_directory_name_survives_the_top_level_lookup() {
         let dir = TempDir::new().expect("tempdir");
-        let root = dir.path().join(" repo ");
+        // Not " repo ": Windows trims trailing spaces in a path component, so the directory
+        // the test created would not be the one it then writes into.
+        let root = dir.path().join("poly repo");
         std::fs::create_dir(&root).expect("repo dir");
         git_run(&root, &["init", "-q"]);
         git_run(&root, &["config", "user.email", "test@example.com"]);
