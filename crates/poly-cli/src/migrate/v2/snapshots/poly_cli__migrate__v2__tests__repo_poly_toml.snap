@@ -2,8 +2,6 @@
 source: crates/poly-cli/src/migrate/v2/tests.rs
 expression: output
 ---
-required_version = ">=2.0.0"
-
 [discovery]
 exclude = [
   "node_modules/**",
@@ -210,25 +208,25 @@ run = "mise run check:deps"
 files = ["Cargo.lock", "deny.toml"]
 workspace = true
 
-[engines.rumdl.lang.markdown]
-disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
-
 [engines.typos]
 enabled = true
 
-[engines.typos.lang.markdown]
-extend_ignore_words = ["markdwon", "restructredtext", "brightscripter"]
-
-[engines.typos.lang.python]
+[engines.typos.lang.python.lint]
 extend_ignore_words = ["certifi"]
 
-[engines.typos.lang.rust]
+[engines.typos.lang.toml.lint]
+extend_ignore_words = ["certifi", "markdwon", "restructredtext", "brightscripter", "teh", "inh", "tha"]
+
+[engines.typos.lang.markdown.lint]
+extend_ignore_words = ["markdwon", "restructredtext", "brightscripter"]
+
 # fixtures in their `#[cfg(test)]` modules (e.g. `_typos.toml` sample dicts).
+[engines.typos.lang.rust.lint]
 extend_ignore_words = ["teh", "inh", "te", "tha"]
 extend_exclude = ["crates/poly-engines-typos/tests/typos.rs"]
 
-[engines.typos.lang.toml]
-extend_ignore_words = ["certifi", "markdwon", "restructredtext", "brightscripter", "teh", "inh", "tha"]
+[engines.rumdl.lang.markdown.lint]
+disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
 
 [engines.uncomment]
 enabled = true
@@ -268,6 +266,8 @@ preserve_patterns = [
   "specific language governing permissions",
   "limitations under the license",
 ]
+[engines.rumdl.lang.markdown.format]
+disable = ["MD025", "MD013", "MD024", "MD033", "MD036", "MD041"]
 
 [per_file_ignores]
 "e2e/**" = ["comment", "doc-comment"]
