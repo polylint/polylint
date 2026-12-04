@@ -147,6 +147,15 @@ fn call_span(tool: &str, meta: &RequestMetaObject) -> tracing::Span {
     }
 }
 
+/// Run a closure with `span` current.
+///
+/// `tracing` spans are thread-local, and a blocking task starts on a worker thread with no span
+/// entered: a span created there would be exported as a new root instead of a child of the MCP
+/// call. Every hand-off to `spawn_blocking` goes through this so the call's span stays the parent.
+fn with_span<T>(span: tracing::Span, work: impl FnOnce() -> T) -> impl FnOnce() -> T {
+    move || span.in_scope(work)
+}
+
 /// Run a synchronous operation on a blocking task. Only a panic is an MCP error here: what the
 /// operation reports is the caller's to turn into a result.
 async fn run_blocking<F, T>(operation: F) -> Result<T, ErrorData>
@@ -154,7 +163,7 @@ where
     F: FnOnce() -> Result<T, ErrorData> + Send + 'static,
     T: Send + 'static,
 {
-    join_blocking(tokio::task::spawn_blocking(operation).await)
+    join_blocking(tokio::task::spawn_blocking(with_span(tracing::Span::current(), operation)).await)
 }
 
 /// A blocking join's outcome. Only a panic is an MCP error here: what the operation reports is
@@ -190,10 +199,10 @@ where
     T: Send + 'static,
 {
     let (context, control) = run_context();
-    let mut handle = tokio::task::spawn_blocking(move || {
+    let mut handle = tokio::task::spawn_blocking(with_span(tracing::Span::current(), move || {
         let _entered = context.enter();
         operation()
-    });
+    }));
     tokio::pin!(cancelled);
     tokio::select! {
         joined = &mut handle => join_blocking(joined),
@@ -272,6 +281,9 @@ impl PolyMcpServer {
         F: FnOnce() -> Result<CallToolResult, ErrorData> + Send + 'static,
     {
         let cancels = Arc::clone(&self.cancels);
+        // Captured here: `spawn`'s body runs later, on a task of its own, with no span of this
+        // request entered.
+        let span = tracing::Span::current();
         let task = self.task_manager.spawn(
             TaskOptions::new().with_ttl_ms(None).with_status_message(status),
             move |ctx| {
@@ -287,10 +299,10 @@ impl PolyMcpServer {
                     control.cancel();
                 }
                 Box::pin(async move {
-                    let mut handle = tokio::task::spawn_blocking(move || {
+                    let mut handle = tokio::task::spawn_blocking(with_span(span, move || {
                         let _entered = context.enter();
                         work()
-                    });
+                    }));
                     let outcome = tokio::select! {
                         joined = &mut handle => joined
                             .map_err(|error| {
@@ -533,6 +545,70 @@ mod tests {
                 .lock()
                 .expect("fields")
                 .push((field.name().to_owned(), format!("{value:?}")));
+        }
+    }
+
+    /// One recorded span: its name, and its parent's name when it had one.
+    type ParentRow = (String, Option<String>);
+
+    /// Records each span's name and its parent's name, as one subscriber sees them.
+    #[derive(Clone, Default)]
+    struct Parents(Arc<Mutex<Vec<ParentRow>>>);
+
+    impl<S: Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>> Layer<S> for Parents {
+        fn on_new_span(&self, _attrs: &tracing::span::Attributes<'_>, id: &tracing::Id, ctx: Context<'_, S>) {
+            let Some(span) = ctx.span(id) else {
+                return;
+            };
+            let parent = span.parent().map(|parent| parent.name().to_owned());
+            self.0.lock().expect("parents").push((span.name().to_owned(), parent));
+        }
+    }
+
+    /// A blocking hand-off must keep the MCP call as the parent of the spans it creates: a new
+    /// thread has no span entered, so without the capture they export as separate roots.
+    #[test]
+    fn blocking_work_stays_under_the_mcp_call() {
+        use tracing::Instrument as _;
+
+        let parents = Parents::default();
+        tracing::subscriber::set_global_default(tracing_subscriber::registry().with(parents.clone()))
+            .expect("the test installs the process subscriber");
+
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+        let call = tracing::info_span!("test.mcp.call", tool = "check");
+        runtime.block_on(
+            async {
+                run_blocking(|| {
+                    tracing::info_span!("test.blocking.child").in_scope(|| {});
+                    Ok::<(), ErrorData>(())
+                })
+                .await
+                .expect("blocking work");
+                run_controlled(
+                    || {
+                        tracing::info_span!("test.controlled.child").in_scope(|| {});
+                        Ok::<(), ErrorData>(())
+                    },
+                    std::future::pending::<()>(),
+                )
+                .await
+                .expect("controlled work");
+            }
+            .instrument(call),
+        );
+
+        let parents = parents.0.lock().expect("parents");
+        for child in ["test.blocking.child", "test.controlled.child"] {
+            let parent = parents
+                .iter()
+                .find(|(name, _)| name == child)
+                .and_then(|(_, parent)| parent.as_deref());
+            assert_eq!(
+                parent,
+                Some("test.mcp.call"),
+                "{child} lost the call span as its parent: {parents:?}"
+            );
         }
     }
 
