@@ -11,8 +11,9 @@ use tokio::task::JoinError;
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
-    /// The run itself failed: an invalid config, a missing path, a blocked component, a stopped
-    /// run, an engine selection nothing answers to, or anything else the SDK reports.
+    /// The run itself failed: an invalid config, a missing path, a blocked component, an engine
+    /// selection nothing answers to, or anything else the SDK reports. A stopped run maps here
+    /// too, though no `tower` layer can stop this adapter's control while its future is alive.
     Run(polylint_sdk::Error),
     /// The wire request names an option this adapter cannot map onto the SDK's requests.
     ///

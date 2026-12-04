@@ -27,7 +27,7 @@ core = ["polylint-sdk/core"]
 poly-frontend-api.workspace = true
 poly-host-services.workspace = true
 polylint-sdk = { workspace = true, default-features = false }
-tokio = { workspace = true, features = ["rt", "time"] }
+tokio = { workspace = true, features = ["rt"] }
 tower.workspace = true
 tracing.workspace = true
 

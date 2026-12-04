@@ -73,8 +73,8 @@
 //!
 //! A cancelled call has **no reply**: the future is gone, and the caller gets whatever the layer
 //! that dropped it returns (`tower::timeout::error::Elapsed`, or the disconnect's own error). The
-//! control is private to the call — its only other clone is the guard, which drops with the future
-//! — and the adapter sets no deadline, so nothing can stop the run while the future is alive.
+//! SDK request holds a read-only clone and the guard the other, which drops with the future — and
+//! the adapter sets no deadline, so nothing can stop the run while the future is alive.
 //! [`Error::Run`] wrapping [`Error::Stopped`](polylint_sdk::Error::Stopped) is therefore mapped for
 //! completeness, not something a `tower` layer produces here.
 //!
