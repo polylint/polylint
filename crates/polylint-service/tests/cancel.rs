@@ -75,22 +75,31 @@ fn format_call(root: &Path, config: &Path) -> RunCall {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_short_timeout_cancels_the_run_and_the_service_stays_usable() {
-    let (linter, _started, observed) = blocking();
+    let (linter, started, observed) = blocking();
     let project = common::project(&[("main.go", "package main\n\nfunc main() {}\n")]);
     let (_config_dir, config) = common::config();
 
     let mut service = ServiceBuilder::new()
-        .timeout(Duration::from_millis(150))
+        .timeout(Duration::from_secs(5))
         .concurrency_limit(2)
         .service(RunService::format(linter));
 
-    let error = service
+    let call = service
         .ready()
         .await
         .expect("a ready service")
-        .call(format_call(project.path(), &config))
-        .await
-        .expect_err("the timeout layer elapses");
+        .call(format_call(project.path(), &config));
+    // Wait for the run to reach its executor before reading the cancellation: a loaded CI runner
+    // can take longer to plan than the deadline allows, and a call stopped before the executor ran
+    // would never report what it saw. The executor blocks until the deadline, so waiting first
+    // cannot let the call finish on its own.
+    let (error, reached) = tokio::join!(call, async {
+        tokio::task::spawn_blocking(move || started.recv_timeout(Duration::from_secs(30)))
+            .await
+            .expect("the start signal task")
+    });
+    reached.expect("the run reaches its executor before the deadline");
+    let error = error.expect_err("the timeout layer elapses");
     assert!(
         error.is::<tower::timeout::error::Elapsed>(),
         "a timed-out call fails with the timeout layer's own error: {error}"
