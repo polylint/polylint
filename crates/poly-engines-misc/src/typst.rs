@@ -19,7 +19,7 @@ use typstyle_core::{Config, LineEnding, Typstyle};
 
 /// Cache-key version: the `typstyle-core` crate version plus a marker for this backend's option
 /// mapping. Bump when the crate is updated or the mapping changes.
-const TYPST_VERSION: &str = "typstyle-core-0.15.2+fmt1";
+const TYPST_VERSION: &str = "typstyle-core-0.15.3+fmt1";
 
 static LANGUAGES: &[Language] = &[Language::Typst];
 

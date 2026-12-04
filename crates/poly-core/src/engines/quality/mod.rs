@@ -83,7 +83,7 @@ use settings::Settings;
 /// Cache-key version. Bump whenever `tree-sitter-language-pack` is upgraded
 /// (grammars can change) or this engine's own detection/threshold logic
 /// changes in a way that alters output.
-const QUALITY_VERSION: &str = "quality-8+parse-limit+tslp1.28.0+no-rust-allow+max-in-title+no-prose-lazy-ignore+uncollected-test-file+cols1+measured-metadata";
+const QUALITY_VERSION: &str = "quality-8+parse-limit+tslp1.29.0+no-rust-allow+max-in-title+no-prose-lazy-ignore+uncollected-test-file+cols1+measured-metadata";
 
 /// A grammar's pooled parser and its kind-class table, both built once per thread,
 /// and the grammar itself, which keys the lint pass's shared tree (ADR 0057).

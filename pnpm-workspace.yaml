@@ -16,3 +16,9 @@ minimumReleaseAgeExclude:
   - "@opencode/protocol@2.2.0"
   - "@opencode/schema@2.2.0"
   - "@opencode/util@2.2.0"
+
+# The upstream SDK pins cross-spawn 7.0.6, which predates the 7.1.0/7.1.1
+# `cmd.exe` escaping and 7.1.2 batch-file path fixes; force 7.1.2 (8.x is
+# ESM-only).
+overrides:
+  cross-spawn: ^7.1.2
