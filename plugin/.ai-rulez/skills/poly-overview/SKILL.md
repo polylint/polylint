@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Poly Overview
-description: What poly is — the native, tree-sitter, native-toolchain, quality, and built-in-rule-pack tiers, language coverage, and when to reach for it
+description: What poly is — the native, tree-sitter, native-toolchain, quality, and built-in-rule-pack tiers, language coverage, the command surface (metrics, baselines, telemetry, embedding), and when to reach for it
 x-ai-rulez:
   kind: skill
   id: poly-overview
@@ -88,6 +88,29 @@ Six engines apply to every language regardless of tier (`typos`, `uncomment`, `s
   `[engines.secrets] enabled = true`.
 - **`harper`** — opt-in prose and grammar checks over Markdown and every language's comments:
   `[engines.harper] enabled = true`.
+
+## Command surface
+
+- **`poly lint` / `poly fmt`** — the per-file tier plus (for lint) the whole-project phase; reports
+  as pretty, JSON, TOON, or SARIF (`poly lint` only).
+- **`poly metrics`** — one versioned JSON (or TOON) document with every function and type's
+  `lines`, `params`, `cyclomatic` and `max_nesting`, whatever the quality thresholds are. Use it
+  for the distribution behind the `quality` warnings, not as a gate.
+- **`poly baseline write` + `poly lint --baseline <file> --baseline-fail-on new`** — record a
+  tree's existing findings and fail only on new ones; `summary.new` is the count to gate on
+  (ADR 0108).
+- **`poly hooks`, `poly commit`, `poly migrate`, `poly lock`, `poly trust`, `poly components`,
+  `poly fetch`, `poly rules`, `poly adr`, `poly config`, `poly cache`, `poly doctor`, `poly mcp`**
+  — the rest of the surface; `poly mcp` mirrors lint/format/cache/config to MCP clients.
+- **OpenTelemetry** is opt-in at build time (`--features otel`) and silent until
+  `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is set; the standard
+  `OTEL_EXPORTER_OTLP_*` variables are the whole configuration (ADR 0109).
+- **Embedding** — `polylint-sdk` exposes a long-lived `Linter`, owned requests and a closed error
+  enum; `polylint-service` wraps it in a `tower::Service`. Both are `publish = false` and not on
+  crates.io yet, so embed them from a path or git dependency, not `cargo add` (ADRs 0110, 0112).
+- **Component process isolation** — `[components] isolation = "process"` runs a component in a
+  child so a crash fails only the files in flight; it contains a crash, it is not a sandbox
+  (ADR 0111).
 
 ## When to use it
 

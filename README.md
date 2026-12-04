@@ -13,15 +13,17 @@ canonical tools you already have (`rustfmt`, `gofmt`, `shellcheck`), and runs ec
 golangci-lint, hadolint, actionlint and buf as built-in recipes. Everything reports through one format, one exit
 code and one cache.
 
-40+ languages and file formats with a dedicated tool · tree-sitter formatting for 300+ more · git hooks and
-commit linting · monorepo-aware config · MCP server and agent plugins
+40+ languages and file formats with a dedicated tool · tree-sitter formatting for 300+ more · baseline files for
+adopting an existing repo · per-symbol metrics · git hooks and commit linting · monorepo-aware config · MCP server,
+embedding SDK and agent plugins
 
 [![CI](https://img.shields.io/github/actions/workflow/status/polylint/polylint/ci.yaml?style=flat-square&cacheSeconds=300)](https://github.com/polylint/polylint/actions/workflows/ci.yaml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-polylint.github.io%2Fpolylint-blue?style=flat-square)](https://polylint.github.io/polylint/)
 
-[How it works](#how-it-works) · [Quick start](#quick-start) · [Languages](#languages) ·
-[Why polylint](#why-polylint) · [Install](#installation) · [Docs](https://polylint.github.io/polylint/)
+[How it works](#how-it-works) · [Quick start](#quick-start) · [Adopting](#adopting-an-existing-repository) ·
+[Languages](#languages) · [Why polylint](#why-polylint) · [Embedding](#embedding-observability-and-long-lived-hosts) ·
+[Install](#installation) · [Docs](https://polylint.github.io/polylint/)
 
 </div>
 
@@ -50,6 +52,12 @@ flowchart LR
   already on your machine. polylint never bundles a runtime.
 - **Tree-sitter tier** — best-effort formatting for languages with nothing better. Grammars are fetched on demand.
 - **On every language** — a code-quality metrics engine and a 42-rule ast-grep pack, at warning severity.
+- **Adopting an existing tree** — `poly baseline write` records today's findings in a committed JSON file, and
+  `poly lint --baseline <file> --baseline-fail-on new` fails only on findings that appeared since.
+  `--fail-on <severity>` and `--max-warnings <N>` widen the gate without rewriting rule severities.
+- **Beyond the CLI** — `poly metrics` prints every function and type's measurements; an opt-in build exports
+  OpenTelemetry; `polylint-sdk` embeds the pipeline in a Rust program, with an optional `polylint-service` tower
+  adapter; and `[components] isolation = "process"` contains a component crash in a child process.
 - **Never silent** — a file nothing could check is counted and named; `--deny-skips` makes that a CI failure.
 
 Files are discovered once (respecting `.gitignore`) and processed in parallel. The result cache is keyed by file
@@ -89,6 +97,32 @@ $ poly lint
 `poly fmt` without `--fix` is a dry run. Exit codes are a contract: `0` clean, `1` findings (or, for a `poly fmt`
 dry run, files that would change), `2` the run verified less than it claims. `poly fmt --fix` exits `0` after
 rewriting; add `--exit-nonzero-on-fix` for a CI step that must fail when the tree was not already formatted.
+
+---
+
+## Adopting an existing repository
+
+A baseline records the per-file lint findings a tree already has, so a gate fails only on the ones that appear
+since:
+
+```sh
+poly baseline write -o poly.baseline.json      # record today's per-file lint findings; commit the file
+poly lint --baseline poly.baseline.json --baseline-fail-on new .
+```
+
+The baseline stores each finding's fingerprint, rule id, path, severity and title, plus the run's config
+fingerprints and the paths it covered. `poly lint --baseline` classifies every finding `baseline: "new"` or
+`"existing"`; the JSON `summary` gains `new`, `existing` and `fixed_since_baseline` counts, and findings the
+baseline records but the run no longer finds are listed under `fixed_since_baseline`. Existing findings stay in
+the report — the baseline changes the gate, not the output.
+
+`--baseline` alone never changes the exit code. `--baseline-fail-on new` ignores existing findings when deciding
+it, while `--fail-on` still decides which severities count; a run that did not verify (exit `2`) fails either way.
+`write` refuses to replace an existing file without `--update`, which replaces it with the current run and reports
+the entries it pruned. The default name `poly.baseline.json` is excluded from discovery, so `poly fmt` never
+rewrites its layout. Print the schema with `poly config schema --kind baseline`.
+
+See [Baselines](https://polylint.github.io/polylint/guides/baselines/).
 
 ---
 
@@ -320,6 +354,35 @@ see [plugin/README.md](plugin/README.md) and
 
 ---
 
+## Embedding, observability and long-lived hosts
+
+- **`poly metrics`** prints the per-symbol measurements of every file — lines, parameters, cyclomatic complexity
+  and maximum nesting for each function and type, whatever the quality thresholds are — as one versioned JSON
+  document (or TOON). It is the whole distribution behind the quality findings, not just the values over a
+  threshold. See the [CLI reference](https://polylint.github.io/polylint/reference/cli/#poly-metrics--per-symbol-metrics).
+- **OpenTelemetry is opt-in at build time.** A binary built with `--features otel` stays silent until
+  `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set, then exports one root span per
+  run, a child span per engine call and per subprocess tool, and run, engine, finding, cache and tool metrics
+  over OTLP (gRPC or HTTP/protobuf). Attributes are allow-listed, so no span or metric carries a file path, a
+  diagnostic message or source text; an unreachable collector logs one warning and never changes the result. See
+  [Observability](https://polylint.github.io/polylint/guides/observability/).
+- **`polylint-sdk`** drives the same lint and format pipeline from Rust: one long-lived, cloneable `Linter` over
+  the cache, component host and worker budget; owned request types; and a closed error enum. **`polylint-service`**
+  wraps it in a `tower::Service` for a Tokio host that wants its own timeout, concurrency limit and cancellation.
+  Neither crate is published to crates.io yet (`publish = false`), so embed them from a path or git dependency.
+  See [Embedding polylint](https://polylint.github.io/polylint/guides/embedding/) and
+  [the tower adapter](https://polylint.github.io/polylint/guides/tower-service/); the decisions are ADR 0110 and
+  ADR 0112.
+- **Component process isolation** lets a long-lived host (`poly mcp`, an editor integration, an embedding program)
+  set `[components] isolation = "process"` and run a component's executable in a child instead of loading its
+  library into the host. A crash or stack overflow then fails only the files in flight; a bounded respawn
+  (`sidecar_restarts`, default `0`) serves later files, and other components and concurrent runs keep going. It
+  contains a crash; it is **not** a sandbox. No in-tree Rust engine has an executable form yet, so `process`
+  reports one through `on_missing` as `no_executable_form` rather than silently loading it in-process. See
+  [Process isolation](https://polylint.github.io/polylint/guides/components/#process-isolation).
+
+---
+
 <details>
 <summary><strong>What runs out of the box</strong></summary>
 
@@ -416,6 +479,8 @@ engine entirely, and everything else is split across cores.
 - [Quickstart](https://polylint.github.io/polylint/start/quickstart/) — install, first run, first config.
 - [Adopting polylint in a polyglot repo](https://polylint.github.io/polylint/guides/adopting/) — migration,
   rollout, CI.
+- [Baselines](https://polylint.github.io/polylint/guides/baselines/) — record existing findings, gate on new
+  ones, refresh the file.
 - [Configuration](https://polylint.github.io/polylint/guides/configuration/) — every key, rule selection, inline
   suppression, monorepo cascading, shared and remote config.
 - [Toolchains, runtimes and recipes](https://polylint.github.io/polylint/guides/toolchains/) — host tools, recipe

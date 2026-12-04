@@ -1,7 +1,7 @@
 ---
 type: Playbook
 title: Poly Lint And Format
-description: Running poly lint / poly fmt — --fix, --format pretty|json|toon, --exclude, --config, exit codes, inline suppression, and the check → read-json → fix → re-check loop
+description: Running poly lint / poly fmt / poly metrics — --fix, --format, --exclude, --config, severity and baseline gates, exit codes, inline suppression, and the check → read-json → fix → re-check loop
 x-ai-rulez:
   kind: skill
   id: poly-lint-and-format
@@ -30,14 +30,40 @@ x-ai-rulez:
   nothing and exits `1` when files would change. `--fix` writes changes and exits `0`;
   `--exit-nonzero-on-fix` makes a rewrite exit `1` (for a CI step that must fail on an
   unformatted tree). `--check` was removed. `poly fmt` is a pure formatter — it never runs the whole-project lint phase.
+- `poly metrics [PATHS]…` — print the per-symbol metrics document (`json` by default, or `toon`):
+  every function and type with `lines`, `params`, `cyclomatic` and `max_nesting`, whatever the
+  quality thresholds are. It is the distribution behind the quality findings, not a gate: exit `0`
+  when the document is written, `2` when it could not be. Results are cached per file.
 
 ## Flags
 
 - `--format pretty|json|toon` — `pretty` (the default) is the colored, human-oriented
-  output; `json` and the compact `toon` variant are machine-readable. Under
+  output; `json` and the compact `toon` variant are machine-readable. `poly lint` also accepts
+  `--format sarif`: one SARIF 2.1.0 log for GitHub code scanning and IDE viewers. Under
   `--format json`/`toon`, `poly lint`'s whole-project section and every note (discovery,
   skips, errors) go to stderr so stdout stays a single valid document — a machine consumer
   must check the **exit code**, not just the payload.
+- `--fail-on <error|warning|info>` — the lowest severity that fails the run (exit `1`), default
+  `error`. `warning` makes warnings blocking; `info` also gates info. A run that did not verify
+  (exit `2`) keeps priority.
+- `--max-warnings <N>` — fail (exit `1`) when more than N warning-severity findings remain.
+  Independent of `--fail-on` and combinable with it: `--max-warnings 10` holds a codebase at ten
+  warnings while keeping the count from growing.
+- `--baseline <FILE>` / `--baseline-fail-on <new|all>` — classify findings against a baseline and
+  decide whether existing ones fail the run. See [Gating and baselines](#gating-and-baselines).
+- `--changed-since <REV>` / `--to <REV>` / `--report-scope files|hunks|lines` /
+  `--hunk-context <N>` — process only files changed since a revision, and optionally report only
+  findings in or near the changed lines. Committed changes only; the run is path-scoped, so the
+  whole-project phase is skipped unless `--workspace always`. The JSON document gains a `scope`
+  block (`report_scope`, `hunk_context`, `out_of_scope`) and each reported finding `in_scope: true`.
+- `--unsafe-fixes` — with `--fix`, also apply fixes the engine marks unsafe (they can change what
+  the code does). Without it only safe fixes apply, plus any unsafe fix an engine's own
+  `unsafe_fixes` option enables.
+- `--sandbox` (also `POLY_SANDBOX=1`) — no network, no subprocess, every repository treated as
+  untrusted, no remote `extends`. Files only an external tool covers are skipped with reason
+  `sandbox`, so they count under `--deny-skips` / `--max-skips`.
+- `--timings` (also `POLY_TIMINGS=1`) — after the report, print per-phase wall time and a
+  per-engine table to stderr.
 - `--exclude <glob>` — skip paths on top of `.gitignore` (repeatable; merged with
   `[discovery] exclude`). Gitignore-style: a glob without a leading `/` matches a directory
   of that name at **any** depth (`e2e/**` also prunes `src/test/java/io/xberg/e2e/`), while
@@ -78,19 +104,51 @@ x-ai-rulez:
   `results` entries — `summary.skipped` is the authoritative count, so read it first and use
   the set only to name the files.
 
+## Gating and baselines
+
+By default only **error**-severity findings fail a lint run; the on-by-default `quality` and
+ast-grep rules report as warnings and leave a green pipeline green. Widen the gate without
+rewriting every rule's severity:
+
+- `--fail-on warning` (or `info`) fails on findings at or above that severity.
+- `--max-warnings N` fails when the warning count exceeds N, independently of `--fail-on`.
+- `--deny-skips` / `--max-skips` are checked first: a run that did not verify exits `2` under any
+  gate.
+
+To adopt poly on a tree that already has findings, record them once and gate on the delta:
+
+```sh
+poly baseline write -o poly.baseline.json           # record the per-file tier's findings
+poly lint --baseline poly.baseline.json --baseline-fail-on new .
+poly baseline write --update -o poly.baseline.json  # refresh; reports pruned entries
+```
+
+- `poly baseline write` runs the same config, exclusions and engine selection as `poly lint` and
+  records each finding's fingerprint, rule id, path, severity and title, plus the run's config
+  fingerprints and scope. It refuses to replace an existing file without `--update`.
+- `--baseline` classifies each finding `baseline: "new"` or `"existing"` and lists recorded
+  findings the run no longer finds under `fixed_since_baseline`. `summary` gains `new`,
+  `existing` and `fixed_since_baseline`; the top-level `baseline` block adds `configs_match`,
+  `scope_match` and `outside_scope`.
+- `--baseline` alone changes no exit code. `--baseline-fail-on new` ignores existing findings
+  when deciding exit `1` (also for `--max-warnings` and `--fail-on`); `all` is the default.
+- Existing findings are always reported — the baseline changes the gate, not the report.
+  Suppressed findings are never recorded. A rename makes findings new; editing the offending line
+  makes the finding new and marks the recorded entry fixed.
+
+Gate on `summary.new` (or the `baseline` block), not the exit code alone: exit `0` under
+`--baseline-fail-on new` means no **new** finding crossed the gate, not that the tree is clean.
+
 ## Exit codes
 
-- `0` — clean (no findings, no drift).
-- `1` — error-severity findings, formatting drift in a `poly fmt` dry run (or files
-  `poly fmt --fix --exit-nonzero-on-fix` rewrote), or a failing whole-project tool.
+- `0` — clean (no findings, no drift), or no finding crossed the configured gate.
+- `1` — error-severity findings (or findings crossing `--fail-on` / `--max-warnings`), formatting
+  drift in a `poly fmt` dry run (or files `poly fmt --fix --exit-nonzero-on-fix` rewrote), or a
+  failing whole-project tool.
 - `2` — an error (bad config, tool failure), or work the run could not verify: a missing
   path argument, a file an engine failed on — including a `poly fmt` file that could not
   reach a fixed point within its five-pass cap, now reported as an error rather than
   silently claimed as formatted — or a `--deny-skips`/`--max-skips` breach.
-
-`poly lint` exits non-zero only on **error-severity** findings; warnings do not fail CI —
-which is why the on-by-default `quality` and built-in ast-grep rules (all warnings) never
-turn a green pipeline red on their own.
 
 ## Inline suppression
 
@@ -116,7 +174,11 @@ let value = map.get(key).unwrap(); // poly: allow[unwrap-used] key is validated 
 ## The loop
 
 1. `poly fmt . --format json` and `poly lint . --format json` — capture drift and
-   findings, checking the exit code.
-2. Read the JSON to see exactly which files and rules are involved.
+   findings, checking the exit code. Add `--baseline poly.baseline.json --baseline-fail-on new`
+   on a tree that already has findings.
+2. Read the JSON to see exactly which files and rules are involved; `summary.new` separates
+   findings that appeared since the baseline.
 3. `poly fmt --fix .` then `poly lint --fix .` to apply what is auto-fixable.
 4. Re-run the checks; hand-fix whatever remains (exit code back to 0).
+5. `poly metrics .` when you need the full distribution behind the `quality` warnings, not just
+   the values over a threshold.
