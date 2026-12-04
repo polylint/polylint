@@ -104,13 +104,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - **Opt-in process isolation for engine components (ADR 0111).** `[components] isolation = "process"` runs a
   component's executable form as a child process through the sidecar transport instead of loading its library into
   poly, so a native crash takes only the files in flight. `[components.isolation_overrides]` sets the mode per
-  component, and `[components] sidecar_restarts` (default `0`) bounds respawns: a restarted child is replayed `Init`
-  and every registered config before its first call. `RunContext` carries the same policy (`ComponentIsolation`), and
-  the CLI maps `[components]` into it. A component with no executable form — every in-tree Rust engine today — is
+  component, and the `sidecar_restarts` key (default `0`) bounds respawns: a restarted child is given the
+  connection's own `Init` and registered configs, and the request that found it respawned is retried once.
+  `RunContext` can carry the same policy (`ComponentIsolation`) for a library caller; a run that builds its own host
+  otherwise reads `[components]`. A component with no executable form — every in-tree Rust engine today — is
   reported as `no_executable_form` through `on_missing` and never silently loaded in-process, documented in the
   components guide; one child serializes calls and inflates payloads (#189, #190), so isolation is recommended for
-  large trees and long-lived hosts, not as the default. A cancelled or past-deadline run stops a blocked call instead
-  of waiting for the sidecar timeout, and a hung child is killed at the run deadline.
+  large trees and long-lived hosts, not as the default. A cancelled or past-deadline run stops waiting for a blocked
+  call; the child is left to the per-call sidecar timeout, which kills and reaps it, so a hung child is gone within
+  that timeout of the stop rather than at the run's deadline.
 - **Read-only component stores for pre-seeded installs.** `POLY_COMPONENT_STORE=<dir>[:<dir>...]` (and
   `HostOptions::with_stores`) names roots searched before the writable cache, so an image that ran
   `poly components install all` as root serves a run as an unprivileged user with the store mounted read-only. A

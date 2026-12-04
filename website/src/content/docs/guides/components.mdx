@@ -155,7 +155,7 @@ sh = "in-process"            # per-component override; keys are component names
 | --- | --- |
 | `isolation` | `"in-process"` loads the component's library into poly (today's default). `"process"` runs the component's executable form through the same framed-stdio transport the `sh` and `go` sidecars use. |
 | `isolation_overrides` | A per-component mode, keyed by component name. An unknown name is a config error. A component listed here wins over `isolation`. |
-| `sidecar_restarts` | How many times a crashed or hung child may be respawned in one host. A connection replays its own `Init` and registered configs on the new child before that child serves a request. `0` keeps the first failure for the host's life. |
+| `sidecar_restarts` | How many times a crashed or hung child may be respawned in one host. A connection replays its own `Init` and registered configs on the new child, and the request that found it respawned is retried once. `0` keeps the first failure for the host's life. |
 
 A process-isolated child that aborts fails only the files in flight: the call is an error, later
 files are served by a respawn within the budget, and other components, hosts and concurrent runs
