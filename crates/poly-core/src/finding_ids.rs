@@ -209,7 +209,25 @@ pub(crate) fn identities_under(result: &LintResult, base: &Path) -> Vec<(String,
 pub(crate) fn stamp(results: &mut [LintResult], root: Option<&Path>) {
     let cwd = root.is_none().then(std::env::current_dir).and_then(Result::ok);
     let base = root.or(cwd.as_deref());
-    results.par_iter_mut().for_each(|result| stamp_result(result, base));
+    stamp_pool().install(|| results.par_iter_mut().for_each(|result| stamp_result(result, base)));
+}
+
+/// A small pool for the stamp pass.
+///
+/// Stamping reads each finding's file, so running it on the run's 14 large-stack workers raised a
+/// cold run's peak resident set by reading many files at once and by touching worker stacks this
+/// pass does not need. Four small-stack threads keep most of the parallel speedup without the
+/// memory: the work is page-cached reads and a hash per finding.
+fn stamp_pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| {
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(4)
+            .stack_size(256 * 1024)
+            .thread_name(|index| format!("poly-stamp-{index}"))
+            .build()
+            .expect("the stamp pool is a fixed four-thread pool")
+    })
 }
 
 #[cfg(test)]
