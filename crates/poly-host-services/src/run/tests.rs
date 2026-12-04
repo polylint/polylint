@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+use poly_config::RunContext;
+use poly_config::run_control::{RunControl, Stopped};
+use poly_config::trust::TrustMode;
 use poly_core::SkippedFile;
 use poly_core::{Diagnostic, LintResult};
 use poly_engine_api::engine::BaselineState;
@@ -98,6 +101,42 @@ fn the_request_maps_onto_the_run_options() {
         "an explicit on_missing wins over the one install implies"
     );
     assert!(run_options(&RunRequest::default(), &config, None).force_exclude);
+}
+
+#[test]
+fn process_isolation_never_replaces_the_callers_context() {
+    // Regression (ADR 0111): `run_options` used to build a synthetic `RunContext::from_process()`
+    // for a non-default isolation, which then displaced the caller's pinned context in `prepare`.
+    // Every run that opted into isolation lost its stop handle (ADR 0100), its component host and
+    // index (ADR 0106), its rule-pack source, worker budget, trust and offline state.
+    let config = Config {
+        components: poly_config::v2::ComponentsConfig {
+            isolation: poly_config::v2::Isolation::Process,
+            sidecar_restarts: 2,
+            ..poly_config::v2::ComponentsConfig::default()
+        },
+        ..Config::default()
+    };
+    assert!(
+        run_options(&RunRequest::default(), &config, None).context.is_none(),
+        "the isolation setting belongs to the pre-plan pass, not to a synthesized context"
+    );
+
+    // The composition `prepare` performs: the caller's pinned context is the one the run gets.
+    let control = RunControl::default();
+    let pinned = Arc::new(
+        RunContext::builder(TrustMode::Unenforced)
+            .control(control.clone())
+            .build(),
+    );
+    let _entered = pinned.enter();
+    let mut options = run_options(&RunRequest::default(), &config, None);
+    options.context = options.context.take().or_else(RunContext::current);
+    let context = options.context.expect("the pinned context reaches the run");
+    assert!(Arc::ptr_eq(&context, &pinned));
+    // And it can still stop an isolation-enabled run.
+    control.cancel();
+    assert_eq!(context.control().check(), Err(Stopped::Cancelled));
 }
 
 #[test]

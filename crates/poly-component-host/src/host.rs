@@ -13,11 +13,12 @@ use alef_component_runtime::{
 use anyhow::Context;
 use poly_component_protocol::{Describe, WireEngineDesc};
 use poly_config::network::{component_cache_dir, component_store_override, component_url};
+use poly_config::v2::{ComponentIsolation, Isolation};
 
 use crate::artifact_source::ArtifactSource;
 use crate::engine::ComponentEngine;
-use crate::ensure::Shared;
-use crate::slot::{ComponentSlot, InitParams, RetryPolicy};
+use crate::ensure::{Shared, no_executable_form};
+use crate::slot::{ComponentSlot, InitParams, Respawns, RetryPolicy};
 use crate::store::{NO_INSTALL_URL, Route, StoreRoot, Stores};
 use crate::transport::{AlefConnector, TransportConnector};
 
@@ -48,8 +49,14 @@ pub struct HostOptions {
     /// Components that are executables speaking alef's framed stdio protocol rather than dylibs
     /// (the index's `kind = "sidecar"`).
     pub sidecars: Vec<String>,
-    /// Deadline for one call to a sidecar; `None` keeps alef's default of 30 seconds.
+    /// Deadline for one call to a sidecar; `None` keeps alef's default of 30 seconds. A run that
+    /// is cancelled or reaches its deadline stops a blocked call sooner than this (ADR 0111).
     pub sidecar_timeout: Option<Duration>,
+    /// How this host loads its components: in-process (the default) or as child processes, plus
+    /// the per-component overrides and the sidecar respawn budget. A component with no executable
+    /// form cannot be loaded under [`Isolation::Process`] and is reported through `on_missing`
+    /// instead.
+    pub isolation: ComponentIsolation,
     /// Accept a lock with no public keys although it lists components (tests and tools that
     /// install unsigned archives). The unsigned development lock is accepted without this.
     pub allow_unsigned: bool,
@@ -82,6 +89,7 @@ impl HostOptions {
             services: None,
             sidecars: Vec::new(),
             sidecar_timeout: None,
+            isolation: ComponentIsolation::default(),
             allow_unsigned: false,
             stores: Vec::new(),
             artifact_source: None,
@@ -133,6 +141,7 @@ struct ManagerSettings {
     services: Option<Arc<dyn HostServices>>,
     sidecars: Vec<String>,
     sidecar_timeout: Option<Duration>,
+    isolation: ComponentIsolation,
 }
 
 impl ManagerSettings {
@@ -143,9 +152,11 @@ impl ManagerSettings {
         for id in &self.sidecars {
             manager = manager.with_stdio_component(id.clone());
         }
-        // alef respawns a dead sidecar once by default, but replays no session (`Init`, registered
-        // configs) unless given one; keep a dead sidecar stopped, as `SidecarTransport` documents.
-        manager = manager.with_sidecar_restart_budget(0);
+        // A respawn starts a child with no session; the connection that owns one replays it itself
+        // (see `slot::Session`), so nothing is installed here. alef's `with_sidecar_session` is
+        // manager-wide and receives no component id, so a setup shared by every child of a host
+        // would replay one component's `Init` into another's.
+        manager = manager.with_sidecar_restart_budget(self.isolation.sidecar_restarts);
         if let Some(timeout) = self.sidecar_timeout {
             manager = manager.with_sidecar_timeout(timeout);
         }
@@ -199,6 +210,7 @@ pub struct ComponentHost {
     /// that has no stamp, so each is hashed once per process.
     pub(crate) checked: Mutex<HashSet<String>>,
     sidecars: HashSet<String>,
+    isolation: ComponentIsolation,
     init: InitParams,
     retry: RetryPolicy,
     slots: Mutex<HashMap<String, Arc<ComponentSlot>>>,
@@ -250,6 +262,7 @@ impl ComponentHost {
             services: options.services,
             sidecars: options.sidecars,
             sidecar_timeout: options.sidecar_timeout,
+            isolation: options.isolation.clone(),
         };
         let stores = open_stores(&lock, &target, &store_dirs, &settings)?;
         let manager = ComponentManager::from_lock(lock, cache_root, target, AlefHostApiV1::EMPTY)
@@ -263,6 +276,7 @@ impl ComponentHost {
             manager: Arc::new(manager),
             connector: Arc::new(AlefConnector::with_sidecars(settings.sidecars.iter().cloned())),
             sidecars: settings.sidecars.into_iter().collect(),
+            isolation: options.isolation,
             offline: options.offline,
             verifier,
             stores: Arc::new(stores),
@@ -384,16 +398,31 @@ impl ComponentHost {
             .map(|entry| entry.sha256.clone())
     }
 
+    /// Whether `component_id` must run in a child process under this host's isolation settings.
+    pub(crate) fn loads_out_of_process(&self, component_id: &str) -> bool {
+        self.isolation.for_component(component_id) == Isolation::Process
+    }
+
+    /// Whether `component_id` has an executable form (its index entry is a sidecar), which is what
+    /// a process-isolated component needs.
+    pub(crate) fn has_executable_form(&self, component_id: &str) -> bool {
+        self.sidecars.contains(component_id)
+    }
+
     /// The component's slot, created on first request. `expected` (the index entry set) is used
     /// only by the call that creates the slot.
     ///
     /// # Errors
     ///
-    /// When the lock has no entry for `component_id` on this target.
+    /// When the lock has no entry for `component_id` on this target, or when the component is
+    /// process-isolated and has no executable form to run.
     pub fn slot(&self, component_id: &str, expected: Option<Describe>) -> anyhow::Result<Arc<ComponentSlot>> {
         self.manager
             .lock_entry(component_id)
             .with_context(|| format!("component `{component_id}` is not in the lock"))?;
+        if self.loads_out_of_process(component_id) && !self.has_executable_form(component_id) {
+            anyhow::bail!(no_executable_form(component_id));
+        }
         let mut slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(slot) = slots.get(component_id) {
             return Ok(Arc::clone(slot));
@@ -404,32 +433,52 @@ impl ComponentHost {
         let connector = Arc::clone(&self.connector);
         let shared = Arc::clone(&self.shared);
         let id = component_id.to_owned();
-        let slot = ComponentSlot::lazy(component_id, expected, self.init.clone(), self.retry, move || {
-            let transport = match shared.take_connected(&id) {
-                Some(transport) => transport,
-                None => {
-                    anyhow::ensure!(
-                        shared.may_load(&id),
-                        "component `{id}` was not made available before the run was planned; loading never installs"
-                    );
-                    let manager = match stores.route(&id) {
-                        Route::Store(root) => Arc::clone(&root.manager),
-                        Route::Rejected(detail) => return Err(anyhow::anyhow!(detail)),
-                        Route::Cache => match &cache_unavailable {
-                            Some(reason) => {
-                                return Err(anyhow::anyhow!("the component cache is unavailable: {reason}"));
-                            }
-                            None => Arc::clone(&cache),
-                        },
-                    };
-                    connector.connect(&manager, &id)?
-                }
-            };
-            crate::loaded::record(&id);
-            Ok(transport)
-        });
+        let respawns = self.respawns(component_id);
+        let slot = ComponentSlot::lazy(
+            component_id,
+            expected,
+            self.init.clone(),
+            self.retry,
+            respawns,
+            move || {
+                let transport = match shared.take_connected(&id) {
+                    Some(transport) => transport,
+                    None => {
+                        anyhow::ensure!(
+                            shared.may_load(&id),
+                            "component `{id}` was not made available before the run was planned; loading never installs"
+                        );
+                        let manager = match stores.route(&id) {
+                            Route::Store(root) => Arc::clone(&root.manager),
+                            Route::Rejected(detail) => return Err(anyhow::anyhow!(detail)),
+                            Route::Cache => match &cache_unavailable {
+                                Some(reason) => {
+                                    return Err(anyhow::anyhow!("the component cache is unavailable: {reason}"));
+                                }
+                                None => Arc::clone(&cache),
+                            },
+                        };
+                        connector.connect(&manager, &id)?
+                    }
+                };
+                crate::loaded::record(&id);
+                Ok(transport)
+            },
+        );
         slots.insert(component_id.to_owned(), Arc::clone(&slot));
         Ok(slot)
+    }
+
+    /// Where a respawned sidecar of `component_id` can be noticed, when one is possible: the
+    /// component runs as a sidecar and the host allows respawns. `None` for an in-process component
+    /// and for a zero budget, so nothing is tracked and a call pays nothing.
+    fn respawns(&self, component_id: &str) -> Option<Respawns> {
+        if self.isolation.sidecar_restarts == 0 || !self.sidecars.contains(component_id) {
+            return None;
+        }
+        self.manager_for(component_id)
+            .ok()
+            .map(|manager| Respawns::new(manager, self.isolation.sidecar_restarts))
     }
 
     /// Return a failed component to unloaded, so its next use loads it again.

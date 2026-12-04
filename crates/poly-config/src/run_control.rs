@@ -96,6 +96,13 @@ impl RunControl {
         self
     }
 
+    /// The deadline this clone was given, if any. A host that starts a subprocess for the run
+    /// uses it to bound that process's own timeout (ADR 0100, ADR 0111).
+    #[must_use]
+    pub fn deadline(&self) -> Option<Instant> {
+        self.deadline
+    }
+
     /// Whether the run should stop, and why. Cancellation wins over the deadline. One atomic load
     /// when no deadline is set.
     ///

@@ -1,10 +1,11 @@
 //! One component's lazily established connection: load once, remember failure, register configs.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
 use std::time::Duration;
 
+use alef_component_runtime::ComponentManager;
 use anyhow::Context;
 use poly_component_protocol::{
     ConfigId, Describe, PROTOCOL_VERSION, Payload, Request, Response, WireBatchSupport, WireError, WireErrorKind,
@@ -15,6 +16,10 @@ use poly_engine_api::config::EngineConfig;
 use poly_engine_api::host_hooks::run_epoch;
 
 use crate::transport::ComponentTransport;
+
+/// How often a waiter for the session lock checks the run's control. The sidecar transport polls
+/// at the same interval (ADR 0100).
+const SESSION_POLL: Duration = Duration::from_millis(25);
 
 /// Settings sent to the component with [`Request::Init`].
 #[derive(Debug, Clone)]
@@ -87,6 +92,8 @@ pub struct ComponentSlot {
     expected: Option<Describe>,
     init: InitParams,
     retry: RetryPolicy,
+    /// The sidecar respawns of this component, when it can be respawned; see [`Session`].
+    respawns: Option<Respawns>,
     loader: Loader,
     state: Mutex<State>,
 }
@@ -104,12 +111,14 @@ impl ComponentSlot {
     /// A slot that runs `loader` on first use. When `expected` is set, the component's
     /// `describe()` must agree with it on the protocol and the engines (the index the host answered
     /// static questions from); the component version is not compared. `retry` bounds how often a
-    /// failed load is attempted.
+    /// failed load is attempted. `respawns` names where a sidecar of this component restarts, when
+    /// it can; see the per-connection session replay in this module.
     pub fn lazy(
         component_id: impl Into<String>,
         expected: Option<Describe>,
         init: InitParams,
         retry: RetryPolicy,
+        respawns: Option<Respawns>,
         loader: impl Fn() -> anyhow::Result<Arc<dyn ComponentTransport>> + Send + Sync + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
@@ -117,6 +126,7 @@ impl ComponentSlot {
             expected,
             init,
             retry,
+            respawns,
             loader: Box::new(loader),
             state: Mutex::new(State::Unloaded),
         })
@@ -129,7 +139,7 @@ impl ComponentSlot {
         init: InitParams,
         transport: Arc<dyn ComponentTransport>,
     ) -> Arc<Self> {
-        Self::lazy(component_id, expected, init, RetryPolicy::NONE, move || {
+        Self::lazy(component_id, expected, init, RetryPolicy::NONE, None, move || {
             Ok(Arc::clone(&transport))
         })
     }
@@ -142,6 +152,7 @@ impl ComponentSlot {
             expected: None,
             init: InitParams::default(),
             retry: RetryPolicy::NONE,
+            respawns: None,
             loader: Box::new(|| anyhow::bail!("component is unavailable")),
             state: Mutex::new(State::Failed(reason)),
         })
@@ -183,6 +194,10 @@ impl ComponentSlot {
             State::Failed(reason) => anyhow::bail!("{reason}"),
             State::Unloaded => {}
         }
+        // A stopped run starts no load, and the slot stays unloaded rather than remembering a
+        // failure that says nothing about the component: a later run on the same host must be able
+        // to load it (ADR 0106, ADR 0111).
+        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
         // The load, every attempt and the delay between them happen under the state lock, so a
         // second caller waits for this one's answer instead of starting a load of its own.
         let mut retried = 0;
@@ -240,15 +255,27 @@ impl ComponentSlot {
     fn load(&self) -> anyhow::Result<Connection> {
         let id = &self.component_id;
         let transport = (self.loader)().with_context(|| format!("failed to load component `{id}`"))?;
-        let connection = Connection::new(transport);
+        let session = self.respawns.clone().map(|respawns| {
+            let state = SessionState {
+                generation: respawns.manager.sidecar_restart_count(id).unwrap_or(0),
+                ..SessionState::default()
+            };
+            Session {
+                respawns,
+                component_id: id.clone(),
+                state: Mutex::new(state),
+            }
+        });
+        let connection = Connection::with_session(transport, session);
+        let request = Request::Init {
+            protocol: PROTOCOL_VERSION,
+            host_version: self.init.host_version.clone(),
+            threads: self.init.threads,
+            stack_size: self.init.stack_size,
+            max_log_level: self.init.max_log_level,
+        };
         let answer = connection
-            .send_plain(&Request::Init {
-                protocol: PROTOCOL_VERSION,
-                host_version: self.init.host_version.clone(),
-                threads: self.init.threads,
-                stack_size: self.init.stack_size,
-                max_log_level: self.init.max_log_level,
-            })
+            .initialise(&request)
             .with_context(|| format!("component `{id}` rejected Init"))?;
         let Payload::Init { protocol, .. } = answer else {
             anyhow::bail!("component `{id}` answered Init with an unexpected payload");
@@ -276,9 +303,74 @@ impl ComponentSlot {
     }
 }
 
+/// A component's sidecar respawns: the manager that restarts its child, and the budget the host
+/// allows. A connection replays its session through the manager and bounds its attempts by the
+/// budget, so a child that keeps dying fails the call instead of replaying forever.
+#[derive(Clone)]
+pub struct Respawns {
+    manager: Arc<ComponentManager>,
+    budget: u32,
+}
+
+impl Respawns {
+    /// `manager` restarts the component at most `budget` times in one host.
+    #[must_use]
+    pub fn new(manager: Arc<ComponentManager>, budget: u32) -> Self {
+        Self { manager, budget }
+    }
+}
+
+/// The session this connection built on its sidecar child, and the way it notices the child was
+/// replaced.
+///
+/// alef respawns a crashed child from the verified executable, but the new process has none of the
+/// [`Init`](Request::Init) and [`RegisterConfig`](Request::RegisterConfig) calls the old one had.
+/// Only the connection can replay them: alef's `SidecarSessionSetup` is manager-wide and receives
+/// no component id, so one setup for a host would replay a component's `Init` into every other
+/// component's child (`Init was already called`). A per-connection session is also bounded by the
+/// connection's own registrations. Armed only for a sidecar whose host allows respawns.
+struct Session {
+    respawns: Respawns,
+    component_id: String,
+    state: Mutex<SessionState>,
+}
+
+#[derive(Default)]
+struct SessionState {
+    /// The child the session was last completed on, as [`Session::landed`] attributes it.
+    generation: u32,
+    init: Option<Vec<u8>>,
+    configs: BTreeMap<ConfigId, Vec<u8>>,
+    /// A replay that has not finished on one child, and how far it got. An interrupted replay (a
+    /// stop, a transport failure) resumes from here instead of sending `Init` to a child that
+    /// already accepted it.
+    partial: Option<PartialReplay>,
+}
+
+/// How far a replay got on one child.
+#[derive(Clone)]
+struct PartialReplay {
+    generation: u32,
+    initialised: bool,
+    configs: BTreeSet<ConfigId>,
+}
+
+impl Session {
+    /// The child a request reaches: the generation observed *after* its exchange. alef respawns a
+    /// dead child before it dispatches the request that found it dead, so a request that triggers a
+    /// respawn is answered by the new child and the counter already reports it.
+    fn landed(&self) -> u32 {
+        self.respawns
+            .manager
+            .sidecar_restart_count(&self.component_id)
+            .unwrap_or(0)
+    }
+}
+
 /// An initialised connection: the transport plus the configs registered on it.
 pub struct Connection {
     transport: Arc<dyn ComponentTransport>,
+    session: Option<Session>,
     configs: RwLock<Configs>,
     /// `BatchSupport` answers per engine and config fingerprint (see [`Connection::batch_support`]).
     batch_support: RwLock<HashMap<(&'static str, [u8; 32]), WireBatchSupport>>,
@@ -286,10 +378,12 @@ pub struct Connection {
     announced_run: AtomicU64,
     /// Serialises the announcement, so no request of a run overtakes it.
     announcing: Mutex<()>,
+    /// Ids handed to this child. The protocol treats an id as opaque, so a per-connection space is
+    /// enough: no two connections of one host share a child.
+    next_config_id: AtomicU32,
 }
 
 struct Configs {
-    next: ConfigId,
     ids: HashMap<[u8; 32], ConfigId>,
 }
 
@@ -299,18 +393,26 @@ enum CallFailure {
 }
 
 impl Connection {
-    fn new(transport: Arc<dyn ComponentTransport>) -> Self {
+    fn with_session(transport: Arc<dyn ComponentTransport>, session: Option<Session>) -> Self {
         Self {
             transport,
-            configs: RwLock::new(Configs {
-                next: 1,
-                ids: HashMap::new(),
-            }),
+            session,
+            configs: RwLock::new(Configs { ids: HashMap::new() }),
             batch_support: RwLock::new(HashMap::new()),
             // A component loaded in this run has memoised nothing from an earlier one.
             announced_run: AtomicU64::new(run_epoch()),
             announcing: Mutex::new(()),
+            next_config_id: AtomicU32::new(1),
         }
+    }
+
+    /// Whether the run this connection serves should stop.
+    ///
+    /// The answer comes from the [`RunContext`](poly_config::RunContext) pinned on the calling
+    /// thread, never from the host: a host may serve many runs (ADR 0106), and a cancellation
+    /// kept on the host would fail every later run on it.
+    fn check_stopped(&self) -> anyhow::Result<()> {
+        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)
     }
 
     /// Announce the host's current run to the component, once, before the run's first request.
@@ -326,8 +428,8 @@ impl Connection {
     /// could reach, and that is no reason to fail the run.
     fn enter_run(&self) -> anyhow::Result<()> {
         // A stopped run starts no further component call; one already in flight is bounded by the
-        // sidecar timeout (ADR 0100).
-        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
+        // sidecar timeout (ADR 0100), or abandoned by the sidecar transport's control check.
+        self.check_stopped()?;
         let current = run_epoch();
         if self.announced_run.load(Ordering::Acquire) == current {
             return Ok(());
@@ -353,28 +455,199 @@ impl Connection {
     fn send(&self, request: &Request, body: &[u8]) -> Result<Payload, CallFailure> {
         // A stop observed between calls must not dispatch another request (registration, the
         // engine call, the retry or the run announcement); one already in flight is bounded by the
-        // sidecar timeout. The check runs before dispatch, so the in-flight rule is unchanged.
-        poly_config::run_context::check_stopped()
-            .map_err(|stopped| CallFailure::Transport(anyhow::Error::new(stopped)))?;
-        let header = encode_request(request).map_err(|e| CallFailure::Transport(e.into()))?;
-        let bytes = self.transport.call(&header, body).map_err(|e| {
-            CallFailure::Transport(e.context(format!("component call {} failed", request.variant_name())))
-        })?;
-        let response: Response = decode_response(&bytes).map_err(|e| {
-            CallFailure::Transport(anyhow::Error::new(e).context(format!(
-                "component answered {} with a malformed response",
-                request.variant_name()
-            )))
+        // sidecar timeout or abandoned by the transport. The check runs before dispatch.
+        self.check_stopped().map_err(CallFailure::Transport)?;
+        let header = encode_request(request).map_err(|error| CallFailure::Transport(error.into()))?;
+        let name = request.variant_name();
+        let mut replayed = false;
+        loop {
+            self.replay_session().map_err(CallFailure::Transport)?;
+            let before = self.generation();
+            let answer = self.exchange(&header, body, name);
+            // The child that answered is the one the counter reports now (see [`Session::landed`]).
+            let landed = self.generation();
+            if answer.is_ok() {
+                // An answer is the answer to this request, whatever happened to the child after it
+                // was produced, so a successful call is never repeated.
+                self.remember_config(request, &header).map_err(CallFailure::Transport)?;
+                return answer;
+            }
+            if replayed || landed == before {
+                return answer;
+            }
+            // The failure came from a child that replaced the one this connection initialised.
+            // Replay this connection's session and ask once more: the requests reached here are
+            // pure (a lint, a format, a config registration), so a second delivery is safe and only
+            // the first attempt's failure is lost.
+            replayed = true;
+        }
+    }
+
+    /// The session's first call, dispatched only once: [`load`](ComponentSlot::load) sends it
+    /// before the connection is shared, and `send` never carries `Init`.
+    ///
+    /// The transport does not abandon it when the run stops (see
+    /// [`ComponentTransport::initialise`]), so a stopped load cannot leave a child that accepted
+    /// `Init` behind: the call either completes and is recorded, or it fails on a transport that
+    /// did not deliver.
+    fn initialise(&self, request: &Request) -> anyhow::Result<Payload> {
+        let header = encode_request(request).context("encoding the Init request")?;
+        let bytes = self
+            .transport
+            .initialise(&header, &[])
+            .context("component call Init failed")?;
+        let payload = self.decode(&bytes, "Init").map_err(failure_to_anyhow)?;
+        if let Some(session) = &self.session {
+            let mut state = session.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.init = Some(header);
+            state.generation = session.landed();
+        }
+        Ok(payload)
+    }
+
+    /// One request on the transport, with no session bookkeeping: the callers decide what a
+    /// respawned child or a failed call means.
+    fn exchange(&self, header: &[u8], body: &[u8], name: &str) -> Result<Payload, CallFailure> {
+        let bytes = self
+            .transport
+            .call(header, body)
+            .map_err(|error| CallFailure::Transport(error.context(format!("component call {name} failed"))))?;
+        self.decode(&bytes, name)
+    }
+
+    /// Decode a transport answer, emitting the component's logs.
+    fn decode(&self, bytes: &[u8], name: &str) -> Result<Payload, CallFailure> {
+        let response: Response = decode_response(bytes).map_err(|error| {
+            CallFailure::Transport(
+                anyhow::Error::new(error).context(format!("component answered {name} with a malformed response")),
+            )
         })?;
         emit_logs(&response.logs);
         response.result.map_err(CallFailure::Wire)
     }
 
-    fn send_plain(&self, request: &Request) -> anyhow::Result<Payload> {
-        self.send(request, &[]).map_err(|failure| match failure {
-            CallFailure::Wire(error) => wire_error_to_anyhow("component", error),
-            CallFailure::Transport(error) => error,
-        })
+    /// The child this connection's session was last brought up to date with. Always `0` when no
+    /// session is armed, so nothing looks respawned.
+    fn generation(&self) -> u32 {
+        self.session.as_ref().map_or(0, Session::landed)
+    }
+
+    /// Wait for the session lock while the run can still make progress.
+    ///
+    /// A replay holds the lock across its calls to the child, which can take as long as the sidecar
+    /// timeout; a waiter that belongs to a stopped run must answer its own control instead of
+    /// blocking on it.
+    fn lock_session<'a>(&self, session: &'a Session) -> anyhow::Result<MutexGuard<'a, SessionState>> {
+        loop {
+            match session.state.try_lock() {
+                Ok(state) => return Ok(state),
+                Err(TryLockError::Poisoned(poisoned)) => return Ok(poisoned.into_inner()),
+                Err(TryLockError::WouldBlock) => {
+                    self.check_stopped()?;
+                    std::thread::sleep(SESSION_POLL);
+                }
+            }
+        }
+    }
+
+    /// Replay this connection's own `Init` and configs on the child alef started in place of the
+    /// one they were built on, once per child.
+    ///
+    /// A request is dispatched after the respawn alef runs when it finds the child dead, so the
+    /// child that answers it is the one [`Session::landed`] reports: the session is valid for that
+    /// generation, never for one sampled before the exchanges. If a later exchange lands on a
+    /// different child, the `Init` went to one that is gone and the replay starts over on the new
+    /// one. What a child already acknowledged is recorded as it happens, so a replay that a stop or
+    /// a failure interrupts resumes on the same child instead of sending `Init` again. The restart
+    /// budget bounds the rounds, so a child that keeps dying fails the call.
+    fn replay_session(&self) -> anyhow::Result<()> {
+        let Some(session) = &self.session else {
+            return Ok(());
+        };
+        // The lock is held across the calls on purpose: a second worker that saw the same respawn
+        // waits here and then finds the session already replayed.
+        let mut state = self.lock_session(session)?;
+        let Some(init) = state.init.clone() else {
+            // No session yet: the first `Init` of this connection is still to come.
+            state.generation = session.landed();
+            return Ok(());
+        };
+        for _ in 0..=session.respawns.budget {
+            if state.generation == session.landed() {
+                state.partial = None;
+                return Ok(());
+            }
+            // Resume on the same child when a previous replay was interrupted after it accepted
+            // something; a different child starts from `Init`.
+            if state
+                .partial
+                .as_ref()
+                .is_none_or(|partial| partial.generation != session.landed())
+            {
+                state.partial = Some(PartialReplay {
+                    generation: session.landed(),
+                    initialised: false,
+                    configs: BTreeSet::new(),
+                });
+            }
+            let mut partial = state.partial.clone().expect("a partial replay was just installed");
+            if !partial.initialised {
+                let answer = self.exchange(&init, &[], "Init").map_err(failure_to_anyhow)?;
+                anyhow::ensure!(
+                    matches!(answer, Payload::Init { .. }),
+                    "component answered a replayed Init with an unexpected payload"
+                );
+                // The child that answered is the one the call reached, even when the call
+                // triggered its respawn.
+                partial.generation = session.landed();
+                partial.initialised = true;
+                state.partial = Some(partial.clone());
+            }
+            let pending: Vec<(ConfigId, Vec<u8>)> = state
+                .configs
+                .iter()
+                .filter(|(id, _)| !partial.configs.contains(*id))
+                .map(|(id, header)| (*id, header.clone()))
+                .collect();
+            let mut replaced = false;
+            for (id, header) in pending {
+                let answer = self
+                    .exchange(&header, &[], "RegisterConfig")
+                    .map_err(failure_to_anyhow)?;
+                anyhow::ensure!(
+                    matches!(answer, Payload::Ok),
+                    "component answered a replayed RegisterConfig with an unexpected payload"
+                );
+                if session.landed() != partial.generation {
+                    replaced = true;
+                    break;
+                }
+                partial.configs.insert(id);
+                state.partial = Some(partial.clone());
+            }
+            if !replaced {
+                state.generation = partial.generation;
+                state.partial = None;
+                return Ok(());
+            }
+            // A config reached a child that replaced the one the `Init` went to: replay from the
+            // top on the child that answered it.
+            state.partial = None;
+        }
+        anyhow::bail!(
+            "component `{}` kept restarting while its session was replayed",
+            session.component_id
+        )
+    }
+
+    /// Keep the request a respawned child must receive again: an accepted `RegisterConfig`. Other
+    /// requests build on it, so they are not recorded — and an ordinary call takes no lock here.
+    fn remember_config(&self, request: &Request, header: &[u8]) -> anyhow::Result<()> {
+        let (Some(session), Request::RegisterConfig { id, .. }) = (&self.session, request) else {
+            return Ok(());
+        };
+        self.lock_session(session)?.configs.insert(*id, header.to_vec());
+        Ok(())
     }
 
     fn config_id(&self, fingerprint: [u8; 32], cfg: &EngineConfig) -> anyhow::Result<ConfigId> {
@@ -392,7 +665,7 @@ impl Connection {
         if let Some(id) = configs.ids.get(&fingerprint) {
             return Ok(*id);
         }
-        let id = configs.next;
+        let id = self.next_config_id.fetch_add(1, Ordering::Relaxed);
         let request = Request::RegisterConfig {
             id,
             config: engine_config_to_wire(cfg),
@@ -403,16 +676,24 @@ impl Connection {
             Err(CallFailure::Wire(error)) => return Err(wire_error_to_anyhow("component", error)),
             Err(CallFailure::Transport(error)) => return Err(error),
         }
-        configs.next += 1;
         configs.ids.insert(fingerprint, id);
         Ok(id)
     }
 
-    fn forget_config(&self, fingerprint: [u8; 32], id: ConfigId) {
+    fn forget_config(&self, fingerprint: [u8; 32], id: ConfigId) -> anyhow::Result<()> {
         let mut configs = self.configs.write().unwrap_or_else(PoisonError::into_inner);
         if configs.ids.get(&fingerprint) == Some(&id) {
             configs.ids.remove(&fingerprint);
+            // The child rejected the id, so a replay must not send it again.
+            if let Some(session) = &self.session {
+                let mut state = self.lock_session(session)?;
+                state.configs.remove(&id);
+                if let Some(partial) = state.partial.as_mut() {
+                    partial.configs.remove(&id);
+                }
+            }
         }
+        Ok(())
     }
 
     /// A request that names a registered config.
@@ -444,7 +725,7 @@ impl Connection {
                 Ok(payload) => return Ok(payload),
                 Err(CallFailure::Wire(error)) if error.kind == WireErrorKind::UnknownConfig && !retried => {
                     retried = true;
-                    self.forget_config(fingerprint, id);
+                    self.forget_config(fingerprint, id)?;
                 }
                 Err(CallFailure::Wire(error)) => return Err(wire_error_to_anyhow(engine, error)),
                 Err(CallFailure::Transport(error)) => return Err(error),
@@ -498,6 +779,15 @@ impl Connection {
             CallFailure::Wire(error) => wire_error_to_anyhow(engine, error),
             CallFailure::Transport(error) => error,
         })
+    }
+}
+
+/// Map a failed call to an `anyhow` error, for the paths that have no caller to hand a
+/// [`CallFailure`] to.
+fn failure_to_anyhow(failure: CallFailure) -> anyhow::Error {
+    match failure {
+        CallFailure::Wire(error) => wire_error_to_anyhow("component", error),
+        CallFailure::Transport(error) => error,
     }
 }
 

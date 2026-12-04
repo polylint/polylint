@@ -20,7 +20,7 @@ use poly_component_protocol::{
 };
 use poly_config::RunContext;
 use poly_config::trust::TrustMode;
-use poly_config::v2::{ComponentInstallPolicy, ComponentsConfig, OnMissing};
+use poly_config::v2::{ComponentInstallPolicy, ComponentsConfig, Isolation, OnMissing};
 use poly_core::components::RunContextComponentsExt;
 use poly_core::report::{FormatDocument, LintDocument};
 use poly_core::{Config, RunOptions, is_withdrawal_reason};
@@ -443,6 +443,38 @@ fn on_missing_skip_keeps_the_skip_and_stops_blocking() {
     assert_eq!(run.components.missing.len(), 1);
     assert_eq!(run.skipped.len(), 1, "still counted, so --deny-skips exits 2");
     assert_eq!(run.skipped[0].reason, "component not installed: demo (offline)");
+}
+
+#[test]
+fn a_component_without_an_executable_form_is_reported_through_on_missing() {
+    let cache = tempfile::tempdir().unwrap();
+    let mut options = HostOptions::new(lock(), PathBuf::from(cache.path()));
+    options.allow_unsigned = true;
+    options.target = Some(TARGET.into());
+    options.gate_loads = true;
+    options.isolation.mode = Isolation::Process;
+    let connector = Arc::new(Connector {
+        connects: AtomicUsize::new(0),
+        mode: Mode::Works,
+    });
+    let host = ComponentHost::new(options).unwrap().with_connector(connector.clone());
+    let dir = project();
+    let config = config(ComponentInstallPolicy::Auto, OnMissing::Skip);
+    let run = lint(dir.path(), &config, &inject(host, index()));
+    assert_eq!(
+        connector.connects.load(Ordering::SeqCst),
+        0,
+        "a component with no executable form is never connected"
+    );
+    assert_eq!(run.components.missing[0].kind, "no_executable_form");
+    assert!(!run.components.missing[0].blocking);
+    assert_eq!(run.checked, 0);
+    assert_eq!(run.skipped.len(), 1);
+    assert!(
+        run.skipped[0].reason.contains("no executable form"),
+        "{:?}",
+        run.skipped[0].reason
+    );
 }
 
 #[test]

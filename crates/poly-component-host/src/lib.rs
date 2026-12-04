@@ -49,5 +49,5 @@ pub use ensure::{Availability, Unavailable, UnavailableKind};
 pub use host::{ComponentHost, HostOptions, ServingRoot};
 pub use integrity::CacheCheck;
 pub use loaded::loaded_components;
-pub use slot::{ComponentSlot, Connection, InitParams, RetryPolicy, SlotStatus, wire_error_to_anyhow};
+pub use slot::{ComponentSlot, Connection, InitParams, Respawns, RetryPolicy, SlotStatus, wire_error_to_anyhow};
 pub use transport::{AlefConnector, ComponentTransport, TransportConnector};

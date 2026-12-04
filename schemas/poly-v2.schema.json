@@ -31,7 +31,10 @@
         "enable": "auto",
         "disable": [],
         "install": "auto",
-        "on_missing": "fail"
+        "on_missing": "fail",
+        "isolation": "in-process",
+        "isolation_overrides": {},
+        "sidecar_restarts": 0
       }
     },
     "workspace": {
@@ -174,6 +177,26 @@
           "description": "What to do when a needed component is unavailable. Defaults to `\"fail\"`.",
           "$ref": "#/$defs/OnMissing",
           "default": "fail"
+        },
+        "isolation": {
+          "description": "How a component runs: `\"in-process\"` (default) or `\"process\"`.",
+          "$ref": "#/$defs/ComponentIsolationMode",
+          "default": "in-process"
+        },
+        "isolation_overrides": {
+          "description": "Per-component overrides of `isolation`, keyed by component name.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ComponentIsolationMode"
+          },
+          "default": {}
+        },
+        "sidecar_restarts": {
+          "description": "How many times a crashed or hung sidecar child may be respawned in one host.\nDefaults to `0`, which keeps the first failure for the host's life.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "default": 0
         }
       },
       "additionalProperties": false
@@ -219,6 +242,21 @@
           "description": "Skip the files the component would have handled and report the skip.",
           "type": "string",
           "const": "skip"
+        }
+      ]
+    },
+    "ComponentIsolationMode": {
+      "description": "How a component's code runs: inside the poly process (the default), or in a child process.\n\nA dylib component has no executable form, so `process` reports it through `on_missing` rather\nthan loading it in-process; a sidecar component (`kind = \"sidecar\"`) is an executable and runs\nas a child in either mode (ADR 0045, ADR 0111).",
+      "oneOf": [
+        {
+          "description": "Load the component's library into the poly process (today's default).",
+          "type": "string",
+          "const": "in-process"
+        },
+        {
+          "description": "Run the component's executable form as a child process, talking alef's framed stdio.",
+          "type": "string",
+          "const": "process"
         }
       ]
     },

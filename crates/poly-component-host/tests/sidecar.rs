@@ -201,7 +201,7 @@ fn an_oversize_file_never_reaches_the_sidecar_even_when_format_is_called_directl
 
 #[test]
 fn a_crash_mid_call_fails_that_call_and_every_later_one() {
-    let fixture = scripted("crash_at_3", PROTOCOL_VERSION, Duration::from_secs(10), None);
+    let fixture = scripted("crash_on_call", PROTOCOL_VERSION, Duration::from_secs(10), None);
     let first = format!("{:#}", formatted(&fixture.engine).unwrap_err());
     assert!(first.contains("Format failed"), "{first}");
     let second = format!("{:#}", formatted(&fixture.engine).unwrap_err());
@@ -213,7 +213,7 @@ fn a_crash_mid_call_fails_that_call_and_every_later_one() {
 
 #[test]
 fn a_hanging_call_times_out_and_stops_the_sidecar() {
-    let fixture = scripted("hang_at_3", PROTOCOL_VERSION, Duration::from_millis(500), None);
+    let fixture = scripted("hang_on_call", PROTOCOL_VERSION, Duration::from_millis(500), None);
     let start = Instant::now();
     let error = format!("{:#}", formatted(&fixture.engine).unwrap_err());
     assert!(
@@ -230,7 +230,7 @@ fn a_hanging_call_times_out_and_stops_the_sidecar() {
 
 #[test]
 fn a_status_error_is_reported_and_the_sidecar_stays_usable() {
-    let fixture = scripted("status_error_at_3", PROTOCOL_VERSION, Duration::from_secs(10), None);
+    let fixture = scripted("status_error_on_call", PROTOCOL_VERSION, Duration::from_secs(10), None);
     let error = format!("{:#}", formatted(&fixture.engine).unwrap_err());
     assert!(error.contains("producer failed"), "{error}");
     assert_eq!(formatted(&fixture.engine).unwrap(), "FORMATTED");
@@ -238,7 +238,7 @@ fn a_status_error_is_reported_and_the_sidecar_stays_usable() {
 
 #[test]
 fn an_undecodable_response_is_a_call_error_and_the_sidecar_stays_usable() {
-    let fixture = scripted("garbage_at_3", PROTOCOL_VERSION, Duration::from_secs(10), None);
+    let fixture = scripted("garbage_on_call", PROTOCOL_VERSION, Duration::from_secs(10), None);
     let error = format!("{:#}", formatted(&fixture.engine).unwrap_err());
     assert!(error.contains("malformed response"), "{error}");
     assert_eq!(formatted(&fixture.engine).unwrap(), "FORMATTED");

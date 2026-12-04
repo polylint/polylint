@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use poly_config::v2::{
-    ComponentInstallPolicy, ComponentsConfig, Enable, OnMissing, PolyConfigV2, RESERVED_ENGINE_KEYS, RunMode, V1Marker,
-    V2_TOP_LEVEL_KEYS, config_schema_v2, detect_v1, v1_error,
+    ComponentInstallPolicy, ComponentIsolation, ComponentsConfig, Enable, Isolation, OnMissing, PolyConfigV2,
+    RESERVED_ENGINE_KEYS, RunMode, V1Marker, V2_TOP_LEVEL_KEYS, config_schema_v2, detect_v1, v1_error,
 };
 
 const EPIC_EXAMPLE: &str = r#"
@@ -111,6 +111,9 @@ fn should_round_trip_the_components_defaults() {
         install: ComponentInstallPolicy::Never,
         on_missing: OnMissing::Skip,
         disable: vec!["ruby".into()],
+        isolation: Isolation::Process,
+        isolation_overrides: [("sh".to_owned(), Isolation::InProcess)].into(),
+        sidecar_restarts: 2,
     };
     let back: ComponentsConfig = toml::from_str(&toml::to_string(&listed).expect("serializes")).expect("re-parses");
     assert_eq!(back, listed);
@@ -119,6 +122,29 @@ fn should_round_trip_the_components_defaults() {
 #[test]
 fn should_reject_a_bad_components_enable_word() {
     assert!(toml::from_str::<ComponentsConfig>("enable = \"everything\"\n").is_err());
+}
+
+#[test]
+fn should_read_the_isolation_settings() {
+    let config: ComponentsConfig =
+        toml::from_str("isolation = \"process\"\nsidecar_restarts = 1\n[isolation_overrides]\nsh = \"in-process\"\n")
+            .expect("valid isolation settings");
+    assert_eq!(config.isolation, Isolation::Process);
+    assert_eq!(config.sidecar_restarts, 1);
+    assert_eq!(config.isolation_overrides["sh"], Isolation::InProcess);
+    let policy = ComponentIsolation::of(&config);
+    assert_eq!(policy.for_component("sh"), Isolation::InProcess);
+    assert_eq!(policy.for_component("python"), Isolation::Process);
+    assert!(!policy.is_default());
+}
+
+#[test]
+fn should_reject_an_unknown_isolation_word() {
+    let error = toml::from_str::<ComponentsConfig>("isolation = \"sidecar\"\n").unwrap_err();
+    assert!(
+        error.to_string().contains("expected \"in-process\" or \"process\""),
+        "{error}"
+    );
 }
 
 #[test]

@@ -136,6 +136,54 @@ typos is its own component and is off unless you turn it on:
 enabled = true
 ```
 
+## Process isolation
+
+By default a native component is a dynamic library loaded into the poly process. That is the right
+trade for the CLI, where a crash ends one short run. A long-running host (`poly mcp`, an editor
+integration, a program embedding polylint) can ask for a child process instead:
+
+```toml
+[components]
+isolation = "process"        # "in-process" (default) | "process"
+sidecar_restarts = 1         # respawns after a crash; default 0
+
+[components.isolation_overrides]
+sh = "in-process"            # per-component override; keys are component names
+```
+
+| Key | Effect |
+| --- | --- |
+| `isolation` | `"in-process"` loads the component's library into poly (today's default). `"process"` runs the component's executable form through the same framed-stdio transport the `sh` and `go` sidecars use. |
+| `isolation_overrides` | A per-component mode, keyed by component name. An unknown name is a config error. A component listed here wins over `isolation`. |
+| `sidecar_restarts` | How many times a crashed or hung child may be respawned in one host. A connection replays its own `Init` and registered configs on the new child, and the request that found it respawned is retried once. `0` keeps the first failure for the host's life. |
+
+A process-isolated child that aborts fails only the files in flight: the call is an error, later
+files are served by a respawn within the budget, and other components, hosts and concurrent runs
+keep going. Past the budget the component stays stopped and later calls report the stopped
+connection. A run that is cancelled or reaches its deadline stops a blocked call instead of waiting
+for the per-call deadline (30 s by default); a child still hung after the stop is killed within
+that per-call deadline, since alef exposes no kill handle.
+
+<Aside type="caution" title="No in-tree Rust engine has an executable form yet">
+    Under `isolation = "process"` a component whose index entry is a dylib — every Rust engine
+    today — is reported as `no_executable_form` through `on_missing`; it is never silently loaded
+    in-process. With the default `on_missing = "fail"` that fails the run; `on_missing = "skip"`
+    skips its files. The `sh` and `go` sidecars already run as processes in either mode and are
+    unaffected. Executable forms of the Rust engines are a build-tooling question tracked
+    separately, so today `process` is useful for a host that runs sidecar components and is
+    preparing for that; test it against a sidecar.
+</Aside>
+
+Isolation is not free. One child serializes calls and inflates payloads: the framed transport is
+one process per component, and every call pays its framing in both directions (#189, #190).
+Use it for large trees or a long-lived host once the transport has per-component child pools and a
+compact envelope, not as the default. An `in-process` run is unchanged and pays none of this.
+
+Isolation is **crash containment, not a security sandbox**. The child runs as your user with full
+filesystem and network access, in its component cache directory, with only a filtered environment.
+There is no uid, namespace, seccomp, landlock or rlimit boundary, so it is not a way to run a
+component you do not trust.
+
 ## When downloads happen
 
 Only these commands may use the network for components:
