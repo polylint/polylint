@@ -26,7 +26,7 @@ core = ["polylint-sdk/core"]
 [dependencies]
 poly-frontend-api.workspace = true
 poly-host-services.workspace = true
-polylint-sdk = { workspace = true, default-features = false }
+polylint-sdk.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 tower.workspace = true
 tracing.workspace = true
