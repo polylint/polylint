@@ -39,7 +39,7 @@ use crate::text::{self, Mapped};
 
 /// Cache-key identity: the `harper-core` version plus a marker for this backend's own mapping and
 /// rule-selection logic. Bump when the crate moves or either changes.
-const VERSION: &str = "harper-core-3.2.0+comments1+select1+stable1";
+const VERSION: &str = "harper-core-3.2.0+comments1+select1+stable2";
 
 /// Files at least this large are generated or bundled content, not prose worth reading.
 const MAX_BYTES: usize = 1 << 20;
@@ -203,7 +203,8 @@ fn to_diagnostic(index: &LineIndex<'_>, finding: &Finding, start: usize, end: us
     let (start_line, start_col) = index.line_col(start);
     let (end_line, end_col) = index.line_col(end);
     let description = sorted_suggestions(finding.lint.suggestions.iter().map(ToString::to_string));
-    Diagnostic::new("harper", Severity::Warning, finding.lint.message.clone())
+    let message = canonical_message(&finding.lint.message, &description);
+    Diagnostic::new("harper", Severity::Warning, message)
         .with_code(finding.rule.clone())
         .with_description((!description.is_empty()).then(|| description.join("; ")))
         .with_span(Span {
@@ -213,6 +214,29 @@ fn to_diagnostic(index: &LineIndex<'_>, finding: &Finding, start: usize, end: us
             end_col,
         })
         .with_metadata([("kind".to_owned(), finding.lint.lint_kind.to_string())].into())
+}
+
+/// The message with any list of quoted alternatives in a deterministic order.
+///
+/// Harper builds some messages, notably the irregular-form rule, from a `HashSet`, so the same
+/// finding reads "'frozen' or 'froze'" in one process and "'froze' or 'frozen'" in the next. The
+/// message is part of the report and of the cache key, so it has to be stable; the alternatives
+/// are rebuilt from the already-sorted suggestions.
+fn canonical_message(message: &str, suggestions: &[String]) -> String {
+    const PREFIX: &str = "Use the irregular form ";
+    const SEPARATOR: &str = " instead of '";
+    let Some(rest) = message.strip_prefix(PREFIX) else {
+        return message.to_owned();
+    };
+    let Some(index) = rest.find(SEPARATOR) else {
+        return message.to_owned();
+    };
+    let quoted = suggestions
+        .iter()
+        .map(|s| format!("'{s}'"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    format!("{PREFIX}{quoted}{}", &rest[index..])
 }
 
 /// The suggestions in a deterministic order, without repeats.
@@ -314,6 +338,19 @@ mod tests {
             &selection(&["repeated_words"], &[], &[])
         ));
         assert!(!selected("AnA", true, &selection(&[], &[], &["an_a"])));
+    }
+
+    #[test]
+    fn an_irregular_form_message_lists_its_alternatives_in_order() {
+        let suggestions = vec!["froze".to_owned(), "frozen".to_owned()];
+        assert_eq!(
+            canonical_message(
+                "Use the irregular form 'frozen' or 'froze' instead of 'freezed'",
+                &suggestions
+            ),
+            "Use the irregular form 'froze' or 'frozen' instead of 'freezed'"
+        );
+        assert_eq!(canonical_message("Repeated word", &suggestions), "Repeated word");
     }
 
     #[test]
