@@ -5,3 +5,9 @@ baseline = "v1.22.0"
 [overrides."github:xberg-io/alef"]
 version = "0.133.1"
 reason = "must match the alef-component-abi/runtime =0.133.1 crates the component ABI is built on"
+
+# The root, npm-package, website and .opencode package.json files all declare
+# `packageManager: pnpm@12.26.0`; the baseline still carries 12.21.0.
+[overrides.pnpm]
+version = "12.26.0"
+reason = "every package.json pins packageManager pnpm@12.26.0; the baseline still carries 12.21.0"
