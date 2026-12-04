@@ -36,6 +36,9 @@ fn stamped(dir: &Path, name: &str, text: &str, diagnostics: Vec<Diagnostic>) -> 
     results.remove(0).diagnostics
 }
 
+// `/home/...` is not an absolute path on Windows, so these inputs cannot be made
+// platform-neutral without changing what the test asserts.
+#[cfg(unix)]
 #[test]
 fn a_target_outside_the_root_is_relative_to_it_with_parent_components() {
     assert_eq!(
@@ -51,6 +54,9 @@ fn a_target_outside_the_root_is_relative_to_it_with_parent_components() {
     );
 }
 
+// `/home/...` is not an absolute path on Windows, so these inputs cannot be made
+// platform-neutral without changing what the test asserts.
+#[cfg(unix)]
 #[test]
 fn equivalent_run_root_spellings_agree_on_the_relative_path() {
     let project = Path::new("/work/project/a.py");

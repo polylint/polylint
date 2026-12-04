@@ -256,6 +256,8 @@ fn a_rule_reports_the_most_severe_level_seen() {
     assert_eq!(rule["properties"]["severity"], "error");
 }
 
+// The cases are POSIX absolute paths, which Windows does not treat as absolute.
+#[cfg(unix)]
 #[test]
 fn an_absolute_path_outside_the_root_keeps_every_component() {
     let cases = [
