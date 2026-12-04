@@ -9,9 +9,10 @@ use std::ffi::OsString;
 use std::process::ExitCode;
 
 use crate::{
-    AdrArgs, CacheArgs, ComponentsArgs, ConfigArgs, DoctorArgs, FetchArgs, FmtArgs, GlobalArgs, HooksArgs, LintArgs,
-    LockArgs, MetricsArgs, MigrateArgs, RulesArgs, TrustArgs, run_adr, run_cache, run_components, run_config,
-    run_doctor, run_fetch, run_fmt, run_hooks, run_lint, run_lock, run_metrics, run_migrate, run_rules, run_trust,
+    AdrArgs, BaselineArgs, CacheArgs, ComponentsArgs, ConfigArgs, DoctorArgs, FetchArgs, FmtArgs, GlobalArgs,
+    HooksArgs, LintArgs, LockArgs, MetricsArgs, MigrateArgs, RulesArgs, TrustArgs, run_adr, run_baseline, run_cache,
+    run_components, run_config, run_doctor, run_fetch, run_fmt, run_hooks, run_lint, run_lock, run_metrics,
+    run_migrate, run_rules, run_trust,
 };
 use clap::{Parser, Subcommand};
 
@@ -66,6 +67,8 @@ enum Command {
     Rules(RulesArgs),
     /// Maintain an ADR log with the bundled adrlint (lock / unlock / new).
     Adr(AdrArgs),
+    /// Record the findings a tree already has, so a gate can fail only on new ones (write).
+    Baseline(BaselineArgs),
     /// Inspect and manage downloadable engine components (list / status / install / sync / prune).
     #[command(alias = "component")]
     Components(ComponentsArgs),
@@ -100,6 +103,7 @@ impl Command {
                 | Self::Migrate(_)
                 | Self::Rules(_)
                 | Self::Adr(_)
+                | Self::Baseline(_)
                 | Self::Mcp(_)
         )
     }
@@ -219,6 +223,7 @@ pub fn main() -> ExitCode {
             crate::init_logging_with(debug);
             run_adr(args)
         }
+        Command::Baseline(args) => run_baseline(args),
         Command::Components(args) => {
             crate::init_logging_with(debug);
             run_components(args)

@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use poly_core::SkippedFile;
+use poly_core::{Diagnostic, LintResult};
+use poly_engine_api::engine::BaselineState;
 use poly_frontend_api::wire::InstallMode;
 
 use super::*;
@@ -188,4 +190,66 @@ fn the_reasons_name_each_crossed_gate_with_its_count() {
         gate(Severity::Info, None).widened_reasons([Severity::Info]),
         ["1 finding at or above info (--fail-on info)"]
     );
+}
+
+/// A one-file run holding `diagnostics`.
+fn lint_run(diagnostics: Vec<Diagnostic>) -> LintRun {
+    LintRun {
+        results: vec![LintResult {
+            path: PathBuf::from("a.py"),
+            diagnostics,
+            suppressed: Vec::new(),
+            fix_withheld_generated: false,
+            fixed: 0,
+            skipped: None,
+            error: None,
+            config: 0,
+            debug: None,
+        }],
+        errors: Vec::new(),
+        checked: 1,
+        skipped: Vec::new(),
+        suppressed: Vec::new(),
+        degraded: Vec::new(),
+        configs: Vec::new(),
+        discovery: Default::default(),
+        components: Default::default(),
+        timings: None,
+    }
+}
+
+#[test]
+fn a_new_warning_the_gate_fails_is_findings_in_the_document_too() {
+    let run = lint_run(vec![Diagnostic::new("typos", Severity::Warning, "a typo")]);
+    let warning_gate = gate(Severity::Warning, None);
+
+    assert_eq!(
+        Verdict::of_lint_new_only(&run, None, &warning_gate),
+        Verdict::Findings,
+        "the exit code counts a new warning past --fail-on warning"
+    );
+    let document = Verdict::document_of_lint_new_only(&run, None, &warning_gate);
+    assert_eq!(
+        document.status,
+        VerdictStatus::Findings,
+        "a document must not read clean for a run that exits 1"
+    );
+    assert!(document.findings);
+}
+
+#[test]
+fn an_existing_warning_alone_leaves_the_document_clean() {
+    let mut existing = Diagnostic::new("typos", Severity::Warning, "a known typo");
+    existing.baseline = Some(BaselineState::Existing);
+    let run = lint_run(vec![existing]);
+    let warning_gate = gate(Severity::Warning, None);
+
+    assert_eq!(
+        Verdict::of_lint_new_only(&run, None, &warning_gate),
+        Verdict::Clean,
+        "the baseline excuses the finding the run already recorded"
+    );
+    let document = Verdict::document_of_lint_new_only(&run, None, &warning_gate);
+    assert_eq!(document.status, VerdictStatus::Clean);
+    assert!(!document.findings);
 }

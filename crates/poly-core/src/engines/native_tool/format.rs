@@ -4,9 +4,11 @@
 use std::process::Command;
 
 use anyhow::Context;
+use poly_engine_api::declined::Declined;
 
 use crate::engine::{FormatOutput, SourceFile};
 
+use super::parse_decline;
 use super::spec::ToolSpec;
 
 /// Pipe `src.content` through the format binary described by `spec`
@@ -27,9 +29,13 @@ use super::spec::ToolSpec;
 /// Returns:
 /// - [`FormatOutput::Unchanged`] when the output equals the input byte-for-byte.
 /// - [`FormatOutput::Formatted(s)`] when the tool produced different output.
-/// - `Err` when the tool exits non-zero or is killed (a bad tool config and a
-///   syntax error in the source look alike), naming the tool's first stderr
-///   line, and on timeout. Reporting either as unchanged would pass a file no
+/// - A [`Declined`] error when the tool refused the *input* as unparseable, which
+///   the runner reports as a skipped file rather than a run error ([`super::parse_decline`]).
+///   Only a tool that exited on its own can decline; one killed by a signal is a run error.
+/// - `Err` when the tool exits non-zero for any other reason, or is killed. A bad
+///   tool config, a missing toolchain component and a crash must not be mistaken
+///   for a file that does not parse; the error names the tool's first stderr line.
+/// - `Err` on timeout. Reporting any of these as unchanged would pass a file no
 ///   formatter looked at.
 ///
 /// # Deadlock prevention
@@ -81,6 +87,17 @@ pub(crate) fn format_via_tool(
     )?;
 
     if !output.status.success() {
+        // Only a process that exited on its own gets parse-error classification: a tool killed by a
+        // signal may already have printed a position before it died, and a crash must stay a run
+        // error rather than become a skipped file.
+        if output.status.code().is_some()
+            && parse_decline::locates_piped_input(&String::from_utf8_lossy(&output.stderr))
+        {
+            return Err(anyhow::Error::new(Declined(format!(
+                "source does not parse as {}",
+                src.language.display_name()
+            ))));
+        }
         return Err(output.failure(format_binary));
     }
     if let Some(error) = output.stdin_error {
@@ -183,6 +200,76 @@ mod tests {
         assert!(!text.contains("more"), "only the first stderr line is quoted: {text}");
     }
 
+    /// A tool that locates an error in the piped input could not parse it; that is the same
+    /// decline `ruff` and `air` report, and the runner turns it into a named skip.
+    #[cfg(unix)]
+    #[test]
+    fn a_parse_error_in_the_piped_input_is_a_decline() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = crate::tool_run::fake_tool::script(
+            dir.path(),
+            "parsefmt",
+            "cat >/dev/null; echo 'error: expected expression' >&2; \
+             echo ' --> <stdin>:2:13' >&2; exit 1",
+        );
+        let binary: &'static str = Box::leak(tool.to_string_lossy().into_owned().into_boxed_str());
+        let err = super::format_via_tool(&spec_for(binary), &rust_source(), 4, false)
+            .expect_err("a parse failure is a decline, not output");
+        assert_eq!(
+            poly_engine_api::declined::Declined::reason(&err),
+            Some("source does not parse as Rust"),
+            "{err:#}"
+        );
+    }
+
+    /// The gofmt shape has no `error:` token, only `<standard input>:line:col`.
+    #[cfg(unix)]
+    #[test]
+    fn the_standard_input_position_is_also_a_decline() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = crate::tool_run::fake_tool::script(
+            dir.path(),
+            "goparsefmt",
+            "cat >/dev/null; echo '<standard input>:79:1: expected declaration, found ch' >&2; exit 2",
+        );
+        let binary: &'static str = Box::leak(tool.to_string_lossy().into_owned().into_boxed_str());
+        let source = crate::engine::SourceFile {
+            path: "test.go".into(),
+            language: crate::language::Language::Go,
+            content: "package main\n".into(),
+        };
+        let err = super::format_via_tool(&spec_for(binary), &source, 4, false).expect_err("a parse failure");
+        assert_eq!(
+            poly_engine_api::declined::Declined::reason(&err),
+            Some("source does not parse as Go"),
+            "{err:#}"
+        );
+    }
+
+    /// A toolchain that is not installed never looked at the file. Declining it as unparseable
+    /// would hide a broken environment behind a skip.
+    #[cfg(unix)]
+    #[test]
+    fn a_missing_toolchain_component_is_still_an_error() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = crate::tool_run::fake_tool::script(
+            dir.path(),
+            "nofmt",
+            "cat >/dev/null; echo \"error: 'rustfmt' is not installed for the toolchain 'nightly-2026-11-18'.\" >&2; exit 1",
+        );
+        let binary: &'static str = Box::leak(tool.to_string_lossy().into_owned().into_boxed_str());
+        let err = super::format_via_tool(&spec_for(binary), &rust_source(), 4, false)
+            .expect_err("a missing component is an environment failure");
+        assert!(
+            poly_engine_api::declined::Declined::reason(&err).is_none(),
+            "it must not be reported as a parse decline: {err:#}"
+        );
+        assert!(
+            format!("{err:#}").contains("not installed for the toolchain"),
+            "{err:#}"
+        );
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_signal_killed_tool_is_an_error() {
@@ -190,6 +277,27 @@ mod tests {
         let tool = crate::tool_run::fake_tool::script(dir.path(), "diefmt", "kill -9 $$");
         let binary: &'static str = Box::leak(tool.to_string_lossy().into_owned().into_boxed_str());
         let err = super::format_via_tool(&spec_for(binary), &rust_source(), 4, false).expect_err("signal is an error");
+        assert!(format!("{err:#}").contains("killed by a signal"), "{err:#}");
+    }
+
+    /// A crash is a run error even when it printed a position first: it never finished looking at
+    /// the file, so it cannot be the one saying the file does not parse.
+    #[cfg(unix)]
+    #[test]
+    fn a_signal_killed_tool_that_named_a_position_is_still_an_error() {
+        let dir = tempfile::tempdir().expect("dir");
+        let tool = crate::tool_run::fake_tool::script(
+            dir.path(),
+            "dieafterfmt",
+            "cat >/dev/null; echo ' --> <stdin>:2:13' >&2; kill -9 $$",
+        );
+        let binary: &'static str = Box::leak(tool.to_string_lossy().into_owned().into_boxed_str());
+        let err = super::format_via_tool(&spec_for(binary), &rust_source(), 4, false)
+            .expect_err("a kill is an error even with a position on stderr");
+        assert!(
+            poly_engine_api::declined::Declined::reason(&err).is_none(),
+            "a killed tool must not be reported as a parse decline: {err:#}"
+        );
         assert!(format!("{err:#}").contains("killed by a signal"), "{err:#}");
     }
 

@@ -433,8 +433,9 @@ pub struct LintRun {
 pub struct FormatRun {
     /// Per-file results, one per discovered file.
     pub results: Vec<FormatResult>,
-    /// Files whose formatter *errored* — a syntax error the engine could not
-    /// parse, an unreadable file, a bad engine config.
+    /// Files whose formatter *errored* — an unreadable file, a bad engine
+    /// config, or a tool that could not run. A file an engine cannot parse is a
+    /// skip, not one of these.
     ///
     /// These used to be logged at `warn` and dropped from the results, so the
     /// run reported `All formatted.` and exited 0 on a file it had failed to

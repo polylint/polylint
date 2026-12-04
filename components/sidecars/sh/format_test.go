@@ -11,11 +11,11 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// The golden files are the output of the host `shfmt -i <width>` (v3.14.1) on
+// The golden files are the output of the host `shfmt -i <width>` (v3.15.0) on
 // each fixture read from stdin, so these tests pin byte parity with the tool
 // the component replaces.
 func TestFormatMatchesShfmtGoldens(t *testing.T) {
-	fixtures := []string{"basic.sh", "bash_arrays.bash", "mksh.sh", "already.sh", "bats.bats", "crlf.sh"}
+	fixtures := []string{"basic.sh", "bash_arrays.bash", "mksh.sh", "already.sh", "bats.bats", "crlf.sh", "continuation.sh"}
 	for _, fixture := range fixtures {
 		for _, indent := range []uint{2, 4, 0} {
 			t.Run(fixture+"/i"+strconv.Itoa(int(indent)), func(t *testing.T) {
@@ -45,6 +45,36 @@ func TestFormatMatchesShfmtGoldens(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A formatter that is not idempotent makes poly's convergence loop rewrite a file on every
+// pass until it gives up with "formatting did not settle". shfmt 3.14.x re-indented the
+// escaped newline inside a quoted default value by another two spaces each pass; the
+// continuation.sh fixture is that construct reduced from kubernetes hack/lib/init.sh.
+func TestFormatIsIdempotent(t *testing.T) {
+	fixtures := []string{"basic.sh", "bash_arrays.bash", "mksh.sh", "already.sh", "bats.bats", "crlf.sh", "continuation.sh"}
+	for _, fixture := range fixtures {
+		t.Run(fixture, func(t *testing.T) {
+			src, err := os.ReadFile(filepath.Join("testdata", fixture)) //nolint:gosec // fixed fixture names
+			if err != nil {
+				t.Fatal(err)
+			}
+			first, changed, err := formatSource(fixture, src, formatOptions{indent: 2})
+			if err != nil {
+				t.Fatalf("first pass: %v", err)
+			}
+			if !changed {
+				first = string(src)
+			}
+			second, changed, err := formatSource(fixture, []byte(first), formatOptions{indent: 2})
+			if err != nil {
+				t.Fatalf("second pass: %v", err)
+			}
+			if changed {
+				t.Fatalf("a second pass changed the output again\nfirst:  %q\nsecond: %q", first, second)
+			}
+		})
 	}
 }
 

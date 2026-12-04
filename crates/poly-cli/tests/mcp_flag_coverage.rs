@@ -69,6 +69,14 @@ const COVERAGE: &[(&str, Coverage)] = &[
         "max-warnings",
         Excluded("an exit-code gate: over MCP a finding is a result, never `isError`"),
     ),
+    (
+        "baseline",
+        Excluded("CLI only: a baseline is a file on disk that the MCP tools do not read"),
+    ),
+    (
+        "baseline-fail-on",
+        Excluded("an exit-code gate: over MCP a finding is a result, never `isError`"),
+    ),
     ("timings", Excluded("stderr presentation only")),
     ("log-format", Excluded("stderr presentation only")),
     ("color", Excluded("presentation only")),

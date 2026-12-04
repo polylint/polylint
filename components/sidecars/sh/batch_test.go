@@ -15,8 +15,9 @@ type batchInput struct {
 	src  []byte
 }
 
-// outcome is a normalized member result: kind is "unchanged", "formatted" or
-// "err"; text is the formatted source or the error kind.
+// outcome is a normalized member result: kind is "unchanged", "formatted",
+// "declined" or "err"; text is the formatted source, the decline reason or the
+// error kind.
 type outcome struct{ kind, text string }
 
 func decodeOutput(t *testing.T, raw msgpack.RawMessage) outcome {
@@ -31,6 +32,9 @@ func decodeOutput(t *testing.T, raw msgpack.RawMessage) outcome {
 	var text map[string]string
 	if err := msgpack.Unmarshal(raw, &text); err != nil {
 		t.Fatal(err)
+	}
+	if reason, ok := text["Declined"]; ok {
+		return outcome{kind: "declined", text: reason}
 	}
 	return outcome{kind: "formatted", text: text["Formatted"]}
 }

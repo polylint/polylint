@@ -39,7 +39,7 @@ use crate::text::{self, Mapped};
 
 /// Cache-key identity: the `harper-core` version plus a marker for this backend's own mapping and
 /// rule-selection logic. Bump when the crate moves or either changes.
-const VERSION: &str = "harper-core-3.2.0+comments1+select1";
+const VERSION: &str = "harper-core-3.2.0+comments1+select1+stable2";
 
 /// Files at least this large are generated or bundled content, not prose worth reading.
 const MAX_BYTES: usize = 1 << 20;
@@ -202,10 +202,11 @@ fn check_block(group: &mut Group, block: &Mapped, index: &LineIndex<'_>) -> Vec<
 fn to_diagnostic(index: &LineIndex<'_>, finding: &Finding, start: usize, end: usize) -> Diagnostic {
     let (start_line, start_col) = index.line_col(start);
     let (end_line, end_col) = index.line_col(end);
-    let suggestions: Vec<String> = finding.lint.suggestions.iter().map(ToString::to_string).collect();
-    Diagnostic::new("harper", Severity::Warning, finding.lint.message.clone())
+    let description = sorted_suggestions(finding.lint.suggestions.iter().map(ToString::to_string));
+    let message = canonical_message(&finding.lint.message, &description);
+    Diagnostic::new("harper", Severity::Warning, message)
         .with_code(finding.rule.clone())
-        .with_description((!suggestions.is_empty()).then(|| suggestions.join("; ")))
+        .with_description((!description.is_empty()).then(|| description.join("; ")))
         .with_span(Span {
             start_line,
             start_col,
@@ -213,6 +214,41 @@ fn to_diagnostic(index: &LineIndex<'_>, finding: &Finding, start: usize, end: us
             end_col,
         })
         .with_metadata([("kind".to_owned(), finding.lint.lint_kind.to_string())].into())
+}
+
+/// The message with any list of quoted alternatives in a deterministic order.
+///
+/// Harper builds some messages, notably the irregular-form rule, from a `HashSet`, so the same
+/// finding reads "'frozen' or 'froze'" in one process and "'froze' or 'frozen'" in the next. The
+/// message is part of the report and of the cache key, so it has to be stable; the alternatives
+/// are rebuilt from the already-sorted suggestions.
+fn canonical_message(message: &str, suggestions: &[String]) -> String {
+    const PREFIX: &str = "Use the irregular form ";
+    const SEPARATOR: &str = " instead of '";
+    let Some(rest) = message.strip_prefix(PREFIX) else {
+        return message.to_owned();
+    };
+    let Some(index) = rest.find(SEPARATOR) else {
+        return message.to_owned();
+    };
+    let quoted = suggestions
+        .iter()
+        .map(|s| format!("'{s}'"))
+        .collect::<Vec<_>>()
+        .join(" or ");
+    format!("{PREFIX}{quoted}{}", &rest[index..])
+}
+
+/// The suggestions in a deterministic order, without repeats.
+///
+/// Harper hands them over in whatever order its rule collected them, which differs between processes
+/// and between a cached and a fresh run; the diagnostic is part of the report and of the cache key,
+/// so an unstable order made the same tree answer differently on every run.
+fn sorted_suggestions(suggestions: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut suggestions: Vec<String> = suggestions.into_iter().collect();
+    suggestions.sort_unstable();
+    suggestions.dedup();
+    suggestions
 }
 
 fn build_group(cfg: &EngineConfig) -> Group {
@@ -302,6 +338,28 @@ mod tests {
             &selection(&["repeated_words"], &[], &[])
         ));
         assert!(!selected("AnA", true, &selection(&[], &[], &["an_a"])));
+    }
+
+    #[test]
+    fn an_irregular_form_message_lists_its_alternatives_in_order() {
+        let suggestions = vec!["froze".to_owned(), "frozen".to_owned()];
+        assert_eq!(
+            canonical_message(
+                "Use the irregular form 'frozen' or 'froze' instead of 'freezed'",
+                &suggestions
+            ),
+            "Use the irregular form 'froze' or 'frozen' instead of 'freezed'"
+        );
+        assert_eq!(canonical_message("Repeated word", &suggestions), "Repeated word");
+    }
+
+    #[test]
+    fn suggestions_are_sorted_and_deduplicated() {
+        assert_eq!(
+            sorted_suggestions(["frozen".to_owned(), "froze".to_owned(), "frozen".to_owned()]),
+            vec!["froze".to_owned(), "frozen".to_owned()]
+        );
+        assert!(sorted_suggestions(Vec::<String>::new()).is_empty());
     }
 
     #[test]

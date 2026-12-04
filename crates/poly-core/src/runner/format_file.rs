@@ -154,15 +154,24 @@ fn read_input(
     match String::from_utf8(bytes) {
         Ok(content) => Ok(ControlFlow::Continue(content)),
         Err(error) => {
+            // Undecodable bytes are a decline, not a failure: no formatter can read them, and a
+            // file poly will not touch must be a charged skip rather than a run error (exit 2),
+            // or a single non-UTF-8 fixture makes the whole tree unformattable. The lint path
+            // reports the same bytes as an `invalid-utf8` diagnostic; this reason carries the byte
+            // offset for either reader.
             let error = error.utf8_error();
             let invalid_at = error.valid_up_to();
             let sequence = error.error_len().map_or_else(
                 || "an incomplete UTF-8 sequence reaches the end of the file".to_owned(),
                 |length| format!("{length} byte(s) do not form a valid UTF-8 sequence"),
             );
-            Err(anyhow::anyhow!(
-                "file is not valid UTF-8 at byte {invalid_at}; text formatting was skipped: {sequence}, starting at byte {invalid_at}"
-            ))
+            Ok(ControlFlow::Break(format_skip_result(
+                f,
+                Some(format!(
+                    "{} at byte {invalid_at}; text formatting was skipped: {sequence}",
+                    super::INVALID_UTF8_PREFIX
+                )),
+            )))
         }
     }
 }

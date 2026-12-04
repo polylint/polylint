@@ -15,6 +15,7 @@ use poly_config::v2::ComponentIsolation;
 use poly_config::{BaseConfigResolver, RunContext};
 use poly_core::report::{RunVerdict, VerdictStatus};
 use poly_core::{Config, FormatRun, LintRun, RunOptions, Severity};
+use poly_engine_api::engine::BaselineState;
 use poly_frontend_api::wire::{OnMissingMode, RunRequest};
 
 use crate::ops::install_policy;
@@ -206,16 +207,56 @@ impl Verdict {
     /// The verdict on a lint run under a skip `budget` and a severity `gate`.
     #[must_use]
     pub fn of_lint(run: &LintRun, budget: Option<usize>, gate: &Gate) -> Self {
+        Self::lint_under(run, budget, gate, false)
+    }
+
+    /// [`of_lint`](Self::of_lint) gated on the findings **absent from the run's baseline**
+    /// (`--baseline-fail-on new`, ADR 0108): an existing finding still crosses the severity gate
+    /// for reporting, but does not fail the run. A run that did not verify keeps priority, since a
+    /// baseline never excuses a skip, a failed file or a missing component.
+    #[must_use]
+    pub fn of_lint_new_only(run: &LintRun, budget: Option<usize>, gate: &Gate) -> Self {
+        Self::lint_under(run, budget, gate, true)
+    }
+
+    /// The document's verdict for a run gated on new findings
+    /// ([`of_lint_new_only`](Self::of_lint_new_only)), with the same gate applied, so a machine
+    /// consumer never reads `clean` from a run the exit code failed with findings.
+    ///
+    /// [`RunVerdict::of_lint_new_only`] counts only error-severity findings; a new warning past
+    /// `--fail-on warning` or `--max-warnings N` would otherwise leave the document `clean` while
+    /// the process exits 1.
+    #[must_use]
+    pub fn document_of_lint_new_only(run: &LintRun, budget: Option<usize>, gate: &Gate) -> RunVerdict {
+        let mut document = RunVerdict::of_lint_new_only(run, budget);
+        if document.status == VerdictStatus::Clean
+            && matches!(Self::of_lint_new_only(run, budget, gate), Self::Findings)
+        {
+            document.status = VerdictStatus::Findings;
+            document.findings = true;
+        }
+        document
+    }
+
+    fn lint_under(run: &LintRun, budget: Option<usize>, gate: &Gate, new_only: bool) -> Self {
         // The document's verdict for this run; a widened gate only ever turns a clean run into
         // findings. A run that did not verify keeps priority, whatever the gate says.
-        let verdict: Self = RunVerdict::of_lint(run, budget).into();
+        let document = if new_only {
+            RunVerdict::of_lint_new_only(run, budget)
+        } else {
+            RunVerdict::of_lint(run, budget)
+        };
+        let verdict: Self = document.into();
         if verdict != Self::Clean {
             return verdict;
         }
-        let severities = run
-            .results
-            .iter()
-            .flat_map(|result| result.diagnostics.iter().map(|d| d.severity));
+        let severities = run.results.iter().flat_map(|result| {
+            result
+                .diagnostics
+                .iter()
+                .filter(move |diagnostic| !new_only || diagnostic.baseline != Some(BaselineState::Existing))
+                .map(|diagnostic| diagnostic.severity)
+        });
         if gate.is_crossed(severities) {
             Self::Findings
         } else {

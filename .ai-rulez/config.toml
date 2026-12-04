@@ -13,11 +13,13 @@ builtins = ["rust", "cicd", "documentation", "observability", "default-commands"
 name = "poly"
 description = "Lint, format, and cache over MCP."
 command = "poly"
+type = "stdio"
 args = ["mcp"]
 
 [[mcp_servers]]
 name = "ai-rulez"
 command = "ai-rulez"
+type = "stdio"
 args = ["mcp"]
 
 [mcp]
@@ -34,3 +36,7 @@ include_outputs = false
 
 [lint.severity]
 AR601 = "info"
+# ~keep The root config registers `poly mcp` for repository agents while the plugin config
+# registers the version-pinned launcher, so the two definitions of the same name intentionally
+# differ. A harness reads the one its installation provides (ADR 0107).
+AR602 = "off"

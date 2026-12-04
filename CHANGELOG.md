@@ -23,6 +23,30 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **Baseline files: record existing findings and gate on new ones (ADR 0108).** `poly baseline write [PATHS] -o
+  poly.baseline.json` records every finding's fingerprint plus its rule id, path, severity and title, along with the
+  run's configuration fingerprints and the paths it covered; `poly lint --baseline <file>` classifies each finding
+  `baseline: "new"` or `"existing"`, lists recorded findings it no longer finds under `fixed_since_baseline`, and adds
+  `new`, `existing` and `fixed_since_baseline` counts to `summary`. `--baseline-fail-on new` fails only on findings
+  the baseline does not record (`all`, the default, keeps today's gate), while `--fail-on` still decides which
+  severities count; `--baseline` alone never changes the exit code, and existing findings are always reported.
+  Paths are relative to the baseline file's directory and the file is sorted and byte-stable, so it commits and
+  diffs cleanly. A configuration or scope change is reported (`configs_match`/`scope_match` and a stderr note), not
+  refused; suppressed findings are never recorded; a rename makes findings new, and the occurrence ordinal keeps two
+  identical findings apart. `write` refuses to replace an existing file without `--update`, which prunes entries the
+  run no longer matches. The default `poly.baseline.json` is excluded from discovery, so `poly fmt` never rewrites the
+  layout the writer produced and the file charges no skip budget. The shape is versioned at
+  `schemas/baseline.v1.schema.json` (printable with `poly config schema --kind baseline`).
+- **The agent plugin resolves poly through npm before any download (ADR 0107).** `scripts/mcp-launch.sh`
+  keeps the pinned-version check on a cached or `PATH` binary, then runs exactly
+  `@polylint/polylint@<pin>` through `npx` — the same prebuilt binaries in per-platform packages — and
+  downloads a release archive only when that is unavailable. An unreachable npm registry falls
+  through to the archive instead of ending startup. Homebrew now runs only with
+  `POLY_LAUNCHER=brew`, so `auto` never mutates the host package manager, and `POLY_LAUNCHER` also
+  accepts `npx`. The launcher's repository constant points at `polylint/polylint`. The npm package
+  declares the MCP Registry identity in `mcpName`, a root `server.json` describes the entry, and
+  `publish.yaml` publishes it best-effort after the npm package with GitHub OIDC, skipping a version
+  the registry already holds.
 - **Opt-in process isolation for engine components (ADR 0111).** `[components] isolation = "process"` runs a
   component's executable form as a child process through the sidecar transport instead of loading its library into
   poly, so a native crash takes only the files in flight. `[components.isolation_overrides]` sets the mode per
@@ -259,6 +283,26 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **`tasks/cancel` and a dropped MCP request stop their run.** The server bridged no cancellation to the run's
+  `RunControl`, so rmcp acknowledged `tasks/cancel` while the lint or format kept running and settled `completed`, and
+  a cancelled `fix` could still write. The task body and a blocking call now enter a per-call context, cancel it when
+  the task's cancellation or the request's token fires, wait for the run to observe the stop, and a cancelled task
+  settles `cancelled`.
+- **A file the native formatter cannot parse is skipped, not failed.** `rustfmt`, `gofmt`, `shfmt`, `zig fmt` and the
+  other native-tool backends reported a syntax error as a run error (exit 2), so a tree holding a deliberately broken
+  test fixture or a template named `.rs` could never format clean. They now decline the file with
+  `source does not parse as <language>`, detected from the line/column position the tool prints for the piped input;
+  a tool that never reached the input — a missing toolchain component, an unknown option, a crash — still fails the
+  file. The `sh` component answers `Declined` for a script its parser rejects, where it used to answer `Unchanged` and
+  report a file no formatter read as checked and clean.
+- **Bytes that are not valid UTF-8 are a skip on the format path, not a run error.** `poly fmt` failed the run (exit
+  2) with `file is not valid UTF-8 …`, so one non-UTF-8 fixture anywhere in a tree made formatting unpassable. The
+  file is now reported as a skip naming the byte offset, charged by `--deny-skips`; `poly lint` keeps its
+  error-severity `invalid-utf8` diagnostic.
+- **`poly fmt` converges on a quoted shell default value.** The `sh` sidecar wrapped `mvdan.cc/sh` 3.14, whose printer
+  re-indented an escaped newline inside `"${VAR:-…}"` by two more spaces on every pass, so `poly fmt` reported
+  "formatting did not settle after 5 passes" on kubernetes' `hack/lib/init.sh`. The sidecar and the host-parity pin
+  move to 3.15, which formats it idempotently; a fixture and an idempotence test now cover the construct.
 - **A Python or R file the formatter cannot parse is skipped, not failed.** `ruff` and `air` reported a syntax error
   as a run error (exit 2), so a tree holding a Jinja template named `.py` or a deliberately broken fixture could
   never format clean. Both now decline the file with `source does not parse as Python` / `source does not parse as R`;
