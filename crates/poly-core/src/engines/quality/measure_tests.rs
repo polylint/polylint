@@ -225,13 +225,14 @@ fn a_measurement_round_trips_through_the_cache_encoding() {
     assert_eq!(serde_json::from_slice::<Measured>(&bytes).unwrap(), measured);
 }
 
-/// A Go closure's bare result type is not its name: `var f = func() int` must not report `int`.
+/// A Go closure takes the name of the variable it is bound to, never its bare result type:
+/// `var f = func() int` reports `f`, not `int`.
 #[test]
-fn a_go_closure_is_not_named_by_its_result_type() {
+fn a_go_closure_takes_its_binding_name() {
     let measured = measured(&file(
         "f.go",
         Language::Go,
-        "package p\n\nvar f = func() int { return 1 }\nvar g = func() {}\n",
+        "package p\n\nvar f = func() int { return 1 }\nvar g = func() {}\n\nfunc outer() {\n\th := func() {}\n\t_ = h\n}\n",
     ));
     let names: Vec<&str> = measured
         .symbols
@@ -240,8 +241,29 @@ fn a_go_closure_is_not_named_by_its_result_type() {
         .iter()
         .map(|symbol| symbol.name.as_str())
         .collect();
+    for bound in ["f", "g", "h"] {
+        assert!(names.contains(&bound), "`{bound}` names its closure: {names:?}");
+    }
     assert!(!names.contains(&"int"), "the result type is not a name: {names:?}");
-    assert_eq!(names.len(), 2, "both closures are listed: {names:?}");
+}
+
+/// A binding declaring more than one value leaves the closure anonymous rather than guessing
+/// which of the names it would take.
+#[test]
+fn a_multi_value_go_binding_leaves_the_closure_anonymous() {
+    let measured = measured(&file(
+        "f.go",
+        Language::Go,
+        "package p\n\nvar a, b = func() int { return 1 }, func() int { return 2 }\n",
+    ));
+    let names: Vec<&str> = measured
+        .symbols
+        .as_ref()
+        .expect("go has a structural model")
+        .iter()
+        .map(|symbol| symbol.name.as_str())
+        .collect();
+    assert_eq!(names, ["<anonymous>", "<anonymous>"], "{names:?}");
 }
 
 /// Ruby's `each do |x| … end` block owns its body's complexity even though no definition names it.

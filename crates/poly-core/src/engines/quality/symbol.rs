@@ -81,11 +81,52 @@ fn is_declaration(node: Node) -> bool {
 
 fn bound_name(node: Node) -> Option<(usize, usize)> {
     let parent = node.parent()?;
-    if parent.kind() != "variable_declarator" {
+    if parent.kind() == "variable_declarator" {
+        let name = parent.child_by_field_name("name")?;
+        return Some((name.start_byte(), name.end_byte()));
+    }
+    // Go binds a closure through an expression list under a `var` spec or `:=` declaration.
+    if parent.kind() != "expression_list" {
         return None;
     }
-    let name = parent.child_by_field_name("name")?;
-    Some((name.start_byte(), name.end_byte()))
+    let spec = parent.parent()?;
+    let (names_field, values_field) = match spec.kind() {
+        "var_spec" => ("name", "value"),
+        "short_var_declaration" => ("left", "right"),
+        _ => return None,
+    };
+    // Only the sole value of a sole name takes that name: with `var f, g = func(){}, func(){}`
+    // the pairing is positional and this node's name is not the first one.
+    let values = field_children(spec, values_field);
+    let [value_list] = values.as_slice() else {
+        return None;
+    };
+    if value_list.named_child_count() != 1 || value_list.named_child(0)? != node {
+        return None;
+    }
+    let names = field_children(spec, names_field);
+    let [name] = names.as_slice() else {
+        return None;
+    };
+    // A `var` spec names directly; a `:=` declaration's left side is another expression list.
+    let name = if name.kind() == "identifier" {
+        *name
+    } else {
+        only_named_child(*name)?
+    };
+    (name.kind() == "identifier").then(|| (name.start_byte(), name.end_byte()))
+}
+
+fn field_children<'tree>(node: Node<'tree>, field: &str) -> Vec<Node<'tree>> {
+    let mut cursor = node.walk();
+    node.children_by_field_name(field, &mut cursor).collect()
+}
+
+fn only_named_child(node: Node) -> Option<Node> {
+    if node.named_child_count() != 1 {
+        return None;
+    }
+    node.named_child(0)
 }
 
 /// The text of `range` in `content`, when it lies on character boundaries.

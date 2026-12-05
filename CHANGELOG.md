@@ -7,6 +7,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Go closure takes the name of the variable it is bound to.** `var f = func() int { … }` and `f := func() { … }`
+  now report `f` rather than `<anonymous>` (and no longer risk the bare result type, `int`). A binding that declares
+  several values in one statement stays `<anonymous>` instead of guessing which name belongs to which closure.
+
 ## [0.37.1] - 2026-12-05
 
 ### Performance
