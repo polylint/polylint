@@ -7,6 +7,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-05
+
 ### Performance
 
 - **A warm lint run no longer re-reads every file it reports on.** The stat-index record now carries the normalised
