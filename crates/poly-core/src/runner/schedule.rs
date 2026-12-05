@@ -68,7 +68,8 @@ where
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
-    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Barrier};
     use std::time::Duration;
 
     use poly_config::trust::TrustMode;
@@ -142,39 +143,64 @@ mod tests {
         assert!(distinct.len() >= 3, "costly items ran on {distinct:?}");
     }
 
-    /// A run whose items are rootless may take a worker that still has another run's context
-    /// entered from a nested parallel section. That item belongs to no run, so it must not be
-    /// served by the other run's executor, budgets or trust mode.
+    /// A rootless run's item may be taken by a worker that still holds another run's context,
+    /// because that run is suspended in a nested parallel section. The item belongs to no run, so
+    /// it must not be served by the other run's executor, budgets or trust mode.
     #[test]
     fn a_rootless_item_never_uses_the_context_of_the_run_that_owns_the_worker() {
-        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().expect("pool");
+        /// Clears the stop flag on the way out, so a failed assertion here cannot leave the
+        /// other run's worker spinning forever.
+        struct Stop<'a>(&'a AtomicBool);
+
+        impl Drop for Stop<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().expect("pool");
         let other_executor: Arc<dyn ToolExecutor> = Arc::new(Canned);
         let other = Arc::new(
             poly_config::RunContext::builder(TrustMode::Unenforced)
                 .tool_executor(Arc::clone(&other_executor))
                 .build(),
         );
+        let started = Barrier::new(2);
+        let stop = AtomicBool::new(false);
 
-        let served: Vec<Vec<bool>> = pool.install(|| {
-            // This thread is the other run's caller: every one of its items runs with its context.
-            let _other = other.enter();
-            run_each((0..8).collect::<Vec<u32>>(), |_| {
+        let served: Vec<bool> = std::thread::scope(|scope| {
+            // A worker of the other run: its context is entered while it waits for nested work,
+            // and it takes whatever the pool hands it meanwhile, as a suspended run does.
+            let waiting = scope.spawn(|| {
+                pool.install(|| {
+                    let _other = other.enter();
+                    started.wait();
+                    while !stop.load(Ordering::Relaxed) {
+                        rayon::yield_now();
+                    }
+                });
+            });
+            let _stop = Stop(&stop);
+            let served = pool.install(|| {
+                started.wait();
                 assert!(
-                    poly_config::RunContext::current().is_some(),
-                    "the owning run's items must see its context"
+                    poly_config::RunContext::current().is_none(),
+                    "the rootless run's caller pins no context"
                 );
-                // A run started here pins nothing, as one started on a worker thread does.
-                let _left = poly_config::RunContext::leave();
-                run_each((0..64).collect::<Vec<u32>>(), |_| {
+                run_each((0..128).collect::<Vec<u32>>(), |_| {
+                    // Slow enough that the other worker keeps taking items while it waits.
+                    std::thread::sleep(Duration::from_millis(1));
                     ToolRunConfig::current()
                         .and_then(|config| config.executor().map(|served| Arc::ptr_eq(served, &other_executor)))
                         .unwrap_or(false)
                 })
-            })
+            });
+            stop.store(true, Ordering::Relaxed);
+            waiting.join().expect("the other run's worker");
+            served
         });
 
-        let served: Vec<bool> = served.into_iter().flatten().collect();
-        assert_eq!(served.len(), 8 * 64, "every rootless item ran");
+        assert_eq!(served.len(), 128, "every rootless item ran");
         let stolen = served.iter().filter(|served| **served).count();
         assert_eq!(
             stolen, 0,
