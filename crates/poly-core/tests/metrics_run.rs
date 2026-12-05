@@ -214,7 +214,7 @@ fn an_unidentified_explicit_file_is_a_skip() {
 }
 
 /// A directory the walk cannot read leaves files unmeasured, so the run reports it instead of a
-/// document that looks complete. The config scan's snapshot replays its walk errors too.
+/// document that looks complete.
 #[cfg(unix)]
 #[test]
 fn an_unreadable_directory_fails_the_run() {
@@ -236,5 +236,41 @@ fn an_unreadable_directory_fails_the_run() {
             .any(|error| locked.starts_with(&error.path) || error.path.starts_with(&locked)),
         "the unreadable directory must be reported: {:?}",
         run.errors
+    );
+}
+
+/// Nested-config discovery walks the tree once and hands discovery the record to replay, so a
+/// directory the scan could not read is reported only if the replay carries its walk errors over.
+#[cfg(unix)]
+#[test]
+fn the_config_scan_snapshot_replays_its_walk_errors() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = project();
+    let locked = project.dir.join("locked-scan");
+    std::fs::create_dir(&locked).expect("mkdir");
+    std::fs::write(locked.join("a.go"), GO).expect("write nested go");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
+
+    // Not `explicit_config`, so the config set scans the tree and discovery replays its snapshot.
+    let run = metrics_run(
+        std::slice::from_ref(&project.dir),
+        &project.config,
+        &RunOptions::default(),
+    );
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).expect("restore chmod");
+
+    let run = run.expect("the run itself returns");
+    assert!(
+        run.errors
+            .iter()
+            .any(|error| error.path == project.dir || error.path.starts_with(&locked)),
+        "the scan's walk error must reach the run: {:?}",
+        run.errors
+    );
+    assert!(
+        run.files.iter().any(|file| file.path.ends_with("main.go")),
+        "the replay still measures the readable files: {:?}",
+        run.files
     );
 }
