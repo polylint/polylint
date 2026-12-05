@@ -543,6 +543,7 @@ mod tests {
             verdict: crate::Verdict::Clean,
             replayable: true,
             segments: Vec::new(),
+            lines: Default::default(),
         };
         cache
             .stat_index(namespace)

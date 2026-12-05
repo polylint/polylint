@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Performance
+
+- **A warm lint run no longer re-reads every file it reports on.** The stat-index record now carries the normalised
+  source lines its findings point at, so ADR 0087's fingerprints are stamped from the recorded lines instead of a
+  second read per file with findings; the per-file path stamps from the content it just judged. A run over an
+  in-memory source tree (the SDK's `Linter` with supplied content) now stamps the real line text instead of the empty
+  string it could not read from disk. The cache format version moves to `7`, so the first run after upgrading is a
+  cold one.
+
 ## [0.37.0] - 2026-12-04
 
 ### Breaking changes

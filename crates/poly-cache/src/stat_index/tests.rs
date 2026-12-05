@@ -4,7 +4,7 @@ use tempfile::TempDir;
 
 use super::{
     ContentDigest, FileStat, MAX_CONFIRMED_SCOPES, MAX_RETAINED_SEGMENTS, PathKey, PlanKey, RACY_WINDOW_NS, Record,
-    Segment, StatIndex, Verdict,
+    Segment, SourceLines, StatIndex, Verdict,
 };
 use crate::Namespace;
 
@@ -35,6 +35,7 @@ fn record(stat: FileStat, bytes: &[u8]) -> Record {
             key: key("ruff"),
             payload: Vec::new(),
         }],
+        lines: Default::default(),
     }
 }
 
@@ -64,10 +65,39 @@ fn a_record_survives_a_flush_and_reload_intact() {
             payload: Vec::new(),
         },
     ];
+    original.lines = std::sync::Arc::new(SourceLines::new([
+        (3, "import os".to_owned()),
+        (1, "\tdef  build(  ):".to_owned()),
+        (7, String::new()),
+    ]));
     put(&index, "a.py", original.clone());
     index.flush().unwrap();
 
     assert_eq!(index_in(&dir).get(&path("a.py")).as_deref(), Some(&original));
+}
+
+#[test]
+fn a_merged_record_keeps_the_lines_of_the_segments_it_retained() {
+    let mut full = record(old_stat(), b"x");
+    full.segments.push(Segment {
+        key: key("typos"),
+        payload: b"[found]".to_vec(),
+    });
+    full.lines = std::sync::Arc::new(SourceLines::new([
+        (2, "hello wrld".to_owned()),
+        (9, "other".to_owned()),
+    ]));
+    let mut narrowed = record(old_stat(), b"x");
+    narrowed.lines = std::sync::Arc::new(SourceLines::new([(2, "hello wrld".to_owned())]));
+    let merged = narrowed.merged(Some(&full));
+    assert_eq!(merged.lines.get(2), Some("hello wrld"));
+    assert_eq!(
+        merged.lines.get(9),
+        Some("other"),
+        "the retained engine's finding line is covered too"
+    );
+    let edited = record(old_stat(), b"y").merged(Some(&full));
+    assert!(edited.lines.is_empty(), "another file's bytes keep no lines");
 }
 
 #[test]
@@ -320,6 +350,7 @@ fn a_corrupt_or_foreign_file_loads_as_empty() {
 
     for bytes in [
         &b"garbage"[..],
+        b"PSI6\x01\x02",
         b"PSI5\x01\x02",
         b"PSI4\x01\x02",
         b"PSI3\x01\x02",

@@ -98,6 +98,7 @@ pub(super) fn format_one<'f>(
             verdict: Verdict::Clean,
             replayable: true,
             payloads: Vec::new(),
+            lines: Default::default(),
         };
         record(ctx, probe.as_ref(), original.as_bytes(), clean);
     }

@@ -281,9 +281,9 @@ fn lint_run_here(
         linted,
         errs,
         project_reports,
-        checked.into_inner(),
-        discovery,
+        (checked.into_inner(), discovery),
         run_timings.map(RunTimings::report),
+        &setup.lines,
     );
     drop(reporting);
     Ok(run)
@@ -453,9 +453,9 @@ fn assemble_lint_run(
     mut linted: Vec<LintResult>,
     mut errors: Vec<LintError>,
     (project_errors, project_skips): (Vec<LintError>, Vec<SkippedFile>),
-    checked: usize,
-    discovery: DiscoveryReport,
+    (checked, discovery): (usize, DiscoveryReport),
     timings: Option<TimingsReport>,
+    lines: &crate::finding_ids::LineCache,
 ) -> LintRun {
     // Findings stream here rather than in the per-file loop: this is after every
     // suppression and after the project phase merged its own, and before either
@@ -468,7 +468,7 @@ fn assemble_lint_run(
     for result in &mut linted {
         crate::filter::sort_diagnostics(&mut result.diagnostics);
     }
-    crate::finding_ids::stamp(&mut linted, env.opts.root.as_deref());
+    crate::finding_ids::stamp(&mut linted, env.opts.root.as_deref(), lines);
     // Taken before the filter below, which keeps only files with something to
     // report: a skipped file has nothing to report and would be dropped, which
     // is how it became invisible in the first place.

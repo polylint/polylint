@@ -801,6 +801,7 @@ mod lint_cache_salt {
                 ignore_bases: vec![Vec::new()],
                 act_on_generated: vec![true],
                 size_limits: SizeLimits::default(),
+                lines: Default::default(),
             };
             let fast = FastPath::new(
                 &cache,

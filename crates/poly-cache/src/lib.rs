@@ -134,6 +134,7 @@ mod maintenance;
 pub mod permissions;
 mod presence;
 pub mod private_root;
+mod source_lines;
 mod stat_index;
 mod store;
 
@@ -143,6 +144,7 @@ pub use checkout::{checkout_cache_dir, git_common_dir, repository_identity};
 pub use engine_data::{EngineDataStore, engine_data_salt};
 pub use maintenance::{CacheStats, NamespaceStats};
 pub use permissions::{DirOrigin, create_dir_all_private, ensure_private_dir};
+pub use source_lines::SourceLines;
 pub use stat_index::{
     ContentDigest, FileStat, MAX_CONFIRMED_SCOPES, MAX_RETAINED_SEGMENTS, PathKey, PlanKey, PlanKeyBuilder,
     RACY_WINDOW_NS, Record, Segment, StatIndex, Verdict,
@@ -154,6 +156,9 @@ pub use store::{CacheStore, LocalFastPath, LogOnceStore, MemoryStore};
 /// Increment this whenever the cache layout changes incompatibly.  Tools such
 /// as `poly cache gc` compare the sentinel against this value to decide whether
 /// an existing tree is safe to reuse.
+///
+/// Bumped to `7` when a [`Record`] gained the [`SourceLines`] table its findings' fingerprints are
+/// stamped from, so a warm run stops re-reading every file it reports on.
 ///
 /// Bumped to `6` when the result cache became shared by every worktree of a
 /// repository: [`PathKey`]s became checkout-relative and a [`FileStat`] records
@@ -167,7 +172,7 @@ pub use store::{CacheStore, LocalFastPath, LogOnceStore, MemoryStore};
 /// preamble: every pre-existing entry became unreachable in one step, and the
 /// bump reclaims that dead weight on the first run instead of leaving it for a
 /// later `gc`.
-pub const CACHE_FORMAT_VERSION: &str = "6";
+pub const CACHE_FORMAT_VERSION: &str = "7";
 
 /// The running binary's build identity, folded into every result-cache key.
 ///

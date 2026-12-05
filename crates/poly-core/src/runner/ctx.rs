@@ -35,6 +35,9 @@ pub(super) struct LintSetup {
     pub(super) ignore_bases: Vec<Vec<PathBuf>>,
     pub(super) act_on_generated: Vec<bool>,
     pub(super) size_limits: SizeLimits,
+    /// The source-line tables this run already holds, so stamping does not re-read the files it
+    /// just linted or replayed.
+    pub(super) lines: crate::finding_ids::LineCache,
 }
 
 /// What `lint_one` shares across files.

@@ -120,6 +120,24 @@ fn lint_over_a_mem_tree_matches_the_same_files_on_disk() {
         from_disk.checked, from_mem.checked,
         "the same files are counted as linted"
     );
+
+    // Stamping reads the line a finding points at. A mem tree has no file to read, so before the
+    // per-file path kept its own line table this hashed the empty string instead of the import.
+    let unused = from_mem
+        .results
+        .iter()
+        .find(|result| result.path.ends_with("unused.py"))
+        .expect("the mem run reports unused.py");
+    let f401 = unused
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.code.as_deref() == Some("F401"))
+        .expect("the unused import is reported");
+    assert_eq!(
+        f401.fingerprint.as_deref(),
+        Some(poly_engine_api::finding_id::fingerprint("ruff/F401", "proj/unused.py", "import os", 0).as_str()),
+        "the fingerprint covers the line the mem tree holds"
+    );
 }
 
 #[test]

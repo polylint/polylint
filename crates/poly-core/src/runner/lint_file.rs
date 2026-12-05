@@ -1,11 +1,13 @@
 //! The per-file lint step: probe the stat fast path, read and vet the input, run
 //! the engines, apply fixes, and record the verdict.
 
+use std::borrow::Cow;
 use std::ops::ControlFlow;
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::Context;
-use poly_cache::Verdict;
+use poly_cache::{SourceLines, Verdict};
 
 use super::ctx::LintCtx;
 use super::edits::apply_edits;
@@ -125,9 +127,13 @@ pub(super) fn lint_one<'f>(
         tracing::debug!(path = %f.path.display(), "skipping --fix on generated file");
     }
     let mut fixed = 0usize;
-    if ctx.fix && !generated {
-        fixed = apply_fixes(ctx, f, &filter, engine_plans, &original, &mut linted)?;
-    }
+    let content: Cow<'_, str> = if ctx.fix && !generated {
+        let (applied, content) = apply_fixes(ctx, f, &filter, engine_plans, &original, &mut linted)?;
+        fixed = applied;
+        Cow::Owned(content)
+    } else {
+        Cow::Borrowed(original.as_str())
+    };
     let Linted {
         pass: LintPass {
             diagnostics,
@@ -137,10 +143,17 @@ pub(super) fn lint_one<'f>(
         suppressed,
         directives,
     } = linted;
+    // The lines this run's findings point at, taken from the content it judged rather than read
+    // back from disk: stamping needs the text of each finding's first line, and the run either has
+    // the file (it just linted it) or the record it replayed has the lines.
+    let lines = Arc::new(crate::finding_ids::source_lines(&diagnostics, &content));
+    if !lines.is_empty() {
+        ctx.setup.lines.insert(&f.path, Arc::clone(&lines));
+    }
     // A stamped file is never recorded: replaying it would have to reproduce the
     // `--fix` withholding, which is a property of the run, not of the bytes.
     if fixed == 0 && !stamped {
-        record_verdict(ctx, probe.as_ref(), &original, payloads, directives.is_empty());
+        record_verdict(ctx, probe.as_ref(), &original, payloads, directives.is_empty(), lines);
     }
 
     Ok(LintResult {
@@ -175,6 +188,11 @@ fn probe_cache<'f>(
             if let Some(mut diagnostics) = fast.decode(f, &record) {
                 let mut suppressed = Vec::new();
                 filter.apply(&Suppressions::default(), &mut diagnostics, &mut suppressed);
+                // The recording run stored the lines its findings point at, so this run stamps
+                // their fingerprints without opening the file.
+                if !record.lines.is_empty() {
+                    ctx.setup.lines.insert(&f.path, Arc::clone(&record.lines));
+                }
                 return ControlFlow::Break(replayed_lint_result(
                     f,
                     diagnostics,
@@ -271,10 +289,10 @@ fn run_engines(
 
 /// Apply autofixes, re-linting until stable, and write the result back.
 ///
-/// Returns the number of diagnostics whose edits were committed. Counted across
-/// passes rather than derived from the drop in diagnostic count: applying one
-/// fix can surface another, so a before/after delta would understate (or
-/// invert) what the run actually did.
+/// Returns the number of diagnostics whose edits were committed, and the content the last pass
+/// judged (the caller stamps its findings from those lines). Counted across passes rather than
+/// derived from the drop in diagnostic count: applying one fix can surface another, so a
+/// before/after delta would understate (or invert) what the run actually did.
 fn apply_fixes(
     ctx: &LintCtx,
     f: &DiscoveredFile,
@@ -282,7 +300,7 @@ fn apply_fixes(
     engine_plans: &[EnginePlan],
     original: &str,
     linted: &mut Linted,
-) -> anyhow::Result<usize> {
+) -> anyhow::Result<(usize, String)> {
     let mut fixed = 0usize;
     let mut content = original.to_owned();
     for _ in 0..MAX_FIX_PASSES {
@@ -323,10 +341,17 @@ fn apply_fixes(
     if content != original {
         write_atomic_if_unchanged(&f.path, original, &content)?;
     }
-    Ok(fixed)
+    Ok((fixed, content))
 }
 
-fn record_verdict(ctx: &LintCtx, probe: Option<&Probe>, original: &str, payloads: Vec<Vec<u8>>, replayable: bool) {
+fn record_verdict(
+    ctx: &LintCtx,
+    probe: Option<&Probe>,
+    original: &str,
+    payloads: Vec<Vec<u8>>,
+    replayable: bool,
+    lines: Arc<SourceLines>,
+) {
     let found_nothing = payloads.iter().all(Vec::is_empty);
     record(
         ctx,
@@ -340,6 +365,7 @@ fn record_verdict(ctx: &LintCtx, probe: Option<&Probe>, original: &str, payloads
             },
             replayable,
             payloads,
+            lines,
         },
     );
 }

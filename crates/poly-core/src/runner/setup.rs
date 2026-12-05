@@ -59,5 +59,6 @@ pub(super) fn lint_setup(
         // than per file. See `generated::acts_on_generated`.
         act_on_generated: acts_on_generated(configs, opts.generated),
         size_limits: SizeLimits::of(configs),
+        lines: Default::default(),
     }
 }

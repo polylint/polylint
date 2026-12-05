@@ -10,8 +10,10 @@
 //! # Records
 //!
 //! A [`Record`] holds, per path: the `stat` it was observed under, a digest of
-//! the bytes, an overall [`Verdict`], and one [`Segment`] per engine — the key
-//! that engine ran under and its raw output. That makes it both the fast path
+//! the bytes, an overall [`Verdict`], one [`Segment`] per engine — the key
+//! that engine ran under and its raw output — and the normalised source lines
+//! its findings point at ([`SourceLines`]), so a replay stamps their
+//! fingerprints without re-reading the file. That makes it both the fast path
 //! and the per-engine result cache:
 //!
 //! - **`stat` hit** — the stat and *every* engine key equal the recorded ones,
@@ -69,9 +71,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::checkout::Checkout;
+use std::sync::Arc;
 
-const MAGIC: &[u8; 4] = b"PSI5";
+use crate::checkout::Checkout;
+use crate::source_lines::SourceLines;
+
+const MAGIC: &[u8; 4] = b"PSI6";
 
 const HEADER_LEN: usize = MAGIC.len();
 const ID_LEN: usize = 16;
@@ -371,6 +376,12 @@ pub struct Record {
     /// retained from earlier records of the same bytes whose engines that plan did not run (see
     /// [`Record::merged`]).
     pub segments: Vec<Segment>,
+    /// The normalised source lines this record's findings point at, so a replay can stamp their
+    /// fingerprints without re-reading the file ([`SourceLines`]).
+    ///
+    /// Shared, because a replayed file's stamp pass uses the same table the record holds: copying it
+    /// per file would keep a second copy of every finding's line for the whole run.
+    pub lines: Arc<SourceLines>,
 }
 
 /// How many segments of earlier plans a record keeps beyond its own plan's, so a record whose
@@ -445,6 +456,9 @@ impl Record {
                 self.confirmed.push(*scope);
             }
         }
+        // The retained segments can report findings on lines this record never saw, so keep the
+        // lines that describe them too: both records describe the same bytes.
+        Arc::make_mut(&mut self.lines).merge(&earlier.lines);
         self
     }
 }
@@ -657,6 +671,14 @@ fn count_records(mut rest: &[u8]) -> usize {
         if !ok {
             return count;
         }
+        let Some(lines) = cursor.u32() else { return count };
+        for _ in 0..lines {
+            let Some(_line) = cursor.u32() else { return count };
+            let Some(len) = cursor.u32() else { return count };
+            if cursor.take(len as usize).is_none() {
+                return count;
+            }
+        }
         count += 1;
         rest = cursor.0;
     }
@@ -750,8 +772,22 @@ fn decode(bytes: &[u8]) -> Option<(PathKey, Record, &[u8])> {
         verdict,
         replayable,
         segments,
+        lines: Arc::new(decode_lines(&mut cursor)?),
     };
     Some((path, record, cursor.0))
+}
+
+/// The source-line table of a record: one entry per line it holds.
+fn decode_lines(cursor: &mut Cursor<'_>) -> Option<SourceLines> {
+    let count = usize::try_from(cursor.u32()?).ok()?;
+    let mut pairs = Vec::with_capacity(count.min(64));
+    for _ in 0..count {
+        let line = cursor.u32()?;
+        let len = usize::try_from(cursor.u32()?).ok()?;
+        let text = std::str::from_utf8(cursor.take(len)?).ok()?.to_owned();
+        pairs.push((line, text));
+    }
+    Some(SourceLines::new(pairs))
 }
 
 /// Encode `record` for `path`, under `stat` rather than its own.
@@ -775,6 +811,12 @@ fn encode(out: &mut Vec<u8>, path: &PathKey, record: &Record, stat: &FileStat) -
         out.extend_from_slice(&segment.key.0);
         out.extend_from_slice(&u32::try_from(segment.payload.len()).ok()?.to_le_bytes());
         out.extend_from_slice(&segment.payload);
+    }
+    out.extend_from_slice(&u32::try_from(record.lines.len()).ok()?.to_le_bytes());
+    for (line, text) in record.lines.iter() {
+        out.extend_from_slice(&line.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(text.len()).ok()?.to_le_bytes());
+        out.extend_from_slice(text.as_bytes());
     }
     Some(())
 }

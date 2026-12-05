@@ -463,6 +463,7 @@ mod tests {
             verdict: Verdict::Clean,
             replayable: true,
             segments: Vec::new(),
+            lines: Default::default(),
         };
         store.stat_index(Namespace::Lint).put(path, record.clone());
         store.flush_stat_indexes().unwrap();

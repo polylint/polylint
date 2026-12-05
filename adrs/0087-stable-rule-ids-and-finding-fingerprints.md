@@ -71,8 +71,9 @@ against this change.
 ## Consequences
 
 - Every finding of every lint run, including findings of components and project checks, has a non-empty `rule_id` and
-  a `fingerprint` in the JSON and TOON documents. A run reads each file that has findings once more to get the line
-  text.
+  a `fingerprint` in the JSON and TOON documents. A run stamps each file's findings from the lines it already has: the
+  content the per-file path just judged, or the lines a replayed record stored (2026-12-05), so only a file a project
+  check reported on without the per-file path reading it is read for the line text.
 - The ids equal the ids `poly rules list --all` prints, by construction of the shared format.
 - Consumers that export findings, track them over time or link to rule documentation key on `rule_id` and
   `fingerprint`.

@@ -32,7 +32,18 @@ fn result(path: PathBuf, diagnostics: Vec<Diagnostic>) -> LintResult {
 fn stamped(dir: &Path, name: &str, text: &str, diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     std::fs::write(dir.join(name), text).unwrap();
     let mut results = vec![result(dir.join(name), diagnostics)];
-    stamp(&mut results, Some(dir));
+    stamp(&mut results, Some(dir), &LineCache::default());
+    results.remove(0).diagnostics
+}
+
+/// Stamp `diagnostics` for `name` from a table built over `text`, exactly as the runner does for a
+/// file it just linted, so the assertions can compare it with [`stamped`]'s read.
+fn stamped_from_lines(dir: &Path, name: &str, text: &str, diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    std::fs::write(dir.join(name), text).unwrap();
+    let cache = LineCache::default();
+    cache.insert(&dir.join(name), Arc::new(source_lines(&diagnostics, text)));
+    let mut results = vec![result(dir.join(name), diagnostics)];
+    stamp(&mut results, Some(dir), &cache);
     results.remove(0).diagnostics
 }
 
@@ -223,7 +234,7 @@ fn a_finding_without_a_span_or_file_still_gets_both_fields() {
         PathBuf::from("/nonexistent-dir/a.py"),
         vec![Diagnostic::new("ruff", Severity::Error, "t")],
     )];
-    stamp(&mut results, None);
+    stamp(&mut results, None, &LineCache::default());
     let d = &results[0].diagnostics[0];
     assert_eq!(d.rule_id.as_deref(), Some("ruff/unknown"));
     assert!(d.fingerprint.is_some());
@@ -235,6 +246,44 @@ fn a_fingerprint_an_engine_sent_is_replaced() {
     let sent = finding("ruff", Some("F401"), 1).with_fingerprint("theirs".to_owned());
     let out = stamped(dir.path(), "a.py", "import os\n", vec![sent]);
     assert!(out[0].fingerprint.as_deref().unwrap().starts_with("poly1:"));
+}
+
+#[test]
+fn a_recorded_line_table_stamps_the_same_fingerprints_as_reading_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "import os\n\timport   sys \nimport os\n";
+    let diagnostics = || {
+        vec![
+            finding("ruff", Some("F401"), 1),
+            finding("ruff", Some("F401"), 2),
+            finding("ruff", Some("F401"), 3),
+        ]
+    };
+    let read = stamped(dir.path(), "a.py", text, diagnostics());
+    let recorded = stamped_from_lines(dir.path(), "a.py", text, diagnostics());
+    assert_eq!(fingerprints(&read), fingerprints(&recorded));
+    assert_eq!(read[1].rule_id, recorded[1].rule_id);
+}
+
+#[test]
+fn a_table_missing_a_finding_line_falls_back_to_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "import os\nimport sys\n";
+    let diagnostics = || vec![finding("ruff", Some("F401"), 1), finding("ruff", Some("F401"), 2)];
+    let read = stamped(dir.path(), "a.py", text, diagnostics());
+    let partial = SourceLines::new([(1, normalize_line("import os"))]);
+    let cache = LineCache::default();
+    cache.insert(&dir.path().join("a.py"), Arc::new(partial));
+    let mut results = vec![result(dir.path().join("a.py"), diagnostics())];
+    stamp(&mut results, Some(dir.path()), &cache);
+    assert_eq!(fingerprints(&read), fingerprints(&results[0].diagnostics));
+}
+
+#[test]
+fn a_line_past_the_end_of_the_file_is_recorded_as_empty() {
+    let text = "one\n";
+    let lines = source_lines(&[finding("ruff", Some("F401"), 9)], text);
+    assert_eq!(lines.get(9), Some(""));
 }
 
 #[test]

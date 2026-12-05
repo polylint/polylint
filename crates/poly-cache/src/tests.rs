@@ -567,6 +567,7 @@ fn each_checkout_has_its_own_stat_index_seeded_from_a_sibling() {
         verdict: Verdict::Clean,
         replayable: true,
         segments: Vec::new(),
+        lines: Default::default(),
     };
     main.stat_index(Namespace::Lint).put(main.path_key(&file), record);
     main.flush_stat_indexes().unwrap();

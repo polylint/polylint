@@ -29,8 +29,8 @@
 use std::borrow::Cow;
 
 use poly_cache::{
-    CacheStore, ContentDigest, FileStat, LocalFastPath, Namespace, PathKey, PlanKey, Record, Segment, StatIndex,
-    Verdict,
+    CacheStore, ContentDigest, FileStat, LocalFastPath, Namespace, PathKey, PlanKey, Record, Segment, SourceLines,
+    StatIndex, Verdict,
 };
 use poly_engine_api::desc::hooks;
 use rustc_hash::FxHashMap;
@@ -452,22 +452,22 @@ impl<'a> FastPath<'a> {
     /// the new record keeps the old one's other segments, and the scopes it answered for, for the
     /// same bytes ([`Record::merged`]).
     pub(super) fn record(&self, probe: &Probe, bytes: &[u8], outcome: Outcome) {
+        let Outcome {
+            verdict,
+            replayable,
+            payloads,
+            lines,
+        } = outcome;
         let digest = ContentDigest::of(bytes);
         if !self.whole_plan
             && let Some(prior) = probe.prior.as_deref()
             && prior.digest == digest
-            && (prior.verdict == Verdict::Binary) == (outcome.verdict == Verdict::Binary)
-            && prior.replayable == outcome.replayable
+            && (prior.verdict == Verdict::Binary) == (verdict == Verdict::Binary)
+            && prior.replayable == replayable
             && probe
                 .keys
                 .iter()
-                .zip(
-                    outcome
-                        .payloads
-                        .iter()
-                        .map(Vec::as_slice)
-                        .chain(std::iter::repeat(&[][..])),
-                )
+                .zip(payloads.iter().map(Vec::as_slice).chain(std::iter::repeat(&[][..])))
                 .all(|(key, payload)| prior.segment(key).is_some_and(|segment| segment.payload == payload))
         {
             if prior.answers(&probe.scope) {
@@ -484,7 +484,7 @@ impl<'a> FastPath<'a> {
         let segments = probe
             .keys
             .iter()
-            .zip(outcome.payloads.into_iter().chain(std::iter::repeat_with(Vec::new)))
+            .zip(payloads.into_iter().chain(std::iter::repeat_with(Vec::new)))
             .map(|(key, payload)| Segment { key: *key, payload })
             .collect();
         let record = Record {
@@ -492,9 +492,10 @@ impl<'a> FastPath<'a> {
             scope: probe.scope,
             confirmed: Vec::new(),
             digest,
-            verdict: outcome.verdict,
-            replayable: outcome.replayable,
+            verdict,
+            replayable,
             segments,
+            lines,
         };
         let record = if self.whole_plan {
             record
@@ -512,6 +513,9 @@ pub(super) struct Outcome {
     /// Raw per-engine output in plan order; empty for fmt, where only the
     /// verdict is remembered.
     pub(super) payloads: Vec<Vec<u8>>,
+    /// The normalised source lines the findings point at, so a replay stamps their fingerprints
+    /// without re-reading the file. Empty for fmt and for a file with nothing to report.
+    pub(super) lines: Arc<SourceLines>,
 }
 
 impl Outcome {
@@ -520,6 +524,7 @@ impl Outcome {
             verdict: Verdict::Binary,
             replayable: true,
             payloads: Vec::new(),
+            lines: Arc::default(),
         }
     }
 }

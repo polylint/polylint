@@ -375,6 +375,12 @@ mod narrowed_lint {
             Ok(vec![
                 Diagnostic::new(self.name.to_owned(), Severity::Warning, "rename x")
                     .with_code("F001".to_owned())
+                    .with_span(poly_engine_api::engine::Span {
+                        start_line: 1,
+                        start_col: 1,
+                        end_line: 1,
+                        end_col: 2,
+                    })
                     .with_fix(vec![Edit::new(0, 1, "y")]),
             ])
         }
@@ -425,6 +431,7 @@ mod narrowed_lint {
                 ignore_bases: vec![Vec::new()],
                 act_on_generated: vec![true],
                 size_limits: SizeLimits::default(),
+                lines: Default::default(),
             };
             let replay = Replay {
                 diagnostics: !fix,
@@ -534,6 +541,26 @@ mod narrowed_lint {
         assert_eq!(run.engine_runs(), 2, "only the engine the narrowed run left out runs");
         assert!(run.narrowed(true, true, false, false).answered);
         assert!(run.narrowed(true, false, true, false).answered);
+    }
+
+    /// A lint record keeps the normalised lines its findings point at, so the run that replays it
+    /// stamps the same fingerprints without opening the file (ADR 0087).
+    #[test]
+    fn a_lint_record_keeps_the_lines_its_findings_point_at() {
+        let tree = Tree::new("x = 1\n");
+        let run = Run {
+            tree: &tree,
+            runs: Arc::new(AtomicUsize::new(0)),
+        };
+        assert_eq!(run.lint(true, true, false).diagnostics.len(), 1);
+
+        let cache = ResultCache::open(tree.cache_root.clone(), true).expect("open the cache");
+        let index = cache.stat_index(Namespace::Lint);
+        let record = index
+            .get(&cache.path_key(&tree.file.path))
+            .expect("the run recorded the file")
+            .into_owned();
+        assert_eq!(record.lines.get(1), Some("x = 1"), "the finding's line is recorded");
     }
 
     /// A segment whose payload no longer decodes is re-run once, and the fresh output replaces it.
