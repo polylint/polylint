@@ -2156,8 +2156,20 @@ jobs:
           # Fetch what is attached to the release rather than rebuilding, so the
           # binaries inside the pnpm packages are byte-identical to the archives
           # sha256sums.txt describes. A separate build would drift silently.
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'poly-*' --pattern 'sha256sums.txt' --dir artifacts --clobber
+          #
+          # The release asset listing can lag an upload that replaced an asset, and the download
+          # then 404s on an id that no longer exists; retry the listing rather than fail the channel.
+          ok=0
+          for attempt in 1 2 3 4 5; do
+            if gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern 'poly-*' --pattern 'sha256sums.txt' --dir artifacts --clobber; then
+              ok=1
+              break
+            fi
+            echo "::warning::release download attempt $attempt failed; retrying"
+            sleep $((attempt * 15))
+          done
+          [ "$ok" -eq 1 ] || { echo "::error::could not download the release archives"; exit 1; }
           ls -l artifacts
 
       - name: Verify the archives against the release checksums
@@ -2579,8 +2591,18 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ needs.meta.outputs.tag }}"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'poly-*' --pattern 'sha256sums.txt' --dir artifacts --clobber
+          # A listing that lags a replaced asset 404s on the old id; retry instead of failing.
+          ok=0
+          for attempt in 1 2 3 4 5; do
+            if gh release download "$tag" --repo "$GITHUB_REPOSITORY" \
+              --pattern 'poly-*' --pattern 'sha256sums.txt' --dir artifacts --clobber; then
+              ok=1
+              break
+            fi
+            echo "::warning::release download attempt $attempt failed; retrying"
+            sleep $((attempt * 15))
+          done
+          [ "$ok" -eq 1 ] || { echo "::error::could not download the release archives"; exit 1; }
           ls -l artifacts
 
       - name: Verify the archives against the release checksums
