@@ -1837,8 +1837,10 @@ jobs:
   homebrew_bottles:
     name: Build Homebrew bottle (${{ matrix.bottle_tag }})
     needs: [meta, publish_homebrew]
+    # `always()` for the same reason as the other finalize_release dependents: the completed-draft
+    # fast path skips checksums and the attestations, and a bare condition is skipped with them.
     if: >-
-      !inputs.plugins-only && needs.publish_homebrew.result == 'success'
+      always() && !inputs.plugins-only && needs.publish_homebrew.result == 'success'
       && needs.publish_homebrew.outputs.newest == 'true'
     runs-on: ${{ matrix.os }}
     permissions:
