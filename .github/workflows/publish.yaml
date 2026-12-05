@@ -1587,8 +1587,32 @@ jobs:
           sha256sum -c sha256sums.txt
           mapfile -t assets < <(awk '{ n = $NF; sub(/^\.\//, "", n); print n }' sha256sums.txt)
           [ "${#assets[@]}" -gt 0 ] || { echo "::error::sha256sums.txt lists nothing"; exit 1; }
+          # One request carrying every asset trips GitHub's secondary rate limit: a release has more
+          # than two hundred component archives, records and SBOMs. Upload in small batches with a
+          # pause, and retry a batch the limiter refuses instead of failing the release.
+          upload_batch() {
+            for attempt in 1 2 3 4; do
+              if gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "$@"; then
+                return 0
+              fi
+              echo "::warning::asset upload attempt $attempt failed; backing off"
+              sleep $((attempt * 30))
+            done
+            return 1
+          }
+          batch=()
+          for asset in "${assets[@]}"; do
+            batch+=("$asset")
+            if [ "${#batch[@]}" -eq 10 ]; then
+              upload_batch "${batch[@]}"
+              batch=()
+              sleep 20
+            fi
+          done
+          if [ "${#batch[@]}" -gt 0 ]; then
+            upload_batch "${batch[@]}"
+          fi
           # Assets first, sha256sums.txt last: it is the marker meta and the installers read as "complete".
-          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${assets[@]}"
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber sha256sums.txt
           echo "uploaded ${#assets[@]} assets and sha256sums.txt to $RELEASE_TAG"
 
