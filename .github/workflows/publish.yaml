@@ -1598,6 +1598,10 @@ jobs:
     # A run that built anything promotes only once checksums, the upload and both attestation jobs
     # succeeded. A dispatch that found the draft already complete (release_assets_exist) builds
     # nothing, so those jobs are skipped and the asset check below decides alone.
+    #
+    # Every job gated on this one's result carries `always()` for the same reason: on the fast path
+    # the three jobs above are skipped, and a condition without a status function is itself skipped
+    # along with them, so the channel jobs would never run on a completed draft.
     if: >-
       !inputs.plugins-only && always() && needs.meta.result == 'success'
       && (needs.meta.outputs.release_assets_exist == 'true'
@@ -1683,7 +1687,7 @@ jobs:
     name: Update Homebrew formula
     needs: [meta, finalize_release]
     if: >-
-      !inputs.plugins-only && (needs.finalize_release.result == 'success' && !contains(needs.meta.outputs.version, '-rc') && !contains(needs.meta.outputs.version, '-beta') && !contains(needs.meta.outputs.version, '-alpha'))
+      always() && !inputs.plugins-only && (needs.finalize_release.result == 'success' && !contains(needs.meta.outputs.version, '-rc') && !contains(needs.meta.outputs.version, '-beta') && !contains(needs.meta.outputs.version, '-alpha'))
     runs-on: ubuntu-latest
     # Fails hard: a tap that did not update keeps serving the previous release indefinitely, and the
     # failure has to be visible in the run that caused it.
@@ -1930,7 +1934,7 @@ jobs:
     name: Update Scoop bucket
     needs: [meta, finalize_release]
     if: >-
-      !inputs.plugins-only && (needs.finalize_release.result == 'success' && !contains(needs.meta.outputs.version, '-rc') && !contains(needs.meta.outputs.version, '-beta') && !contains(needs.meta.outputs.version, '-alpha'))
+      always() && !inputs.plugins-only && (needs.finalize_release.result == 'success' && !contains(needs.meta.outputs.version, '-rc') && !contains(needs.meta.outputs.version, '-beta') && !contains(needs.meta.outputs.version, '-alpha'))
     runs-on: ubuntu-latest
     # Non-blocking: a bucket that did not update is worth a red job, but it must not fail the
     # release run, which by this point has already published the GitHub release every other
@@ -2049,7 +2053,7 @@ jobs:
     name: Verify cargo binstall resolves the release
     needs: [meta, finalize_release]
     if: >-
-      !inputs.plugins-only && needs.finalize_release.result == 'success'
+      always() && !inputs.plugins-only && needs.finalize_release.result == 'success'
     runs-on: ubuntu-latest
     # Non-blocking like the registry jobs: the release is already public, and a
     # resolution failure means binstall users fall through to an error, which a
@@ -2079,7 +2083,7 @@ jobs:
     needs: [meta, finalize_release]
     # Registry payloads must match the finalized release binaries before any skip or upload. ~keep
     if: >-
-      !inputs.plugins-only && needs.finalize_release.result == 'success'
+      always() && !inputs.plugins-only && needs.finalize_release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -2519,7 +2523,7 @@ jobs:
     name: Publish PyPI (polylint)
     needs: [meta, finalize_release]
     if: >-
-      !inputs.plugins-only && needs.finalize_release.result == 'success'
+      always() && !inputs.plugins-only && needs.finalize_release.result == 'success'
     runs-on: ubuntu-latest
     # PyPI's trusted publisher for this project names this environment; the two
     # must agree or the OIDC exchange is refused.
@@ -2582,7 +2586,7 @@ jobs:
     name: Move the major version tag
     needs: [meta, finalize_release]
     if: >-
-      !inputs.plugins-only && (needs.finalize_release.result == 'success' && !contains(needs.meta.outputs.version, '-rc') && !contains(needs.meta.outputs.version, '-beta') && !contains(needs.meta.outputs.version, '-alpha'))
+      always() && !inputs.plugins-only && (needs.finalize_release.result == 'success' && !contains(needs.meta.outputs.version, '-rc') && !contains(needs.meta.outputs.version, '-beta') && !contains(needs.meta.outputs.version, '-alpha'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
