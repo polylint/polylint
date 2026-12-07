@@ -143,7 +143,23 @@ fn read_input(
     if let Some(skip) = ctx.limits.skip_reason(f.config_id, probe.map(|p| p.size()), &f.path) {
         return Ok(ControlFlow::Break(format_skip_result(f, Some(skip))));
     }
-    let bytes = crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    // The batch that covered this file already read it; format exactly the bytes it
+    // did rather than read the file a second time (the prefill's entry holds pass
+    // one's input). `None` leaves the read to this pass.
+    let prefetched = ctx.prefilled.content(&f.path);
+    // An empty placeholder when the prefill holds the bytes; always initialized, so the
+    // decode below moves a binding the compiler can see is set on either path.
+    let (prefetched, read) = match prefetched {
+        Some(content) => (Some(content), Vec::new()),
+        None => (
+            None,
+            crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?,
+        ),
+    };
+    let bytes: &[u8] = match &prefetched {
+        Some(content) => content.as_bytes(),
+        None => &read,
+    };
     if !crate::source_tree::has_filesystem()
         && let Some(skip) = ctx.limits.skip_reason(f.config_id, Some(bytes.len() as u64), &f.path)
     {
@@ -151,33 +167,36 @@ fn read_input(
     }
     // See the same guard on the lint path: a binary file is a skip, malformed
     // text is an error, and only a pre-decode check can distinguish them.
-    if is_binary(&bytes) {
+    if is_binary(bytes) {
         tracing::debug!(path = %f.path.display(), "not formatting binary file");
-        record(ctx, probe, &bytes, Outcome::binary());
+        record(ctx, probe, bytes, Outcome::binary());
         return Ok(ControlFlow::Break(format_skip_result(f, Some(BINARY_SKIP.to_owned()))));
     }
-    match String::from_utf8(bytes) {
-        Ok(content) => Ok(ControlFlow::Continue(Arc::from(content))),
-        Err(error) => {
-            // Undecodable bytes are a decline, not a failure: no formatter can read them, and a
-            // file poly will not touch must be a charged skip rather than a run error (exit 2),
-            // or a single non-UTF-8 fixture makes the whole tree unformattable. The lint path
-            // reports the same bytes as an `invalid-utf8` diagnostic; this reason carries the byte
-            // offset for either reader.
-            let error = error.utf8_error();
-            let invalid_at = error.valid_up_to();
-            let sequence = error.error_len().map_or_else(
-                || "an incomplete UTF-8 sequence reaches the end of the file".to_owned(),
-                |length| format!("{length} byte(s) do not form a valid UTF-8 sequence"),
-            );
-            Ok(ControlFlow::Break(format_skip_result(
-                f,
-                Some(format!(
-                    "{} at byte {invalid_at}; text formatting was skipped: {sequence}",
-                    super::INVALID_UTF8_PREFIX
-                )),
-            )))
-        }
+    match prefetched {
+        Some(content) => Ok(ControlFlow::Continue(content)),
+        None => match String::from_utf8(read) {
+            Ok(content) => Ok(ControlFlow::Continue(Arc::from(content))),
+            Err(error) => {
+                // Undecodable bytes are a decline, not a failure: no formatter can read them, and a
+                // file poly will not touch must be a charged skip rather than a run error (exit 2),
+                // or a single non-UTF-8 fixture makes the whole tree unformattable. The lint path
+                // reports the same bytes as an `invalid-utf8` diagnostic; this reason carries the byte
+                // offset for either reader.
+                let error = error.utf8_error();
+                let invalid_at = error.valid_up_to();
+                let sequence = error.error_len().map_or_else(
+                    || "an incomplete UTF-8 sequence reaches the end of the file".to_owned(),
+                    |length| format!("{length} byte(s) do not form a valid UTF-8 sequence"),
+                );
+                Ok(ControlFlow::Break(format_skip_result(
+                    f,
+                    Some(format!(
+                        "{} at byte {invalid_at}; text formatting was skipped: {sequence}",
+                        super::INVALID_UTF8_PREFIX
+                    )),
+                )))
+            }
+        },
     }
 }
 

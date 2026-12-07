@@ -114,6 +114,21 @@ impl BatchPrefill {
             .map(|(_, output)| Arc::clone(output))
     }
 
+    /// The bytes the prefill read for `path`, so the per-file pass can judge them
+    /// instead of reading the file again.
+    ///
+    /// Pass one's input *is* the file's own content, so the entry already holds the
+    /// `Arc` the batch was fed. `None` when no shard covered the file (it was cached,
+    /// skipped, declined, or fell outside the budget), which leaves the read to the
+    /// per-file path exactly as before.
+    pub(super) fn content(&self, path: &Path) -> Option<Arc<str>> {
+        self.entries
+            .get(path)?
+            .stages
+            .first()
+            .map(|(input, _)| Arc::clone(input))
+    }
+
     /// How many pass-one results were precomputed. Reported under `--debug` so
     /// a run that silently stopped batching is visible rather than just slower.
     pub(super) fn len(&self) -> usize {
@@ -346,6 +361,14 @@ impl LintPrefill {
             .iter()
             .find(|entry| entry.engine == engine && *entry.input == *content)
             .map(|entry| entry.diagnostics.clone())
+    }
+
+    /// The bytes the prefill read for `path`, for the same reason as
+    /// [`BatchPrefill::content`]: every batching engine on a file is fed one read of
+    /// its content, and the per-file pass can judge that read rather than open the
+    /// file again.
+    pub(super) fn content(&self, path: &Path) -> Option<Arc<str>> {
+        self.entries.get(path)?.first().map(|entry| Arc::clone(&entry.input))
     }
 
     /// How many results were precomputed, for the same reason as
@@ -696,6 +719,9 @@ mod tests {
         use crate::engine::{BatchSupport, Batching, Capabilities, Engine, FormatOutput, SourceFile};
         use crate::filter::SeverityRemap;
         use crate::language::Language;
+        use crate::runner::ctx::FormatCtx;
+        use crate::runner::fast::Resolution;
+        use crate::runner::format_file::format_one;
         use crate::runner::plan::{EnginePlan, RunPlan};
         use crate::runner::skips::SizeLimits;
 
@@ -816,6 +842,47 @@ mod tests {
                 3,
                 "one spawn per pass for the whole shard, not one per file per pass"
             );
+        }
+
+        #[test]
+        fn the_per_file_pass_formats_the_bytes_the_batch_already_read() {
+            let directory = tempfile::tempdir().expect("tempdir");
+            let cache = ResultCache::open(directory.path().join("cache"), false).expect("disabled cache");
+            let files: Vec<DiscoveredFile> = ["a", "b"]
+                .iter()
+                .map(|name| {
+                    let path = directory.path().join(format!("{name}.sh"));
+                    std::fs::write(&path, "a\n").expect("write fixture");
+                    DiscoveredFile {
+                        path,
+                        language: Language::Shell,
+                        config_id: 0,
+                    }
+                })
+                .collect();
+            let batches = Arc::new(AtomicUsize::new(0));
+            let plan = plan(&batches);
+            let prefilled = prefill(&files, &plan, &cache, &SizeLimits::default());
+            // Every byte the per-file pass needs is already in the prefill, so removing the
+            // fixture proves it never reads the file again: a second read would fail the pass.
+            std::fs::remove_file(&files[0].path).expect("remove the fixture");
+
+            let limits = SizeLimits::default();
+            let ctx = FormatCtx {
+                events: None,
+                timings: None,
+                plan: &plan,
+                cache: &cache,
+                write: false,
+                fix_generated: false,
+                collect_debug: false,
+                act_on_generated: &[true],
+                limits: &limits,
+                prefilled: &prefilled,
+                fast: None,
+            };
+            let result = format_one(&ctx, &files[0], Resolution::Unavailable).expect("format from the prefill");
+            assert_eq!(result.formatted.as_deref(), Some("axx\n"));
         }
 
         #[test]

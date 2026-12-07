@@ -331,13 +331,17 @@ mod lint_batching {
     //! ahead of the loop, and the loop uses what they produced only when it is
     //! provably the answer for the content in hand.
 
+    use std::collections::BTreeMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use super::super::ctx::{LintCtx, LintSetup};
+    use super::super::fast::Resolution;
+    use super::super::lint_file::lint_one;
     use super::*;
     use crate::config::{EngineConfig, GlobalDefaults};
     use crate::engine::{BatchSupport, Batching, Capabilities, Engine, Severity};
-    use crate::filter::SeverityRemap;
+    use crate::filter::{PerFileIgnores, SeverityRemap};
 
     /// Answers `batched` through [`Batching::lint_batch`] and `per-file` through
     /// [`Engine::lint`], so which path produced a diagnostic is visible in it.
@@ -543,6 +547,50 @@ mod lint_batching {
         )
         .expect("lint");
         assert_eq!(titles(&pass.diagnostics), ["per-file"]);
+    }
+
+    /// The batch already read these bytes; the per-file pass must judge them
+    /// rather than open the file again. Removing the fixture after the prefill
+    /// proves the read is skipped: a second read would fail the pass.
+    #[test]
+    fn the_per_file_pass_lints_the_bytes_the_batch_already_read() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let files: Vec<DiscoveredFile> = ["a.sh", "b.sh"]
+            .iter()
+            .map(|name| {
+                let path = directory.path().join(name);
+                std::fs::write(&path, "echo hi\n").expect("write fixture");
+                discovered(&path)
+            })
+            .collect();
+        let batches = Arc::new(AtomicUsize::new(0));
+        let plan = RunPlan::serving(0, Language::Shell, plans(&batches));
+        let pending: Vec<PendingLint> = files.iter().map(|file| (file, None)).collect();
+        let prefilled = prefill_lint(&pending, &plan, &SizeLimits::default());
+        std::fs::remove_file(&files[0].path).expect("remove the fixture");
+
+        let setup = LintSetup {
+            ignores: vec![PerFileIgnores::compile(&BTreeMap::new())],
+            ignore_bases: vec![Vec::new()],
+            act_on_generated: vec![true],
+            size_limits: SizeLimits::default(),
+            lines: Default::default(),
+        };
+        let ctx = LintCtx {
+            plan: &plan,
+            fix: false,
+            fix_generated: false,
+            unsafe_fixes: false,
+            collect_debug: false,
+            setup: &setup,
+            externally_linted: &[],
+            prefilled: &prefilled,
+            fast: None,
+            timings: None,
+            events: None,
+        };
+        let result = lint_one(&ctx, &files[0], Resolution::Unavailable).expect("lint from the prefill");
+        assert_eq!(titles(&result.diagnostics), ["batched"]);
     }
 }
 

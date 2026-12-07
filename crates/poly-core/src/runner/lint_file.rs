@@ -224,7 +224,24 @@ fn read_input(
     {
         return Ok(ControlFlow::Break(lint_skip_result(f, &skip)));
     }
-    let bytes = crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?;
+    // The batch that covered this file already read it; judge exactly the bytes it
+    // did rather than read the file a second time. The prefill's entry is pass one's
+    // input, so this is the same `Arc` the batch handed its engine. `None` leaves the
+    // read to this pass, as before.
+    let prefetched = ctx.prefilled.content(&f.path);
+    // An empty placeholder when the prefill holds the bytes; always initialized, so the
+    // decode below moves a binding the compiler can see is set on either path.
+    let (prefetched, read) = match prefetched {
+        Some(content) => (Some(content), Vec::new()),
+        None => (
+            None,
+            crate::source_tree::read_bytes(&f.path).with_context(|| format!("reading {}", f.path.display()))?,
+        ),
+    };
+    let bytes: &[u8] = match &prefetched {
+        Some(content) => content.as_bytes(),
+        None => &read,
+    };
     if !crate::source_tree::has_filesystem()
         && let Some(skip) = ctx
             .setup
@@ -236,14 +253,17 @@ fn read_input(
     // Asked before the decode, because the decode cannot tell the two apart:
     // a compiled artifact and a corrupted source file both fail
     // `String::from_utf8`, and only the second is something to report.
-    if is_binary(&bytes) {
+    if is_binary(bytes) {
         tracing::debug!(path = %f.path.display(), "not linting binary file");
-        record(ctx, probe, &bytes, Outcome::binary());
+        record(ctx, probe, bytes, Outcome::binary());
         return Ok(ControlFlow::Break(lint_skip_result(f, BINARY_SKIP)));
     }
-    let original = match String::from_utf8(bytes) {
-        Ok(content) => Arc::from(content),
-        Err(error) => return Ok(ControlFlow::Break(invalid_utf8_result(f, error.utf8_error()))),
+    let original = match prefetched {
+        Some(content) => content,
+        None => match String::from_utf8(read) {
+            Ok(content) => Arc::from(content),
+            Err(error) => return Ok(ControlFlow::Break(invalid_utf8_result(f, error.utf8_error()))),
+        },
     };
     // `[discovery] generated = false` (opt-out; the default is `true`). The bool
     // is tested first so the default path pays one indexed load and never scans
