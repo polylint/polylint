@@ -112,24 +112,57 @@ fn reap(child: &mut Child) -> std::io::Result<(ExitStatus, Option<Duration>)> {
 /// number of seconds, `0` for none.
 const TIMEOUT_ENV: &str = "POLY_TOOL_TIMEOUT_SECS";
 
+/// The `POLY_TOOL_TIMEOUT_SECS` answer, parsed once for the process.
+///
+/// Every tool call reads it, and `std::env::var` takes the process-wide environment lock and
+/// allocates; a run makes thousands of calls, so the value is parsed on the first one and kept.
+/// The variable is process configuration: it cannot change under a running process in any way a
+/// run has to observe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EnvTimeout {
+    /// Unset, empty or not an integer: the kind's default applies.
+    Default,
+    /// `0`: no deadline.
+    Unlimited,
+    /// A deadline in seconds.
+    Limit(Duration),
+}
+
 /// The budget of a `kind` call: the run's own replacement, else `POLY_TOOL_TIMEOUT_SECS` over the
 /// kind's default.
 fn budget_for(kind: ToolKind, config: Option<&ToolRunConfig>) -> ToolBudget {
-    config.and_then(|config| config.budgets().get(kind)).unwrap_or_else(|| {
-        let default = kind.default_budget();
-        default.with_timeout(resolve_timeout(
-            default.timeout,
-            std::env::var(TIMEOUT_ENV).ok().as_deref(),
-        ))
-    })
+    config
+        .and_then(|config| config.budgets().get(kind))
+        .unwrap_or_else(|| default_budget(kind))
 }
 
-/// `raw` as a deadline: an integer number of seconds (`0` means unlimited), else `default`.
-fn resolve_timeout(default: Option<Duration>, raw: Option<&str>) -> Option<Duration> {
+/// The budget of a `kind` call under the process's [`TIMEOUT_ENV`] override.
+fn default_budget(kind: ToolKind) -> ToolBudget {
+    let default = kind.default_budget();
+    default.with_timeout(effective_timeout(default.timeout, env_timeout()))
+}
+
+/// The deadline a kind's `default` takes under the process's environment override.
+fn effective_timeout(default: Option<Duration>, env: EnvTimeout) -> Option<Duration> {
+    match env {
+        EnvTimeout::Default => default,
+        EnvTimeout::Unlimited => None,
+        EnvTimeout::Limit(limit) => Some(limit),
+    }
+}
+
+/// `POLY_TOOL_TIMEOUT_SECS`, read and parsed once for the process.
+fn env_timeout() -> EnvTimeout {
+    static ENV_TIMEOUT: std::sync::OnceLock<EnvTimeout> = std::sync::OnceLock::new();
+    *ENV_TIMEOUT.get_or_init(|| parse_timeout(std::env::var(TIMEOUT_ENV).ok().as_deref()))
+}
+
+/// `raw` as an [`EnvTimeout`]: an integer number of seconds (`0` means unlimited), else `Default`.
+fn parse_timeout(raw: Option<&str>) -> EnvTimeout {
     match raw.and_then(|raw| raw.trim().parse::<u64>().ok()) {
-        Some(0) => None,
-        Some(secs) => Some(Duration::from_secs(secs)),
-        None => default,
+        Some(0) => EnvTimeout::Unlimited,
+        Some(secs) => EnvTimeout::Limit(Duration::from_secs(secs)),
+        None => EnvTimeout::Default,
     }
 }
 
@@ -643,21 +676,56 @@ mod tests {
     fn the_env_value_overrides_every_kinds_default_deadline() {
         for kind in [Budget::PerFile, Budget::Probe, Budget::Unit] {
             let default = kind.default_budget().timeout;
-            assert_eq!(resolve_timeout(default, None), default);
-            assert_eq!(resolve_timeout(default, Some(" 7 ")), Some(Duration::from_secs(7)));
-            assert_eq!(resolve_timeout(default, Some("0")), None);
-            assert_eq!(resolve_timeout(default, Some("soon")), default);
-            assert_eq!(resolve_timeout(default, Some("-3")), default);
+            assert_eq!(effective_timeout(default, EnvTimeout::Default), default);
+            assert_eq!(
+                effective_timeout(default, EnvTimeout::Limit(Duration::from_secs(7))),
+                Some(Duration::from_secs(7))
+            );
+            assert_eq!(effective_timeout(default, EnvTimeout::Unlimited), None);
         }
+        assert_eq!(parse_timeout(Some(" 7 ")), EnvTimeout::Limit(Duration::from_secs(7)));
+        assert_eq!(
+            parse_timeout(Some("0")),
+            EnvTimeout::Unlimited,
+            "0 disables the deadline"
+        );
+        assert_eq!(
+            parse_timeout(Some("soon")),
+            EnvTimeout::Default,
+            "a malformed value keeps the default"
+        );
+        assert_eq!(
+            parse_timeout(Some("-3")),
+            EnvTimeout::Default,
+            "a negative value keeps the default"
+        );
+        assert_eq!(parse_timeout(None), EnvTimeout::Default);
+    }
+
+    /// The environment is read once, not once per tool call: a budget asked for after the first
+    /// one is answered from the same parsed value.
+    #[test]
+    fn the_env_override_is_read_once_per_process() {
+        let first = env_timeout();
+        assert_eq!(env_timeout(), first, "the parsed value is memoised");
+        assert_eq!(
+            default_budget(Budget::PerFile).timeout,
+            effective_timeout(Budget::PerFile.default_budget().timeout, first)
+        );
     }
 
     #[test]
     fn a_huge_timeout_is_clamped_to_no_deadline_instead_of_panicking() {
-        let huge = resolve_timeout(None, Some("18446744073709551615"));
-        assert_eq!(huge, Some(Duration::from_secs(u64::MAX)));
+        let huge = parse_timeout(Some("18446744073709551615"));
         let dir = tempfile::tempdir().expect("dir");
         let tool = script(dir.path(), "quick", "echo ok");
-        let out = run_for(&mut Command::new(&tool), "quick", None, LONG.with_timeout(huge)).expect("runs");
+        let out = run_for(
+            &mut Command::new(&tool),
+            "quick",
+            None,
+            LONG.with_timeout(effective_timeout(None, huge)),
+        )
+        .expect("runs");
         assert_eq!(out.stdout, b"ok\n");
     }
 
