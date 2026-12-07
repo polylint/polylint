@@ -29,7 +29,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use poly_cache::{CacheStore, Namespace, ResultCache};
+use poly_cache::{CacheStore, ContentDigest, Namespace, ResultCache};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -468,7 +468,7 @@ fn lint_candidates_for(
         return Vec::new();
     };
     let content: Arc<str> = Arc::from(text.as_str());
-    let reusable = probe.map_or_else(Vec::new, |probe| probe.reusable(content.as_bytes()));
+    let reusable = probe.map_or_else(Vec::new, |probe| probe.reusable(ContentDigest::of(content.as_bytes())));
 
     batching
         .into_iter()

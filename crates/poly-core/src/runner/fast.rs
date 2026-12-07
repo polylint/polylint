@@ -441,7 +441,10 @@ impl<'a> FastPath<'a> {
         Some(all)
     }
 
-    /// Remember how `probe`'s file, whose bytes are `bytes`, was judged.
+    /// Remember how `probe`'s file, whose bytes digest to `digest`, was judged.
+    ///
+    /// The digest is the one the per-file pass already computed for those bytes, so recording a
+    /// verdict never hashes the file again.
     ///
     /// A fmt record replaces the path's record outright (see `whole_plan`). For lint:
     ///
@@ -451,14 +454,13 @@ impl<'a> FastPath<'a> {
     /// run is answered from it: replacing it would evict the engines this run left out. Otherwise
     /// the new record keeps the old one's other segments, and the scopes it answered for, for the
     /// same bytes ([`Record::merged`]).
-    pub(super) fn record(&self, probe: &Probe, bytes: &[u8], outcome: Outcome) {
+    pub(super) fn record(&self, probe: &Probe, digest: ContentDigest, outcome: Outcome) {
         let Outcome {
             verdict,
             replayable,
             payloads,
             lines,
         } = outcome;
-        let digest = ContentDigest::of(bytes);
         if !self.whole_plan
             && let Some(prior) = probe.prior.as_deref()
             && prior.digest == digest
@@ -535,13 +537,17 @@ impl Probe<'_> {
         self.stat.size()
     }
 
-    /// The recorded output of each engine that is still valid for `bytes`:
-    /// the same bytes, produced under the same engine key, by whichever plan recorded it.
-    pub(super) fn reusable(&self, bytes: &[u8]) -> Vec<Option<&[u8]>> {
+    /// The recorded output of each engine that is still valid for bytes digesting to
+    /// `digest`: the same bytes, produced under the same engine key, by whichever plan
+    /// recorded it.
+    ///
+    /// The caller hashes the content once for the whole per-file pass and passes that
+    /// digest here and to [`FastPath::record`], so neither hashes it again.
+    pub(super) fn reusable(&self, digest: ContentDigest) -> Vec<Option<&[u8]>> {
         let Some(prior) = self.prior.as_deref() else {
             return Vec::new();
         };
-        if prior.digest != ContentDigest::of(bytes) {
+        if prior.digest != digest {
             return Vec::new();
         }
         self.keys

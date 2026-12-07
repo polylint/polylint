@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Context;
-use poly_cache::{SourceLines, Verdict};
+use poly_cache::{ContentDigest, SourceLines, Verdict};
 
 use super::ctx::LintCtx;
 use super::edits::apply_edits;
@@ -86,9 +86,9 @@ impl<'a> FindingFilter<'a> {
     }
 }
 
-fn record(ctx: &LintCtx, probe: Option<&Probe>, bytes: &[u8], outcome: Outcome) {
-    if let (Some(fast), Some(probe)) = (ctx.fast, probe) {
-        fast.record(probe, bytes, outcome);
+fn record(ctx: &LintCtx, probe: Option<&Probe>, digest: Option<ContentDigest>, outcome: Outcome) {
+    if let (Some(fast), Some(probe), Some(digest)) = (ctx.fast, probe, digest) {
+        fast.record(probe, digest, outcome);
     }
 }
 
@@ -111,7 +111,10 @@ pub(super) fn lint_one<'f>(
     };
     let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted);
     let engine_plans = ctx.plan.engines(f.config_id, &f.language);
-    let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probe.as_ref())?;
+    // One hash of the bytes for the whole pass: reusing recorded segments and recording the
+    // verdict both key on the content digest, and each used to hash the file again.
+    let digest = probe.as_ref().map(|_| ContentDigest::of(original.as_bytes()));
+    let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probe.as_ref(), digest)?;
 
     // Report on a hash-stamped file but never rewrite it — the same question
     // `format_one` asks, deliberately, so the two phases cannot disagree about
@@ -153,7 +156,7 @@ pub(super) fn lint_one<'f>(
     // A stamped file is never recorded: replaying it would have to reproduce the
     // `--fix` withholding, which is a property of the run, not of the bytes.
     if fixed == 0 && !stamped {
-        record_verdict(ctx, probe.as_ref(), &original, payloads, directives.is_empty(), lines);
+        record_verdict(ctx, probe.as_ref(), digest, payloads, directives.is_empty(), lines);
     }
 
     Ok(LintResult {
@@ -255,7 +258,8 @@ fn read_input(
     // `String::from_utf8`, and only the second is something to report.
     if is_binary(bytes) {
         tracing::debug!(path = %f.path.display(), "not linting binary file");
-        record(ctx, probe, bytes, Outcome::binary());
+        let digest = probe.map(|_| ContentDigest::of(bytes));
+        record(ctx, probe, digest, Outcome::binary());
         return Ok(ControlFlow::Break(lint_skip_result(f, BINARY_SKIP)));
     }
     let original = match prefetched {
@@ -286,8 +290,11 @@ fn run_engines(
     engine_plans: &[EnginePlan],
     original: &Arc<str>,
     probe: Option<&Probe>,
+    digest: Option<ContentDigest>,
 ) -> anyhow::Result<Linted> {
-    let reuse = probe.map_or_else(Vec::new, |probe| probe.reusable(original.as_bytes()));
+    let reuse = probe
+        .zip(digest)
+        .map_or_else(Vec::new, |(probe, digest)| probe.reusable(digest));
     let mut pass = lint_content(
         f,
         engine_plans,
@@ -373,7 +380,7 @@ fn apply_fixes(
 fn record_verdict(
     ctx: &LintCtx,
     probe: Option<&Probe>,
-    original: &str,
+    digest: Option<ContentDigest>,
     payloads: Vec<Vec<u8>>,
     replayable: bool,
     lines: Arc<SourceLines>,
@@ -382,7 +389,7 @@ fn record_verdict(
     record(
         ctx,
         probe,
-        original.as_bytes(),
+        digest,
         Outcome {
             verdict: if found_nothing {
                 Verdict::Clean

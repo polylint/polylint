@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use anyhow::Context;
-use poly_cache::{CacheKey, Namespace, ResultCache, Verdict};
+use poly_cache::{CacheKey, ContentDigest, Namespace, ResultCache, Verdict};
 use poly_engine_api::declined::Declined;
 
 use super::ctx::FormatCtx;
@@ -100,7 +100,9 @@ pub(super) fn format_one<'f>(
             payloads: Vec::new(),
             lines: Default::default(),
         };
-        record(ctx, probe.as_ref(), original.as_bytes(), clean);
+        // One hash for the record, computed only when the fast path will take it.
+        let digest = probe.as_ref().map(|_| ContentDigest::of(original.as_bytes()));
+        record(ctx, probe.as_ref(), digest, clean);
     }
     Ok(FormatResult {
         path: f.path.clone(),
@@ -113,9 +115,9 @@ pub(super) fn format_one<'f>(
     })
 }
 
-fn record(ctx: &FormatCtx, probe: Option<&Probe>, bytes: &[u8], outcome: Outcome) {
-    if let (Some(fast), Some(probe)) = (ctx.fast, probe) {
-        fast.record(probe, bytes, outcome);
+fn record(ctx: &FormatCtx, probe: Option<&Probe>, digest: Option<ContentDigest>, outcome: Outcome) {
+    if let (Some(fast), Some(probe), Some(digest)) = (ctx.fast, probe, digest) {
+        fast.record(probe, digest, outcome);
     }
 }
 
@@ -169,7 +171,8 @@ fn read_input(
     // text is an error, and only a pre-decode check can distinguish them.
     if is_binary(bytes) {
         tracing::debug!(path = %f.path.display(), "not formatting binary file");
-        record(ctx, probe, bytes, Outcome::binary());
+        let digest = probe.map(|_| ContentDigest::of(bytes));
+        record(ctx, probe, digest, Outcome::binary());
         return Ok(ControlFlow::Break(format_skip_result(f, Some(BINARY_SKIP.to_owned()))));
     }
     match prefetched {

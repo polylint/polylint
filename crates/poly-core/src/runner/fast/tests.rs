@@ -488,6 +488,29 @@ mod narrowed_lint {
         assert_eq!(std::fs::read_to_string(&tree.file.path).expect("read"), "y = 1\n");
     }
 
+    /// A `--fix` run cannot replay a record's verdict (it needs the content to apply the edits),
+    /// but the record's segments still answer for the same bytes: a file rewritten with identical
+    /// content is re-judged from the record, not re-linted by running the engine again.
+    #[test]
+    fn a_fix_run_reuses_recorded_segments_for_a_touched_file() {
+        let tree = Tree::new("x = 1\n");
+        let run = Run {
+            tree: &tree,
+            runs: Arc::new(AtomicUsize::new(0)),
+        };
+        assert_eq!(run.lint(false, true, false).diagnostics.len(), 1);
+        let recorded = run.engine_runs();
+        std::fs::write(&tree.file.path, "x = 1\n").expect("rewrite identical bytes");
+
+        assert_eq!(run.lint(false, true, true).fixed, 1);
+        assert_eq!(
+            run.engine_runs(),
+            recorded + 1,
+            "only the fix pass re-lints the rewritten bytes; the original pass came from the record"
+        );
+        assert_eq!(std::fs::read_to_string(&tree.file.path).expect("read"), "y = 1\n");
+    }
+
     /// `--only finder` withdraws `quiet` (with nothing left, as a selection that empties the plan
     /// does too): the first narrowed run reads the file, the second is answered by the index, and the
     /// full run's own record still answers for the full run.
