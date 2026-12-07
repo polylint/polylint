@@ -364,7 +364,7 @@ fn lint_files<'f>(
     resolutions: Vec<Resolution<'f>>,
     checked: &AtomicUsize,
 ) -> (Vec<LintResult>, Vec<LintError>) {
-    let work = schedule::largest_first(files, resolutions);
+    let work = schedule::largest_first(files, resolutions, |resolution| resolution.size());
     let outcomes = schedule::run_each(work, |(f, resolution)| {
         // A stat-index hit is the result cache answering without running an engine; a miss ran a
         // lookup that did not answer; `Unavailable` never asked the cache at all.
@@ -809,7 +809,7 @@ fn format_files<'f>(
     files: &[DiscoveredFile],
     resolutions: Vec<Resolution<'f>>,
 ) -> (Vec<FormatResult>, Vec<FormatError>) {
-    let work = schedule::largest_first(files, resolutions);
+    let work = schedule::largest_first(files, resolutions, |resolution| resolution.size());
     let outcomes = schedule::run_each(work, |(f, resolution)| {
         // A stat-index hit is the result cache answering without running an engine; a miss ran a
         // lookup that did not answer; `Unavailable` never asked the cache at all.

@@ -199,6 +199,22 @@ pub(super) enum Resolution<'a> {
     Unavailable,
 }
 
+impl Resolution<'_> {
+    /// The size the fast path already read for this file, so the size-ordered work
+    /// queue need not stat it a second time. `None` when the fast path could not stat
+    /// it either (the cache is off, or the stat failed), which leaves the queue's own
+    /// stat as the fallback.
+    pub(super) fn size(&self) -> Option<u64> {
+        match self {
+            // An untrusted stat records no size: a record written without a stat
+            // identity would otherwise claim `u64::MAX` bytes and sort first.
+            Self::Hit(hit) => (hit.stat != FileStat::UNTRUSTED).then(|| hit.stat.size()),
+            Self::Miss(probe) => Some(probe.size()),
+            Self::Unavailable => None,
+        }
+    }
+}
+
 impl<'a> FastPath<'a> {
     /// A fast path for `namespace`, or `None` when the cache is disabled.
     ///

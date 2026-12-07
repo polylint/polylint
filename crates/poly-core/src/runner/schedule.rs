@@ -14,16 +14,24 @@ use rayon::prelude::*;
 
 use crate::discover::DiscoveredFile;
 
-/// Pair each file with its loop input, largest file first. Size is a proxy
-/// for cost that needs one `stat`, not a read; a file that cannot be stat'ed
-/// sorts last and fails where it is read. The sort is stable, so equal sizes
-/// keep discovery order.
-pub(super) fn largest_first<T: Send>(files: &[DiscoveredFile], inputs: Vec<T>) -> Vec<(&DiscoveredFile, T)> {
-    let sizes: Vec<u64> = files
+/// Pair each file with its loop input, largest file first. Size is a proxy for
+/// cost that needs one `stat`, not a read. The caller supplies the size it already
+/// knows (the fast path's stat, or the resolution's record); only a file it cannot
+/// size is stat'ed here, and one that cannot be stat'ed sorts last and fails where it
+/// is read. The sort is stable, so equal sizes keep discovery order.
+pub(super) fn largest_first<T: Send>(
+    files: &[DiscoveredFile],
+    inputs: Vec<T>,
+    size: impl Fn(&T) -> Option<u64> + Sync + Send,
+) -> Vec<(&DiscoveredFile, T)> {
+    let mut work: Vec<(u64, (&DiscoveredFile, T))> = files
         .par_iter()
-        .map(|f| std::fs::metadata(&f.path).map_or(0, |m| m.len()))
+        .zip(inputs)
+        .map(|(file, input)| {
+            let size = size(&input).unwrap_or_else(|| std::fs::metadata(&file.path).map_or(0, |m| m.len()));
+            (size, (file, input))
+        })
         .collect();
-    let mut work: Vec<(u64, (&DiscoveredFile, T))> = sizes.into_iter().zip(files.iter().zip(inputs)).collect();
     work.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
     work.into_iter().map(|(_, item)| item).collect()
 }
@@ -111,9 +119,30 @@ mod tests {
         let mut all = files.clone();
         all.insert(0, missing);
         let inputs: Vec<usize> = (0..all.len()).collect();
-        let order: Vec<usize> = largest_first(&all, inputs).into_iter().map(|(_, i)| i).collect();
+        let order: Vec<usize> = largest_first(&all, inputs, |_| None)
+            .into_iter()
+            .map(|(_, i)| i)
+            .collect();
         // b(300) e(50) a(10) c(10), then the unreadable file and the empty one in discovery order.
         assert_eq!(order, vec![2, 5, 1, 3, 0, 4]);
+    }
+
+    /// A caller that already stat'ed the file (the fast path) supplies the size, so the
+    /// queue orders by it instead of stat'ing the file again. Nonexistent paths prove the
+    /// point: a stat here would see size 0 for both and keep discovery order.
+    #[test]
+    fn a_supplied_size_orders_the_queue_without_restatting_the_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let absent: Vec<DiscoveredFile> = ["small", "large"]
+            .iter()
+            .map(|name| discovered(&dir.path().join(name)))
+            .collect();
+        let inputs = vec![(0usize, Some(10u64)), (1usize, Some(900u64))];
+        let order: Vec<usize> = largest_first(&absent, inputs, |sized| sized.1)
+            .into_iter()
+            .map(|(_, input)| input.0)
+            .collect();
+        assert_eq!(order, vec![1, 0], "the supplied sizes order the queue");
     }
 
     #[test]
