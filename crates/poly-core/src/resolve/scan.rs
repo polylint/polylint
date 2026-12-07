@@ -85,6 +85,11 @@ pub(super) fn scan_config_dirs(
     let mut snapshot = HashMap::new();
     for root in roots.iter().filter(|root| !root.is_file()) {
         let pruned = Arc::new(Mutex::new(Vec::new()));
+        // Resolved on this thread, before any walker starts: the lookup runs `git ls-files`, and
+        // a worker that met a conditionally pruned directory would wait on it while the rest of
+        // the pool went idle.
+        let policy = PrunePolicy::new(root, no_prune, tracked.for_root(root));
+        policy.prepare();
         let mut builder = WalkBuilder::new(root);
         builder
             .hidden(false)
@@ -95,7 +100,6 @@ pub(super) fn scan_config_dirs(
             .filter_entry({
                 // `filter_entry` demands a `'static` closure, and this walk runs
                 // once per root, so the policy owns its copy of the opt-out list.
-                let policy = PrunePolicy::new(root, no_prune, tracked.for_root(root));
                 let pruned = Arc::clone(&pruned);
                 move |entry| {
                     let keep = keep_walk_entry(entry, &policy);
