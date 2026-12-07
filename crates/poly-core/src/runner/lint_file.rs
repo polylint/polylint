@@ -111,9 +111,10 @@ pub(super) fn lint_one<'f>(
     };
     let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted);
     let engine_plans = ctx.plan.engines(f.config_id, &f.language);
-    // One hash of the bytes for the whole pass: reusing recorded segments and recording the
-    // verdict both key on the digest, and each used to hash the file again.
-    let probed = probe.as_ref().map(|probe| (probe, ContentDigest::of(original.as_bytes())));
+    // One hash: reusing recorded segments and recording the verdict both key on the digest.
+    let probed = probe
+        .as_ref()
+        .map(|probe| (probe, ContentDigest::of(original.as_bytes())));
     let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probed)?;
 
     // Report on a hash-stamped file but never rewrite it — the same question
