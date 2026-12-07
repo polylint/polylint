@@ -429,7 +429,10 @@ impl ComponentHost {
         }
         let cache = Arc::clone(&self.manager);
         let cache_unavailable = self.cache_unavailable.clone();
-        let stores = Arc::clone(&self.stores);
+        // Resolved here, while the run is still being planned, rather than inside the loader: the
+        // first route check of a store-backed component stats and hashes its library, and a run's
+        // worker must not do that with other workers queued behind it.
+        let route = self.stores.route(component_id);
         let connector = Arc::clone(&self.connector);
         let shared = Arc::clone(&self.shared);
         let id = component_id.to_owned();
@@ -448,9 +451,9 @@ impl ComponentHost {
                             shared.may_load(&id),
                             "component `{id}` was not made available before the run was planned; loading never installs"
                         );
-                        let manager = match stores.route(&id) {
+                        let manager = match &route {
                             Route::Store(root) => Arc::clone(&root.manager),
-                            Route::Rejected(detail) => return Err(anyhow::anyhow!(detail)),
+                            Route::Rejected(detail) => return Err(anyhow::anyhow!("{detail}")),
                             Route::Cache => match &cache_unavailable {
                                 Some(reason) => {
                                     return Err(anyhow::anyhow!("the component cache is unavailable: {reason}"));

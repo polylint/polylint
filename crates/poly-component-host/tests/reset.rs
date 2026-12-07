@@ -8,10 +8,14 @@ mod common;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
+use std::time::Duration;
 
 use alef_component_runtime::ComponentManager;
 use common::{FakeComponent, config, desc, describe_of, source};
-use poly_component_host::{ComponentHost, ComponentTransport, HostOptions, SlotStatus, TransportConnector};
+use poly_component_host::{
+    ComponentHost, ComponentSlot, ComponentTransport, HostOptions, InitParams, RetryPolicy, SlotStatus,
+    TransportConnector,
+};
 use poly_engine_api::engine::Engine;
 
 const TARGET: &str = "test-target";
@@ -192,6 +196,51 @@ fn concurrent_first_calls_serialise_every_retry() {
         2,
         "one failed attempt and one retry, not one attempt per caller"
     );
+}
+
+/// Reading the slot's status while a load is in flight must not wait for the load: the state
+/// lock is only held for the state transition, and the load runs on its cell.
+#[test]
+fn reading_the_status_during_a_load_does_not_wait_for_it() {
+    use std::sync::mpsc;
+
+    let fake = FakeComponent::new(describe_of(desc(0, "none")));
+    let (started, loading) = mpsc::channel();
+    let (answered, status) = mpsc::channel();
+    let status = std::sync::Mutex::new(status);
+    let blocked = Arc::new(AtomicBool::new(false));
+    let loader_blocked = Arc::clone(&blocked);
+    let slot = ComponentSlot::lazy(
+        "demo-component",
+        None,
+        InitParams::default(),
+        RetryPolicy::NONE,
+        None,
+        move || {
+            started.send(()).expect("the loader starts");
+            // A status read that waited on the load would never answer here, and the timeout
+            // keeps this a failed assertion rather than a hung test.
+            let answered = status
+                .lock()
+                .expect("the status channel")
+                .recv_timeout(Duration::from_secs(2));
+            if answered.is_err() {
+                loader_blocked.store(true, Ordering::SeqCst);
+            }
+            Ok(fake.clone())
+        },
+    );
+    let observer = {
+        let slot = Arc::clone(&slot);
+        std::thread::spawn(move || {
+            loading.recv_timeout(Duration::from_secs(2)).expect("the load started");
+            answered.send(slot.status()).expect("the status answers");
+        })
+    };
+    slot.connection().expect("the load finishes");
+    observer.join().expect("the observer");
+    assert!(!blocked.load(Ordering::SeqCst), "status() waited for the load");
+    assert_eq!(slot.status(), SlotStatus::Ready);
 }
 
 #[test]

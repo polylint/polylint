@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, TryLockError};
 use std::time::Duration;
 
 use alef_component_runtime::ComponentManager;
@@ -78,8 +78,23 @@ impl RetryPolicy {
     };
 }
 
+/// One load's answer, shared with every caller that parked on it. `anyhow::Error` cannot be
+/// cloned, so a failure travels as its rendered text; `stopped` marks a load the run's stop
+/// aborted, which is never remembered as a component failure.
+struct LoadFailure {
+    message: Arc<str>,
+    stopped: bool,
+}
+
+type LoadOutcome = Result<Arc<Connection>, LoadFailure>;
+
+/// One load generation: the first caller to reach the empty cell runs it, and every other caller
+/// waits on the cell instead of on the slot's state mutex.
+type LoadCell = Arc<OnceLock<LoadOutcome>>;
+
 enum State {
     Unloaded,
+    Loading(LoadCell),
     Ready(Arc<Connection>),
     Failed(Arc<str>),
 }
@@ -165,10 +180,13 @@ impl ComponentSlot {
     }
 
     /// Where the slot stands, without loading anything.
+    ///
+    /// A load in flight reads as [`SlotStatus::Unloaded`]: it has no answer yet, and reading the
+    /// status never waits for it.
     #[must_use]
     pub fn status(&self) -> SlotStatus {
         match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
-            State::Unloaded => SlotStatus::Unloaded,
+            State::Unloaded | State::Loading(_) => SlotStatus::Unloaded,
             State::Ready(_) => SlotStatus::Ready,
             State::Failed(reason) => SlotStatus::Failed(reason.to_string()),
         }
@@ -176,10 +194,14 @@ impl ComponentSlot {
 
     /// The live connection, loading the component on the first call.
     ///
-    /// Concurrent first calls serialise on the load, so it happens once. A failed load is
-    /// remembered: later calls return the same message without retrying, unless the slot was
-    /// built with a [`RetryPolicy`], which bounds how many attempts one call makes. A panic while
-    /// loading is a failure like any other and is retried no further than that bound.
+    /// Concurrent first calls share one load: the caller that finds the slot unloaded creates its
+    /// cell and runs the load, and every caller that arrives meanwhile parks on that cell. Nothing
+    /// long-running—the download, verification, connect, `Init` and any retry sleep—is done while
+    /// holding the state lock, so [`ComponentSlot::status`] and [`ComponentSlot::reset`] never
+    /// wait for a load. A failed load is remembered: later calls return the same message without
+    /// retrying, unless the slot was built with a [`RetryPolicy`], which bounds how many attempts
+    /// one load makes. A panic while loading is a failure like any other and is retried no further
+    /// than that bound.
     ///
     /// A connection is never forgotten: after [`ComponentSlot::reset`] a failed slot loads again,
     /// but a ready one keeps its connection.
@@ -188,41 +210,97 @@ impl ComponentSlot {
     ///
     /// When the component cannot be loaded, initialised or verified against its index entry.
     pub fn connection(&self) -> anyhow::Result<Arc<Connection>> {
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        match &*state {
-            State::Ready(connection) => return Ok(Arc::clone(connection)),
-            State::Failed(reason) => anyhow::bail!("{reason}"),
-            State::Unloaded => {}
+        let mut stopped_retries = 0;
+        loop {
+            if let Some(connection) = self.connect_once()? {
+                return Ok(connection);
+            }
+            // Another run on this host stopped while its load was shared with us. This caller's
+            // run is still live, so it loads in a generation of its own.
+            stopped_retries += 1;
+            anyhow::ensure!(
+                stopped_retries < 3,
+                "component `{}` kept being aborted by another run's stop",
+                self.component_id
+            );
         }
-        // A stopped run starts no load, and the slot stays unloaded rather than remembering a
-        // failure that says nothing about the component: a later run on the same host must be able
-        // to load it (ADR 0106, ADR 0111).
-        poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
-        // The load, every attempt and the delay between them happen under the state lock, so a
-        // second caller waits for this one's answer instead of starting a load of its own.
+    }
+
+    /// One load generation: wait on the cell this slot's callers share (or start it), then publish
+    /// its answer. `None` means a stop aborted a load another run started; this caller's run may
+    /// still be live, so the caller asks again.
+    fn connect_once(&self) -> anyhow::Result<Option<Arc<Connection>>> {
+        let cell = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let existing = match &*state {
+                State::Ready(connection) => return Ok(Some(Arc::clone(connection))),
+                State::Failed(reason) => anyhow::bail!("{reason}"),
+                State::Loading(cell) => Some(Arc::clone(cell)),
+                State::Unloaded => None,
+            };
+            match existing {
+                Some(cell) => cell,
+                None => {
+                    // A stopped run starts no load, and the slot stays unloaded rather than
+                    // remembering a failure that says nothing about the component: a later run on
+                    // the same host must be able to load it (ADR 0106, ADR 0111).
+                    poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
+                    let cell = Arc::new(OnceLock::new());
+                    *state = State::Loading(Arc::clone(&cell));
+                    cell
+                }
+            }
+        };
+        // Outside the state lock: one caller runs the load, the rest park here on the cell.
+        let outcome = cell.get_or_init(|| self.load_outcome());
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let State::Loading(current) = &*state
+            && Arc::ptr_eq(current, &cell)
+        {
+            *state = match outcome {
+                Ok(connection) => State::Ready(Arc::clone(connection)),
+                // The load belonged to a run that stopped: leave the slot loadable.
+                Err(failure) if failure.stopped => State::Unloaded,
+                Err(failure) => State::Failed(Arc::clone(&failure.message)),
+            };
+        }
+        drop(state);
+        match outcome {
+            Ok(connection) => Ok(Some(Arc::clone(connection))),
+            Err(failure) if failure.stopped => {
+                // Report this caller's own stop as the typed error a cancelled run expects. When
+                // its run is still live, the caller retries in a generation of its own.
+                poly_config::run_context::check_stopped().map_err(anyhow::Error::new)?;
+                Ok(None)
+            }
+            Err(failure) => anyhow::bail!("{}", failure.message),
+        }
+    }
+
+    /// One load generation: the first attempt, then the retry policy's attempts and waits.
+    fn load_outcome(&self) -> LoadOutcome {
+        if let Err(stopped) = poly_config::run_context::check_stopped() {
+            return Err(LoadFailure {
+                message: Arc::from(stopped.to_string()),
+                stopped: true,
+            });
+        }
         let mut retried = 0;
-        let loaded = loop {
+        loop {
             match self.try_load() {
-                Ok(connection) => break Ok(connection),
+                Ok(connection) => return Ok(Arc::new(connection)),
                 Err(_) if retried < self.retry.retries => {
                     retried += 1;
                     if !self.retry.delay.is_zero() {
                         std::thread::sleep(self.retry.delay);
                     }
                 }
-                Err(error) => break Err(error),
-            }
-        };
-        match loaded {
-            Ok(connection) => {
-                let connection = Arc::new(connection);
-                *state = State::Ready(Arc::clone(&connection));
-                Ok(connection)
-            }
-            Err(error) => {
-                let reason: Arc<str> = Arc::from(format!("{error:#}"));
-                *state = State::Failed(Arc::clone(&reason));
-                anyhow::bail!("{reason}")
+                Err(error) => {
+                    return Err(LoadFailure {
+                        message: Arc::from(format!("{error:#}")),
+                        stopped: false,
+                    });
+                }
             }
         }
     }

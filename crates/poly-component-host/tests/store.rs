@@ -7,6 +7,7 @@ mod archive;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Barrier};
 
 use archive::{ID, host, lock_for, seed, tamper};
 use poly_component_host::{Availability, CacheCheck, ComponentHost, ServingRoot, UnavailableKind};
@@ -106,6 +107,39 @@ fn a_read_only_store_serves_a_run_with_no_cache_and_is_not_written() {
     assert_eq!(snapshot(&f.store), before);
     let cache = std::fs::read_dir(&f.cache).map(|dir| dir.count()).unwrap_or(0);
     assert_eq!(cache, 0, "the writable cache stays empty");
+}
+
+/// A cold route resolved by several callers at once: one verification, one answer, and the store
+/// is not written by any of them.
+#[test]
+fn concurrent_first_routes_all_reach_the_same_store() {
+    let f = Fixture::new();
+    let before = snapshot(&f.store);
+    let host = Arc::new(f.host(true).unwrap());
+    let barrier = Arc::new(Barrier::new(8));
+    let roots: Vec<Option<ServingRoot>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let host = Arc::clone(&host);
+                let barrier = Arc::clone(&barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    host.serving_root(ID)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("router"))
+            .collect()
+    });
+    assert!(
+        roots
+            .iter()
+            .all(|root| root == &Some(ServingRoot::Store(f.canonical_store()))),
+        "every caller routes to the store: {roots:?}"
+    );
+    assert_eq!(snapshot(&f.store), before, "routing never writes the store");
 }
 
 fn find_manifest(root: &Path) -> PathBuf {
