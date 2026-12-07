@@ -49,7 +49,7 @@ pub(super) fn format_one<'f>(
     let mut src = SourceFile {
         path: f.path.clone(),
         language: f.language.clone(),
-        content: Arc::from(original.as_str()),
+        content: Arc::clone(&original),
     };
     let engine_plans = ctx.plan.engines(f.config_id, &f.language);
 
@@ -131,11 +131,15 @@ fn probe_cache<'f>(f: &DiscoveredFile, resolution: Resolution<'f>) -> ControlFlo
 }
 
 /// Read the file, applying the size limit and the binary and UTF-8 guards.
+///
+/// The content comes back as the run's shared `Arc<str>`, so the format chain hands the
+/// engines a handle on it rather than copying the file a second time. `formatted` is still
+/// materialized as the `String` [`FormatResult`] carries, and only for a changed file.
 fn read_input(
     ctx: &FormatCtx,
     f: &DiscoveredFile,
     probe: Option<&Probe>,
-) -> anyhow::Result<ControlFlow<FormatResult, String>> {
+) -> anyhow::Result<ControlFlow<FormatResult, Arc<str>>> {
     if let Some(skip) = ctx.limits.skip_reason(f.config_id, probe.map(|p| p.size()), &f.path) {
         return Ok(ControlFlow::Break(format_skip_result(f, Some(skip))));
     }
@@ -153,7 +157,7 @@ fn read_input(
         return Ok(ControlFlow::Break(format_skip_result(f, Some(BINARY_SKIP.to_owned()))));
     }
     match String::from_utf8(bytes) {
-        Ok(content) => Ok(ControlFlow::Continue(content)),
+        Ok(content) => Ok(ControlFlow::Continue(Arc::from(content))),
         Err(error) => {
             // Undecodable bytes are a decline, not a failure: no formatter can read them, and a
             // file poly will not touch must be a charged skip rather than a run error (exit 2),

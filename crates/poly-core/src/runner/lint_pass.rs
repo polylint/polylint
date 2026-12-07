@@ -46,10 +46,14 @@ pub(super) struct LintPass {
 ///
 /// The engines run inside one parse-sharing scope (ADR 0057), so linked engines that
 /// parse this content under the same grammar (`quality`, `astgrep`) parse it once.
+///
+/// `content` is the run's shared handle on the file's bytes: the [`SourceFile`] the
+/// engines see borrows it, so a pass over content already held as an `Arc<str>` copies
+/// nothing.
 pub(super) fn lint_content(
     f: &DiscoveredFile,
     engine_plans: &[EnginePlan],
-    content: &str,
+    content: &Arc<str>,
     reuse: &[Option<&[u8]>],
     inputs: PassInputs<'_>,
 ) -> anyhow::Result<LintPass> {
@@ -63,7 +67,7 @@ pub(super) fn lint_content(
     let src = SourceFile {
         path: f.path.clone(),
         language: f.language.clone(),
-        content: Arc::from(content),
+        content: Arc::clone(content),
     };
     let mut all = Vec::new();
     let mut payloads = Vec::new();

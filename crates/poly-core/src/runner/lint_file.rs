@@ -132,7 +132,7 @@ pub(super) fn lint_one<'f>(
         fixed = applied;
         Cow::Owned(content)
     } else {
-        Cow::Borrowed(original.as_str())
+        Cow::Borrowed(&original)
     };
     let Linted {
         pass: LintPass {
@@ -209,11 +209,14 @@ fn probe_cache<'f>(
 
 /// Read the file and apply the guards that decide whether it is linted at all:
 /// size limit, binary, UTF-8, and `[discovery] generated`.
+///
+/// The content is returned as the run's shared `Arc<str>`, so the lint pass hands
+/// the engines a handle on it rather than copying the file a second time.
 fn read_input(
     ctx: &LintCtx,
     f: &DiscoveredFile,
     probe: Option<&Probe>,
-) -> anyhow::Result<ControlFlow<LintResult, String>> {
+) -> anyhow::Result<ControlFlow<LintResult, Arc<str>>> {
     if let Some(skip) = ctx
         .setup
         .size_limits
@@ -239,7 +242,7 @@ fn read_input(
         return Ok(ControlFlow::Break(lint_skip_result(f, BINARY_SKIP)));
     }
     let original = match String::from_utf8(bytes) {
-        Ok(content) => content,
+        Ok(content) => Arc::from(content),
         Err(error) => return Ok(ControlFlow::Break(invalid_utf8_result(f, error.utf8_error()))),
     };
     // `[discovery] generated = false` (opt-out; the default is `true`). The bool
@@ -261,7 +264,7 @@ fn run_engines(
     f: &DiscoveredFile,
     filter: &FindingFilter,
     engine_plans: &[EnginePlan],
-    original: &str,
+    original: &Arc<str>,
     probe: Option<&Probe>,
 ) -> anyhow::Result<Linted> {
     let reuse = probe.map_or_else(Vec::new, |probe| probe.reusable(original.as_bytes()));
@@ -298,11 +301,11 @@ fn apply_fixes(
     f: &DiscoveredFile,
     filter: &FindingFilter,
     engine_plans: &[EnginePlan],
-    original: &str,
+    original: &Arc<str>,
     linted: &mut Linted,
 ) -> anyhow::Result<(usize, String)> {
     let mut fixed = 0usize;
-    let mut content = original.to_owned();
+    let mut content = original.to_string();
     for _ in 0..MAX_FIX_PASSES {
         let edit_groups: Vec<&[Edit]> = linted
             .pass
@@ -315,10 +318,13 @@ fn apply_fixes(
             Some((next, applied)) if next != content => {
                 content = next;
                 fixed += applied;
+                // A fix pass judges rewritten bytes, which are not the read content the run
+                // already holds as an `Arc`, so this one copy is the pass's own.
+                let rewritten: Arc<str> = Arc::from(content.as_str());
                 let next = lint_content(
                     f,
                     engine_plans,
-                    &content,
+                    &rewritten,
                     &[],
                     PassInputs {
                         collect_debug: ctx.collect_debug,
@@ -338,7 +344,7 @@ fn apply_fixes(
             _ => break,
         }
     }
-    if content != original {
+    if content != &**original {
         write_atomic_if_unchanged(&f.path, original, &content)?;
     }
     Ok((fixed, content))

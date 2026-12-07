@@ -241,7 +241,7 @@ mod panic_containment {
         let error = lint_content(
             &discovered(&bad),
             &plans(),
-            TRIGGER,
+            &Arc::from(TRIGGER),
             &[],
             PassInputs {
                 collect_debug: false,
@@ -308,7 +308,7 @@ mod panic_containment {
                 lint_content(
                     &discovered(&directory.path().join(name)),
                     &plans,
-                    content,
+                    &Arc::from(*content),
                     &[],
                     PassInputs {
                         collect_debug: false,
@@ -465,7 +465,7 @@ mod lint_batching {
             lint_content(
                 &files[index],
                 &plans(&batches),
-                contents[index].1,
+                &Arc::from(contents[index].1),
                 &[],
                 PassInputs {
                     collect_debug: false,
@@ -532,7 +532,7 @@ mod lint_batching {
         let pass = lint_content(
             &files[0],
             &plans(&batches),
-            "echo \"$1\"\n",
+            &Arc::from("echo \"$1\"\n"),
             &[],
             PassInputs {
                 collect_debug: false,
@@ -608,7 +608,7 @@ mod shared_parse {
         lint_content(
             &rust_file(),
             &plans(),
-            content,
+            &Arc::from(content),
             &[],
             PassInputs {
                 collect_debug: false,
