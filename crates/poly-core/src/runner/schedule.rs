@@ -131,7 +131,7 @@ mod tests {
     /// queue orders by it instead of stat'ing the file again. Nonexistent paths prove the
     /// point: a stat here would see size 0 for both and keep discovery order.
     #[test]
-    fn a_supplied_size_orders_the_queue_without_restatting_the_file() {
+    fn a_supplied_size_orders_the_queue_without_restating_the_file() {
         let dir = tempfile::tempdir().expect("tempdir");
         let absent: Vec<DiscoveredFile> = ["small", "large"]
             .iter()
