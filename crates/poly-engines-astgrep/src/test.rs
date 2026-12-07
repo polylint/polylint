@@ -356,4 +356,41 @@ mod tests {
             report.outcomes.iter().filter(|o| !o.passed).collect::<Vec<_>>()
         );
     }
+
+    /// A cold language under one config, resolved by several first files at once: the first
+    /// caller loads and pins the rule maps, the rest share its cell. Before the memo held a cell
+    /// per key, every one of them loaded and leaked a map of its own.
+    #[test]
+    fn concurrent_first_uses_share_one_resolved_rule_set() {
+        use std::sync::{Arc, Barrier};
+
+        use poly_engine_api::config::{EngineConfig, GlobalDefaults};
+
+        let cfg = EngineConfig {
+            globals: GlobalDefaults::default(),
+            indent_width: 4,
+            // A rules hash keeps the config memoised; the id selects nothing, so the resolved
+            // set is the same one a plain run gets.
+            options: toml::from_str("rules_hash = \"single-flight\"\nselect = [\"no-print\"]").unwrap(),
+        };
+        let barrier = Barrier::new(8);
+        let resolved: Vec<Arc<_>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        crate::resolved_for("python", &cfg).expect("resolve the built-in pack")
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("loader"))
+                .collect()
+        });
+        assert!(
+            resolved.windows(2).all(|pair| Arc::ptr_eq(&pair[0], &pair[1])),
+            "racing first callers each loaded their own rule map"
+        );
+    }
 }
