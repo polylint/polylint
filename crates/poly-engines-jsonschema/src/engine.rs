@@ -28,7 +28,7 @@ use crate::validator::{self, Finding};
 
 /// Cache-key identity: the validator and YAML parser versions, plus a marker for this engine's own
 /// logic (span mapping, value conversion). Bump when either crate moves or the logic changes.
-const VERSION: &str = "jsonschema-0.64.1+granit-parser-2.2.0+spans2";
+const VERSION: &str = "jsonschema-0.65.0+granit-parser-2.2.0+spans2";
 
 const LANGUAGES: &[Language] = &[Language::Json, Language::Jsonc, Language::Yaml, Language::Toml];
 

@@ -29,7 +29,7 @@ use poly_engine_api::language::Language;
 use poly_engine_api::options::OptionsExt;
 
 /// Version string used as the Engine cache key; bump the suffix whenever formatter output changes.
-const ENGINE_VERSION: &str = "hcl-edit 0.10.0 + hclwrite-format-v1";
+const ENGINE_VERSION: &str = "hcl-edit 0.10.1 + hclwrite-format-v1";
 
 static LANGUAGES: &[Language] = &[Language::Hcl];
 
