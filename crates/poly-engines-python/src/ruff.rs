@@ -269,18 +269,24 @@ fn settings_with_target(cfg: &EngineConfig, version: ruff_python_ast::PythonVers
     })
 }
 
+/// One memoized settings value: built by the first caller to reach the cell, shared by the rest.
+type SettingsCell = Arc<OnceLock<Arc<LinterSettings>>>;
+
 /// The process-wide memo behind [`settings_for`] and [`settings_with_target`].
+///
+/// The map holds one cell per key; the first caller to reach an empty cell builds the settings
+/// and every caller that arrives meanwhile parks on the cell, so a cold config is expanded once
+/// rather than once per racing first file. The map lock is never held across the build.
 fn settings_memo(key: SettingsKey, build: impl FnOnce() -> LinterSettings) -> Arc<LinterSettings> {
-    static MEMO: OnceLock<Mutex<HashMap<SettingsKey, Arc<LinterSettings>>>> = OnceLock::new();
-    let memo = MEMO.get_or_init(Mutex::default);
-    if let Some(hit) = memo.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-        return Arc::clone(hit);
-    }
-    let built = Arc::new(build());
-    memo.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(key, Arc::clone(&built));
-    built
+    static MEMO: OnceLock<Mutex<HashMap<SettingsKey, SettingsCell>>> = OnceLock::new();
+    let cell = {
+        let mut memo = MEMO
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(memo.entry(key).or_default())
+    };
+    Arc::clone(cell.get_or_init(|| Arc::new(build())))
 }
 
 /// `settings` with isort's source roots anchored at the run `root` (ADR 0073).
@@ -292,32 +298,34 @@ fn settings_memo(key: SettingsKey, build: impl FnOnce() -> LinterSettings) -> Ar
 /// evicted, so their address identifies them.
 fn anchored_settings(settings: &LinterSettings, cfg: &EngineConfig, root: Arc<Path>) -> Arc<LinterSettings> {
     type Key = (usize, Arc<Path>);
-    static MEMO: OnceLock<Mutex<HashMap<Key, Arc<LinterSettings>>>> = OnceLock::new();
-    let memo = MEMO.get_or_init(Mutex::default);
+    static MEMO: OnceLock<Mutex<HashMap<Key, SettingsCell>>> = OnceLock::new();
     let key = (std::ptr::from_ref(settings) as usize, root);
-    if let Some(hit) = memo.lock().unwrap_or_else(PoisonError::into_inner).get(&key) {
-        return Arc::clone(hit);
-    }
-    let root = &key.1;
-    let mut anchored = settings.clone();
-    anchored.src = match cfg
-        .options
-        .get("src")
-        .and_then(toml::Value::as_array)
-        .filter(|roots| !roots.is_empty())
-    {
-        Some(roots) => roots
-            .iter()
-            .filter_map(toml::Value::as_str)
-            .map(|src| root.join(src))
-            .collect(),
-        None => vec![root.to_path_buf(), root.join("src")],
+    let cell = {
+        let mut memo = MEMO
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(memo.entry(key.clone()).or_default())
     };
-    let anchored = Arc::new(anchored);
-    memo.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(key, Arc::clone(&anchored));
-    anchored
+    // One build per base settings and root, even when several first files race for it.
+    Arc::clone(cell.get_or_init(|| {
+        let root = &key.1;
+        let mut anchored = settings.clone();
+        anchored.src = match cfg
+            .options
+            .get("src")
+            .and_then(toml::Value::as_array)
+            .filter(|roots| !roots.is_empty())
+        {
+            Some(roots) => roots
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .map(|src| root.join(src))
+                .collect(),
+            None => vec![root.to_path_buf(), root.join("src")],
+        };
+        Arc::new(anchored)
+    }))
 }
 
 /// Build [`LinterSettings`] from user config, layered over the opinionated base.
@@ -672,7 +680,7 @@ impl Engine for RuffEngine {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Barrier};
 
     use super::settings_for;
     use poly_engine_api::config::{EngineConfig, GlobalDefaults};
@@ -694,6 +702,33 @@ mod tests {
         assert!(Arc::ptr_eq(&a, &same), "an identical config reuses the built settings");
         assert!(!Arc::ptr_eq(&a, &other), "a different config does not");
         assert_ne!(a.line_length, other.line_length);
+    }
+
+    /// A cold config expanded by several first files at once: the first caller builds it, the
+    /// rest park on its cell. Before the memo held a cell per key, every one of them expanded the
+    /// rule table itself and kept a separate copy.
+    #[test]
+    fn concurrent_first_uses_share_one_built_settings() {
+        let cfg = engine_config("select = [\"ALL\"]\nline_length = 101");
+        let barrier = Barrier::new(16);
+        let built: Vec<Arc<_>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..16)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        settings_for(&cfg)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("builder"))
+                .collect()
+        });
+        assert!(
+            built.windows(2).all(|pair| Arc::ptr_eq(&pair[0], &pair[1])),
+            "racing first callers each expanded their own settings"
+        );
     }
 
     #[test]

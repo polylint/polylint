@@ -26,7 +26,13 @@ pub(crate) struct StoreRoot {
     pub(crate) manager: Arc<ComponentManager>,
 }
 
-/// Where a component is served from.
+/// Where `component_id` is served from.
+///
+/// Resolved once per component and then read from the cell: the answer is computed while a run is
+/// planned (see `ComponentHost::slot`), so a worker that needs the component finds it already
+/// there. Only the map lookup takes the routes mutex; a caller that arrives while the first
+/// resolution runs parks on the component's own cell, not on the mutex, and other components are
+/// free to route meanwhile.
 #[derive(Clone)]
 pub(crate) enum Route {
     /// No store holds it: the writable cache serves it (and installs it when missing).
@@ -61,6 +67,9 @@ impl Stores {
     }
 
     /// Where `component_id` is served from.
+    ///
+    /// The map is locked only to hand out the component's cell; the stat and verification hashing
+    /// of a store copy run outside it, once, and every other caller parks on that cell.
     pub(crate) fn route(&self, component_id: &str) -> Route {
         if self.roots.is_empty() {
             return Route::Cache;

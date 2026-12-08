@@ -56,10 +56,11 @@ impl TrackedDirsCache {
 /// drops, built once per walk root.
 ///
 /// The set of git-tracked directories among [`CONDITIONALLY_PRUNED_DIRECTORIES`]
-/// is loaded lazily, by one `git ls-files` per root on the first such directory
-/// the walk meets, so a tree without any pays nothing and no git process is
-/// ever spawned per directory. The cell is shared across the run's walks of the
-/// same root.
+/// is loaded by one `git ls-files` per root on [`PrunePolicy::prepare`], before a
+/// parallel walk starts: resolving it from inside the walk would park every worker
+/// that meets a conditionally pruned directory on the cell until git returns. The
+/// cell is shared across the run's walks of the same root, so the whole run pays at
+/// most one git process per root.
 #[derive(Debug)]
 pub(crate) struct PrunePolicy {
     root: PathBuf,
@@ -73,6 +74,25 @@ impl PrunePolicy {
             root: root.to_path_buf(),
             no_prune: no_prune.to_vec(),
             tracked,
+        }
+    }
+
+    /// Resolve the git-tracked evidence now, on the calling thread.
+    ///
+    /// A parallel walk calls this before [`ignore::WalkBuilder::build_parallel`]: the lookup
+    /// spawns `git ls-files`, and worker threads that met a conditionally pruned directory would
+    /// otherwise block on the shared cell until it returned. The cell is shared per root, so a
+    /// later walk of the same root finds the answer already there and pays nothing.
+    ///
+    /// Only a root that directly holds one of these directories is resolved here; a tree without
+    /// one pays no git process, and a nested-only match is still resolved lazily by the first walk
+    /// that meets it.
+    pub(crate) fn prepare(&self) {
+        if CONDITIONALLY_PRUNED_DIRECTORIES
+            .iter()
+            .any(|name| self.root.join(name).is_dir())
+        {
+            self.tracked.get_or_init(|| tracked_conditional_directories(&self.root));
         }
     }
 
@@ -183,6 +203,65 @@ mod tests {
         let first = cache.for_root(Path::new("/a"));
         assert!(Arc::ptr_eq(&first, &cache.for_root(Path::new("/a"))));
         assert!(!Arc::ptr_eq(&first, &cache.for_root(Path::new("/b"))));
+    }
+
+    /// The parallel scan resolves the evidence before its workers start; the cell is filled by
+    /// `prepare`, so a walker that meets `build/` never runs git itself.
+    #[test]
+    fn prepare_resolves_the_tracked_set_before_the_walk() {
+        let Some(root) = git_root_with_tracked_build() else {
+            return;
+        };
+        let cache = TrackedDirsCache::default();
+        let cell = cache.for_root(&root);
+        assert!(cell.get().is_none(), "nothing resolved it yet");
+        let policy = PrunePolicy::new(&root, &[], Arc::clone(&cell));
+        policy.prepare();
+        let tracked = cell.get().expect("prepare resolved the cell");
+        let tracked = tracked.as_ref().expect("the fixture is a git repository");
+        assert!(
+            tracked.contains(&root.join("build")),
+            "a tracked build directory is kept: {tracked:?}"
+        );
+        assert!(!tracked.contains(&root.join("dist")), "an untracked one is not");
+    }
+
+    /// A root with none of these directories pays no git process at all; the lazy path stays for
+    /// a conditional directory that is only nested.
+    #[test]
+    fn prepare_leaves_a_root_without_conditional_directories_unresolved() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir(dir.path().join("src")).expect("mkdir");
+        let cache = TrackedDirsCache::default();
+        let policy = PrunePolicy::new(dir.path(), &[], cache.for_root(dir.path()));
+        policy.prepare();
+        assert!(
+            policy.tracked.get().is_none(),
+            "prepare spawned git for a root with no such directory"
+        );
+    }
+
+    /// `root` in a fresh repository with a tracked `build/` and an untracked `dist/`; `None` when
+    /// git cannot run here.
+    fn git_root_with_tracked_build() -> Option<PathBuf> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.keep();
+        std::fs::create_dir_all(root.join("build")).expect("mkdir build");
+        std::fs::create_dir_all(root.join("dist")).expect("mkdir dist");
+        std::fs::write(root.join("build/kept.txt"), "x").expect("write");
+        std::fs::write(root.join("dist/out.txt"), "x").expect("write");
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&root)
+                .args(args)
+                .output()
+                .ok()
+                .filter(|output| output.status.success())
+        };
+        git(&["init", "--quiet"])?;
+        git(&["add", "build/kept.txt"])?;
+        Some(root)
     }
 
     #[test]

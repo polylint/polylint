@@ -305,7 +305,15 @@ struct Resolved {
 /// config per directory scope, so this is only a guard against unbounded growth.
 const RESOLVED_MEMO_CAP: usize = 64;
 
-type ResolvedMemo = HashMap<[u8; 32], HashMap<String, Arc<Resolved>>>;
+/// One language under one config fingerprint: the first caller to reach an empty cell loads the
+/// rules, and every caller that arrives meanwhile parks on the cell instead of loading (and
+/// pinning) a duplicate map of its own.
+///
+/// The cell holds the rendered failure rather than an `anyhow::Error`, which cannot be cloned:
+/// every caller of a broken rule source gets the same `{:#}` text.
+type ResolvedCell = Arc<OnceLock<Result<Arc<Resolved>, Arc<str>>>>;
+
+type ResolvedMemo = HashMap<[u8; 32], HashMap<String, ResolvedCell>>;
 
 fn resolved_memo() -> &'static Mutex<ResolvedMemo> {
     static MEMO: OnceLock<Mutex<ResolvedMemo>> = OnceLock::new();
@@ -326,19 +334,31 @@ fn resolved_for(lang_name: &str, cfg: &EngineConfig) -> anyhow::Result<Arc<Resol
     }
     let content_hash = cfg.options.opt_str("rules_hash").unwrap_or("");
     let dirs = dirs_from_options(&cfg.options);
-    let packs = rules::packs_from_options(&cfg.options)?;
     let memoise = !(content_hash.is_empty() && !dirs.is_empty());
-    let key = memoise.then(|| cfg.fingerprint());
-    if let Some(key) = &key
-        && let Some(hit) = resolved_memo()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(key)
-            .and_then(|by_lang| by_lang.get(lang_name))
-    {
-        return Ok(Arc::clone(hit));
+    let Some(key) = memoise.then(|| cfg.fingerprint()) else {
+        return build_resolved(lang_name, cfg);
+    };
+    let cell = {
+        let mut memo = resolved_memo().lock().unwrap_or_else(|e| e.into_inner());
+        if memo.len() >= RESOLVED_MEMO_CAP && !memo.contains_key(&key) {
+            memo.clear();
+        }
+        Arc::clone(memo.entry(key).or_default().entry(lang_name.to_owned()).or_default())
+    };
+    // Loaded outside the memo lock, and once: a second file that misses the map while the first is
+    // still parsing rules waits on this cell rather than parsing and leaking its own copy.
+    match cell.get_or_init(|| build_resolved(lang_name, cfg).map_err(|error| Arc::from(format!("{error:#}")))) {
+        Ok(resolved) => Ok(Arc::clone(resolved)),
+        Err(message) => Err(anyhow::anyhow!("{message}")),
     }
+}
 
+/// Load the rule maps and resolve `lang_name`'s active rules under `cfg`: everything
+/// [`resolved_for`] memoises.
+fn build_resolved(lang_name: &str, cfg: &EngineConfig) -> anyhow::Result<Arc<Resolved>> {
+    let content_hash = cfg.options.opt_str("rules_hash").unwrap_or("");
+    let dirs = dirs_from_options(&cfg.options);
+    let packs = rules::packs_from_options(&cfg.options)?;
     let dir_map = load_user_rule_map(&dirs, content_hash)?;
     let pack_map = load_pack_rule_map(&packs)?;
     // The scan borrows its rules for as long as it lives in the process-wide
@@ -358,23 +378,12 @@ fn resolved_for(lang_name: &str, cfg: &EngineConfig) -> anyhow::Result<Arc<Resol
         .map(|r| r.language.clone())
         .or_else(|| go_arch.as_ref().and_then(|_| TslpLanguage::new(lang_name)));
     let scan = (!rule_refs.is_empty()).then(|| CombinedScan::new(rule_refs));
-    let resolved = Arc::new(Resolved {
+    Ok(Arc::new(Resolved {
         selection,
         language,
         scan,
         go_arch,
-    });
-
-    if let Some(key) = key {
-        let mut memo = resolved_memo().lock().unwrap_or_else(|e| e.into_inner());
-        if memo.len() >= RESOLVED_MEMO_CAP && !memo.contains_key(&key) {
-            memo.clear();
-        }
-        memo.entry(key)
-            .or_default()
-            .insert(lang_name.to_string(), Arc::clone(&resolved));
-    }
-    Ok(resolved)
+    }))
 }
 
 /// The Go architecture settings (`go_forbidden_calls`, `go_forbidden_imports`, `go_layers`) of `options`.

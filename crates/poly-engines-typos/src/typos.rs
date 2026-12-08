@@ -245,24 +245,25 @@ struct Prepared {
 /// Upper bound on memoized configs; the map is cleared when it grows past this.
 const MAX_PREPARED_CONFIGS: usize = 64;
 
-static PREPARED: LazyLock<Mutex<HashMap<[u8; 32], Arc<Prepared>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+/// One config's prepared state: the first caller to reach an empty cell builds it, every other
+/// caller shares the answer instead of building and leaking a duplicate.
+type PreparedCell = Arc<std::sync::OnceLock<Arc<Prepared>>>;
+
+static PREPARED: LazyLock<Mutex<HashMap<[u8; 32], PreparedCell>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// The memoized [`Prepared`] for `cfg`, keyed by its fingerprint.
 fn prepared_for(cfg: &EngineConfig) -> Arc<Prepared> {
     let key = cfg.fingerprint();
-    if let Ok(map) = PREPARED.lock()
-        && let Some(found) = map.get(&key)
-    {
-        return Arc::clone(found);
-    }
-    let built = Arc::new(Prepared::build(&cfg.options));
-    if let Ok(mut map) = PREPARED.lock() {
-        if map.len() >= MAX_PREPARED_CONFIGS {
+    let cell = {
+        let mut map = PREPARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if map.len() >= MAX_PREPARED_CONFIGS && !map.contains_key(&key) {
             map.clear();
         }
-        map.insert(key, Arc::clone(&built));
-    }
-    built
+        Arc::clone(map.entry(key).or_default())
+    };
+    // Built outside the memo lock, and once: a worker that missed the map while another was
+    // building parks on the cell instead of compiling the same regexes again.
+    Arc::clone(cell.get_or_init(|| Arc::new(Prepared::build(&cfg.options))))
 }
 
 impl Prepared {
@@ -488,4 +489,67 @@ fn typo_to_diagnostic(index: &LineIndex<'_>, typo: typos::Typo<'_>) -> Diagnosti
     Diagnostic::new("typos", Severity::Warning, message)
         .with_code("typo".to_owned())
         .with_span(index.span(start_byte, end_byte))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Barrier};
+
+    use poly_engine_api::config::GlobalDefaults;
+
+    use super::*;
+
+    fn engine_config(options: &str) -> EngineConfig {
+        EngineConfig {
+            globals: GlobalDefaults::default(),
+            indent_width: 4,
+            options: toml::from_str(options).unwrap(),
+        }
+    }
+
+    /// A config whose prepared state takes long enough to build that racing callers overlap it.
+    /// Before the memo held a per-key cell, every caller that missed the map while the first one
+    /// was building compiled its own copy and kept it.
+    fn slow_config() -> EngineConfig {
+        let mut patterns = String::from("extend_ignore_re = [\n");
+        for i in 0..2_000 {
+            patterns.push_str(&format!("  \"^[a-z]{{1,8}}(?:foo|bar|baz|qux)[0-9]{{1,6}}-{i}$\",\n"));
+        }
+        patterns.push(']');
+        engine_config(&patterns)
+    }
+
+    #[test]
+    fn concurrent_first_uses_share_one_prepared_map() {
+        let cfg = slow_config();
+        let barrier = Barrier::new(8);
+        let built: Vec<Arc<Prepared>> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        prepared_for(&cfg)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().expect("builder"))
+                .collect()
+        });
+        assert!(
+            built.windows(2).all(|pair| Arc::ptr_eq(&pair[0], &pair[1])),
+            "racing first callers each built their own prepared map"
+        );
+    }
+
+    #[test]
+    fn the_same_config_reuses_its_prepared_map_and_a_different_one_does_not() {
+        let a = prepared_for(&engine_config("[extend_words]\nteh = \"the\""));
+        let same = prepared_for(&engine_config("[extend_words]\nteh = \"the\""));
+        let other = prepared_for(&engine_config("[extend_words]\nadn = \"and\""));
+        assert!(Arc::ptr_eq(&a, &same));
+        assert!(!Arc::ptr_eq(&a, &other));
+        assert_eq!(a.word_corrections, vec![("teh".to_owned(), "the".to_owned())]);
+    }
 }
