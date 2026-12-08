@@ -32,7 +32,6 @@ __pycache__/
 .claude/settings.json
 .claude/skills/
 .codex/agents/
-.codex/hooks.json
 .cursor/agents/
 .cursor/commands/
 .cursor/mcp.json
