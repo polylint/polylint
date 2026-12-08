@@ -154,7 +154,7 @@ jobs:
             "secrets / manylinux aarch64 (source build)"
             "alef verify"
             "core links no oxc"
-            "core under 22 MiB"
+            "core under 25 MiB"
             "component release (manylinux plan)"
             "cargo-deny"
           )
@@ -1141,14 +1141,14 @@ jobs:
           echo "dependency list embedded in $bin"
         shell: bash
 
-      - name: Assert the core is under 22 MiB
+      - name: Assert the core is under 25 MiB
         # The ceiling is for the shipped binary, lock included, on the largest native triple.
         if: ${{ matrix.triple == 'x86_64-unknown-linux-gnu' }}
         run: |
           set -euo pipefail
           size="$(wc -c < "target/${{ matrix.triple }}/$PROFILE_DIR/poly" | tr -d ' ')"
           echo "core binary: $size bytes"
-          [ "$size" -gt 1000000 ] && [ "$size" -le 23068672 ] || { echo "::error::the core binary is $size bytes, outside 1 MB..22 MiB (ADR 0065)"; exit 1; }
+          [ "$size" -gt 1000000 ] && [ "$size" -le 26214400 ] || { echo "::error::the core binary is $size bytes, outside 1 MB..25 MiB (ADR 0114)"; exit 1; }
         shell: bash
 
       - name: Assert the component lock is embedded (absent for musl)

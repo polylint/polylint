@@ -49,6 +49,11 @@ The numbers above predate the component host and the alef runtime. v0.33.1 shipp
 `x86_64-unknown-linux-gnu`, gated by `mise run check:core-size` in CI and on the shipped binary; ADR 0065 raised it
 to 22 MiB (23,068,672 bytes) and moved the core to `opt-level = 3`.
 
+ADR 0114 raises that ceiling to 25 MiB (26,214,400 bytes). The 0.38.0 dependency refresh moved `ureq` 3.5.2 to
+3.6.0, whose `rustls` feature enables `aws-lc-rs` where 3.5.2 enabled `ring`: the stripped
+`x86_64-unknown-linux-gnu` core measures 22,688,696 bytes before the refresh and 24,961,912 after it (CI agrees),
+with the alef 0.135.2 component runtime adding about 66 KB.
+
 Stripped bytes, `poly-cli --no-default-features --features core`, macOS 27 / aarch64 unless noted
 (rustc 1.99.1). Each row is a separate full build:
 
@@ -64,7 +69,7 @@ Stripped bytes, `poly-cli --no-default-features --features core`, macOS 27 / aar
 
 Under ADR 0043 the shipped profile was `s`: it fits 10 MiB only with `z`, but `z` costs cold-run CPU (below), so
 speed was chosen over the 10 MiB target and the ceiling was 14 MiB. ADR 0065 since ships `opt-level = 3` under
-22 MiB. The Linux build is about 13 MB
+22 MiB, and ADR 0114 raises it to 25 MiB. The Linux build is about 13 MB
 (the `z` rows show the macOS to Linux ratio, about 1.15); CI is the authority on the gated
 `x86_64-unknown-linux-gnu` size.
 
