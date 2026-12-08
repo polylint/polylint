@@ -1665,11 +1665,11 @@ dependencies = [
 
 [[package]]
 name = "poly-buildinfo"
-version = "0.37.1"
+version = "0.38.0"
 
 [[package]]
 name = "poly-cache"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1684,7 +1684,7 @@ dependencies = [
 
 [[package]]
 name = "poly-catalog"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1693,7 +1693,7 @@ dependencies = [
 
 [[package]]
 name = "poly-component-host"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "alef-component-abi",
  "alef-component-runtime",
@@ -1709,7 +1709,7 @@ dependencies = [
 
 [[package]]
 name = "poly-component-index"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "poly-component-protocol",
  "serde",
@@ -1719,7 +1719,7 @@ dependencies = [
 
 [[package]]
 name = "poly-component-protocol"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "rmp-serde",
  "serde",
@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "poly-config"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1748,7 +1748,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engine-api"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -1767,7 +1767,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "anyhow",
  "poly-component-protocol",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-r"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "air_r_formatter",
  "air_r_parser",
@@ -1800,7 +1800,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-r-component"
-version = "0.37.1"
+version = "0.38.0"
 dependencies = [
  "alef-component-abi",
  "poly-engines",

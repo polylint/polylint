@@ -7,7 +7,7 @@ NPM_PACKAGE="@polylint/polylint"
 # ~keep binary at or above this version, and fetches exactly this release (npm package or GitHub
 # ~keep archive), so a plugin update
 # ~keep cannot keep running an older poly that happens to be installed.
-PINNED_VERSION="0.37.1"
+PINNED_VERSION="0.38.0"
 
 log() { printf 'poly-launch: %s\n' "$*" >&2; }
 die() {

@@ -3,7 +3,7 @@
   "name": "io.github.polylint/polylint",
   "title": "polylint",
   "description": "One linter and formatter for every language, exposed to agents over MCP.",
-  "version": "0.37.1",
+  "version": "0.38.0",
   "websiteUrl": "https://polylint.github.io/polylint/",
   "repository": {
     "url": "https://github.com/polylint/polylint",
@@ -14,7 +14,7 @@
     {
       "registryType": "npm",
       "identifier": "@polylint/polylint",
-      "version": "0.37.1",
+      "version": "0.38.0",
       "transport": {
         "type": "stdio"
       },
