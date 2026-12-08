@@ -7,6 +7,40 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-08
+
+### Performance
+
+- **A lint pass reads each file once and shares those bytes with every engine.** `lint_content` rebuilt its
+  `SourceFile` with `Arc::from`, copying the whole file once per pass even though the field is an `Arc<str>`, and a
+  batchable formatter's prefill read every candidate again for the per-file pass. The read now yields the `Arc` the
+  engines and a `--fix` re-lint clone as a handle, and the prefill hands its bytes to the per-file pass, so a file is
+  read once per run; a path the prefill did not cover still reads itself. `format_one` gets the same handle treatment,
+  and only a file the format chain actually changed materialises a `String`.
+- **A lint pass hashes a file's content once.** The stat fast path hashed the same bytes up to three times for one
+  file — on the touched record, on the `--fix` reuse probe, and when the verdict was written. The digest is now
+  computed once and passed to both, so a run over changed files hashes each file twice instead of three times. The
+  probe and its digest travel as one value, so a caller cannot pass one without the other.
+- **The work queue orders files from the stat the fast path already took.** `largest_first` stat'ed every file a
+  second time to size-order the queue on every cache-enabled run. The probe's or hit record's size now travels into
+  the queue, with a stat kept only for a file the fast path could not size.
+- **Discovery resolves git-tracked prune directories before the parallel walk.** A worker that met a tracked
+  `build/` or `dist/` parked on the shared cell until `git ls-files` returned. The directories are resolved once per
+  root on the calling thread, and a root with none of them at its top level still starts no git process; on an
+  8k-file synthetic repository the parallel walk drops from 20-45 ms to 7-12 ms.
+- **ast-grep, ruff and typos build their settings and rule maps once per key.** Each memo released its lock before
+  building, so every first file that missed while another was building rebuilt the same value, and ast-grep leaked a
+  duplicate rule map per racer. One cell per key now lets the first caller build while the rest park on the cell,
+  never on the memo lock.
+- **A component load no longer holds the slot lock for its whole duration.** Download, verification, connect, `Init`
+  and the retry sleep ran under the slot's state mutex, so `status()`, `reset()` and every second caller waited for
+  the whole load. Each load generation has its own cell and the state lock covers only the transition. A component's
+  store route is also resolved when its slot is created, while the run is planned, so the first worker does not stat
+  and hash a store copy itself.
+- **`POLY_TOOL_TIMEOUT_SECS` is parsed once per process.** Every tool call took the environment lock and allocated a
+  string to resolve the override. The parsed value is kept, with a malformed value still falling back to the kind
+  default and `0` still meaning no deadline.
+
 ### Fixed
 
 - **A Go closure takes the name of the variable it is bound to.** `var f = func() int { … }` and `f := func() { … }`
