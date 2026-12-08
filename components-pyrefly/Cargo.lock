@@ -19,15 +19,15 @@ dependencies = [
 
 [[package]]
 name = "alef-component-abi"
-version = "0.134.17"
+version = "0.135.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f6f9f1a9d745e9d7574e726e18a36e00ff8b96b7341f08ce54030022664a3af3"
+checksum = "bb95599da68997b2b320bbf0573ec17e7773bd969b590b241fda7f713cf4fc4f"
 
 [[package]]
 name = "alef-component-runtime"
-version = "0.134.17"
+version = "0.135.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de39f229ff1315117b8e1baeda1a23653a738081c040d513fa07d98245a36894"
+checksum = "6ac3e52b6a3aadb7fcefb2df07beb02f066bad71fa0072c9a4d8a2ea772fdee9"
 dependencies = [
  "alef-component-abi",
  "base64",
