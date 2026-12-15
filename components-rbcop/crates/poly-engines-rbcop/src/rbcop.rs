@@ -22,17 +22,23 @@ use poly_engine_api::line_index::LineIndex;
 use rbcop::{Config, Severity as RbcopSeverity};
 
 /// Cache-key version: the rbcop crate version plus a marker for this backend's mapping.
-const VERSION: &str = "rbcop-0.4.0+lint1";
+const VERSION: &str = "rbcop-0.4.0+lint2";
 
 static LANGUAGES: &[Language] = &[Language::Ruby];
 
-type ConfigCache = Mutex<HashMap<PathBuf, (Option<String>, Result<Config, String>)>>;
+#[derive(Clone)]
+struct LoadedConfig {
+    config: Config,
+    warnings: Vec<String>,
+}
+
+type ConfigCache = Mutex<HashMap<PathBuf, (Option<String>, Result<LoadedConfig, String>)>>;
 
 /// Loaded configs keyed by config path, with the digest they were loaded at so an edited config
 /// is reread. Empty path is the no-config default.
 static CONFIGS: LazyLock<ConfigCache> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn config_for(path: &Path) -> Result<Config, String> {
+fn config_for(path: &Path) -> Result<LoadedConfig, String> {
     let (key, digest) = match rubocop_config::governing(path) {
         Some(found) => (found.path.clone(), Some(found.digest.clone())),
         None => (PathBuf::new(), None),
@@ -47,7 +53,11 @@ fn config_for(path: &Path) -> Result<Config, String> {
         Config::from_file(&key)
     } else {
         Config::from_yaml("", Path::new(".rubocop.yml"))
-    };
+    }
+    .map(|config| LoadedConfig {
+        warnings: config.warnings().to_vec(),
+        config,
+    });
     cache.insert(key, (digest, loaded.clone()));
     loaded
 }
@@ -109,20 +119,25 @@ impl Engine for RbcopEngine {
     }
 
     fn lint(&self, src: &SourceFile, _cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
-        let config = match config_for(&src.path) {
-            Ok(config) => config,
+        let loaded = match config_for(&src.path) {
+            Ok(loaded) => loaded,
             Err(message) => {
                 return Ok(vec![
                     Diagnostic::new("rbcop", Severity::Error, message).with_code("config".to_owned()),
                 ]);
             }
         };
-        if config.excludes(&src.path) {
+        if loaded.config.excludes(&src.path) {
             return Ok(Vec::new());
         }
-        let report = rbcop::lint(src.content.as_bytes(), &src.path, &config);
+        let report = rbcop::lint(src.content.as_bytes(), &src.path, &loaded.config);
         let index = LineIndex::new(&report.text);
-        let mut diagnostics = Vec::with_capacity(report.offenses.len() + report.errors.len());
+        let mut diagnostics = Vec::with_capacity(loaded.warnings.len() + report.offenses.len() + report.errors.len());
+        for warning in &loaded.warnings {
+            diagnostics.push(
+                Diagnostic::new("rbcop", Severity::Warning, warning.clone()).with_code("config-warning".to_owned()),
+            );
+        }
         for offense in report.offenses {
             if offense.disabled {
                 continue;

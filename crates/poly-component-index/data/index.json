@@ -2196,7 +2196,7 @@
             "fix": false,
             "project": false
           },
-          "version": "rbcop-0.4.0+lint1",
+          "version": "rbcop-0.4.0+lint2",
           "option_keys": [
             {
               "table": "Lint",

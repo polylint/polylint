@@ -13,10 +13,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `rbcop` engine component (`components-rbcop/`, on by default, download-only), replacing the
   catalog-tool recipe on `PATH`. It reads the nearest `.rubocop.yml` (including `inherit_from`) and
   honours `AllCops: Exclude`; diagnostics map cop codes, RuboCop severities (`fatal`/`error`/`warning`
-  → error, `convention`/`refactor` → warning, `info` → info) and byte spans. Autofix is not wired
-  yet because the crate's public 0.4 API lacks per-offense safe/unsafe edits
-  (costajohnt/rbcop#857); the Prism 1.9/2.x conflict that keeps rbcop in its own workspace is
-  costajohnt/rbcop#858.
+  → error, `convention`/`refactor` → warning, `info` → info) and byte spans. Config warnings such as
+  skipped Ruby-required cops, ERB, or remote `inherit_from` entries are reported as `config-warning`
+  diagnostics while linting continues. Autofix is not wired yet because the crate's public 0.4 API
+  lacks per-offense safe/unsafe edits (costajohnt/rbcop#857); the Prism 1.9/2.x conflict that keeps
+  rbcop in its own workspace is costajohnt/rbcop#858.
 
 ### Changed
 

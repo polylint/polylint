@@ -1,7 +1,7 @@
 //! Insta fixtures and config behaviour for the rbcop Ruby linter backend.
 //!
 //! - known-bad Ruby fixture snapshot asserting cop codes, severities and spans
-//! - nearest `.rubocop.yml` discovery, disabling a cop, and `AllCops: Exclude` handling
+//! - nearest `.rubocop.yml` discovery, disabling a cop, `AllCops: Exclude` handling, and config warnings
 
 use std::path::PathBuf;
 
@@ -119,4 +119,27 @@ fn invalid_config_reports_one_error_diagnostic() {
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].code.as_deref(), Some("config"));
     assert_eq!(diagnostics[0].severity, Severity::Error);
+}
+
+#[test]
+fn config_warnings_are_reported_and_linting_continues() {
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+    std::fs::write(repo.path().join(".rubocop.yml"), "require: ./helper.rb\n").unwrap();
+    std::fs::write(repo.path().join("helper.rb"), "module Helper; end\n").unwrap();
+    let path = repo.path().join("a.rb");
+    std::fs::write(&path, "x = [1,2]\n").unwrap();
+    let diagnostics = RbcopEngine.lint(&make_src(path, "x = [1,2]\n"), &engine_cfg()).unwrap();
+    let warning = diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some("config-warning"))
+        .expect("a config warning");
+    assert_eq!(warning.severity, Severity::Warning);
+    assert!(warning.title.contains("not run"), "{}", warning.title);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("Layout/SpaceAfterComma")),
+        "linting continues after a config warning: {diagnostics:?}"
+    );
 }
