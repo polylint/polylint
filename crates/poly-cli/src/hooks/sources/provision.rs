@@ -388,7 +388,7 @@ mod tests {
             .into_iter()
             .filter_map(Result::ok)
         {
-            let mut permissions = entry.metadata().unwrap().permissions();
+            let mut permissions = std::fs::metadata(entry.path()).unwrap().permissions();
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

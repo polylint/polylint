@@ -2,7 +2,7 @@
 # crates and the standalone Rust host module and nothing else. Regenerate with `mise run components:generate`.
 
 [workspace]
-alef_version = "0.135.2"
+alef_version = "0.135.23"
 
 [[crates]]
 name = "poly-engines"
@@ -122,6 +122,18 @@ name = "ruby"
 provides = [{ contract = "poly", implementation = "poly_engines_ruby::RubyComponent" }]
 source_manifest = "components/crates/poly-engines-ruby/Cargo.toml"
 producer_dir = "components/crates/poly-engines-ruby-component"
+default_features = false
+targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+
+# rbcop's patched Prism 1.9 (`rbcop-ruby-prism` + `ruby-prism-sys 1.9.0`, `links = "prism"`) cannot
+# share a Cargo lockfile or a component cdylib with rubyfmt's upstream Prism 2.x (`ruby-prism-sys
+# 2.1.0`), so its family crate lives in its own `components-rbcop/` workspace; alef generates and
+# builds the producer there.
+[[crates.components]]
+name = "rbcop"
+provides = [{ contract = "poly", implementation = "poly_engines_rbcop::RbcopComponent" }]
+source_manifest = "components-rbcop/crates/poly-engines-rbcop/Cargo.toml"
+producer_dir = "components-rbcop/crates/poly-engines-rbcop-component"
 default_features = false
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 

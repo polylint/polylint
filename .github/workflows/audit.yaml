@@ -31,6 +31,9 @@ jobs:
           - workspace: components-r
             manifest: components-r/Cargo.toml
             config: components-r/deny.toml
+          - workspace: components-rbcop
+            manifest: components-rbcop/Cargo.toml
+            config: components-rbcop/deny.toml
           - workspace: components-secrets
             manifest: components-secrets/Cargo.toml
             config: components-secrets/deny.toml

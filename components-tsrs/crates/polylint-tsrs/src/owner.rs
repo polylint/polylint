@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use tsrs_ast::{Diagnostic, SourceFile};
 use tsrs_compiler::{Context, Program, ProgramOptions};
-use tsrs_core::P;
+use tsrs_core::{ContextError, P};
 
 use crate::shared_files::ProgramFiles;
 
@@ -34,14 +34,22 @@ impl ProgramOwner {
     /// Builds the program `options` describe ([`ProgramHost::program_options`](crate::ProgramHost::program_options)),
     /// whose compiler host holds the project files it reads in `files`; it is freed on `executor`, or on the
     /// dropping thread without one.
-    #[must_use]
-    pub fn new(options: ProgramOptions, files: Arc<ProgramFiles>, executor: Option<Arc<dyn Executor>>) -> Self {
-        Self {
-            program: tsrs_compiler::new_program(options),
+    ///
+    /// # Errors
+    ///
+    /// When tsrs's context for the build is canceled or exceeds its deadline.
+    pub fn new(
+        options: ProgramOptions,
+        files: Arc<ProgramFiles>,
+        executor: Option<Arc<dyn Executor>>,
+    ) -> Result<Self, ContextError> {
+        let context = Context::default();
+        Ok(Self {
+            program: tsrs_compiler::new_program(&context, options)?,
             files,
             executor,
             poisoned: AtomicBool::new(false),
-        }
+        })
     }
 
     /// The program, for as long as the owner lives.

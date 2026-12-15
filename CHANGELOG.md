@@ -7,6 +7,30 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **In-process Ruby linting with rbcop.** Ruby files are linted by the `rbcop` crate behind a new
+  `rbcop` engine component (`components-rbcop/`, on by default, download-only), replacing the
+  catalog-tool recipe on `PATH`. It reads the nearest `.rubocop.yml` (including `inherit_from`) and
+  honours `AllCops: Exclude`; diagnostics map cop codes, RuboCop severities (`fatal`/`error`/`warning`
+  → error, `convention`/`refactor` → warning, `info` → info) and byte spans. Config warnings such as
+  skipped Ruby-required cops, ERB, or remote `inherit_from` entries are reported as `config-warning`
+  diagnostics while linting continues. Autofix is not wired yet because the crate's public 0.4 API
+  lacks per-offense safe/unsafe edits (costajohnt/rbcop#857); the Prism 1.9/2.x conflict that keeps
+  rbcop in its own workspace is costajohnt/rbcop#858.
+
+### Changed
+
+- **Dependency refresh.** Rust crates move to their latest compatible/incompatible releases
+  (`ruff` 0.17.7 with `ruff_db`/`ty` 0.0.24, `mago` 1.66.3, `jsonschema` 0.66, `granit-parser` 3.1,
+  `serde-saphyr` 3.1, `tree-sitter-language-pack` 2.2 with refreshed grammar digests, `stylua` 2.7,
+  `typstyle-core` 0.15.4, `tex-fmt` 0.5.8, `ast-grep` 0.51.4, `rmcp` 3.14, `alef` 0.135.23, plus the
+  workspace pins), managing the new grammar Pack/cache and model APIs. Component pins move to biome
+  `41ae46b`, rubyfmt `d2bcac5`, jarl `2a45720`, tsrs `7.1.0-rc.4`, and kingfisher `5.0.1`/rules
+  `4.0.1`. oxc and pyrefly stay on their prior pins with tracking issues (their upstream APIs moved).
+  pnpm moves to 12.29.0 with refreshed npm/website/opencode locks, Go sidecars take current x/tools and
+  x/mod, and the Hermes plugin takes PyYAML 6.0.5.
+
 ## [0.38.0] - 2026-12-08
 
 ### Performance

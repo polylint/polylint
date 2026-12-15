@@ -547,7 +547,7 @@ fn near_miss_language(id: &str) -> Option<String> {
     let known: Vec<String> = all_languages()
         .iter()
         .map(|language| language.id().to_string())
-        .chain(tree_sitter_language_pack::available_languages())
+        .chain(poly_grammar::available_languages())
         .collect();
     if known.iter().any(|candidate| candidate == id) {
         return None;

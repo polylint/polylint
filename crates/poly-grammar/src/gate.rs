@@ -33,7 +33,9 @@ pub(crate) struct Layout {
 impl Layout {
     /// The pack's effective cache, which honours a configured cache directory.
     pub(crate) fn locate() -> Result<Self, GateError> {
-        tree_sitter_language_pack::cache_dir()
+        let pack = crate::location::pack()
+            .map_err(|error| GateError::Unavailable(format!("the grammar cache is unavailable: {error}")))?;
+        pack.cache_dir()
             .map(|libs| Self {
                 libs: PathBuf::from(libs),
             })

@@ -286,10 +286,12 @@ fn required_import(line: &str) -> Option<NameImport> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let parsed = match words.as_slice() {
         ["import", name] => Some(NameImport::Import(ModuleNameImport::module((*name).to_owned()))),
-        ["import", name, "as", alias] => Some(NameImport::Import(ModuleNameImport::alias(
-            (*name).to_owned(),
-            (*alias).to_owned(),
-        ))),
+        ["import", name, "as", alias] => Some(NameImport::Import(ModuleNameImport {
+            name: Alias {
+                name: (*name).to_owned(),
+                as_name: Some((*alias).to_owned()),
+            },
+        })),
         ["from", module, "import", member] => member_import(module, member, None),
         ["from", module, "import", member, "as", alias] => member_import(module, member, Some(alias)),
         _ => None,

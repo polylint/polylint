@@ -9,7 +9,7 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]
 python = "3.15.2"
 uv = "0.13.9"
 node = "26.13.1"
-pnpm = "12.26.0"
+pnpm = "12.29.0"
 go = "1.27.4"
 # The Go sidecar's gates (components/sidecars): lint, vulnerability scan and licence check.
 golangci-lint = "2.15.0"
@@ -18,7 +18,7 @@ shfmt = "3.15.0"
 "go:golang.org/x/vuln/cmd/govulncheck" = "1.10.0"
 "go:github.com/google/go-licenses/v2" = "2.0.1"
 # The component build tool; keep in step with alef-component-abi/runtime in Cargo.toml.
-"github:xberg-io/alef" = "0.135.2"
+"github:xberg-io/alef" = "0.135.23"
 # Resolves the release archives the way `cargo binstall` users do (mise run verify:binstall).
 cargo-binstall = "1.26.2"
 # Release supply chain (ADR 0057): cargo-auditable embeds the dependency list in the release binaries,
@@ -46,6 +46,7 @@ run = [
   "cargo fetch --manifest-path components-secrets/Cargo.toml",
   "cargo fetch --manifest-path components-tsrs/Cargo.toml",
   "cargo fetch --manifest-path components-r/Cargo.toml",
+  "cargo fetch --manifest-path components-rbcop/Cargo.toml",
   "{{vars.poly}} hooks install",
 ]
 
@@ -58,6 +59,7 @@ run = [
   "cargo build --manifest-path components-secrets/Cargo.toml --workspace",
   "cargo build --manifest-path components-tsrs/Cargo.toml --workspace",
   "cargo build --manifest-path components-r/Cargo.toml --workspace",
+  "cargo build --manifest-path components-rbcop/Cargo.toml --workspace",
 ]
 
 [tasks.test]
@@ -69,6 +71,7 @@ run = [
   "cargo test --manifest-path components-secrets/Cargo.toml --workspace --no-fail-fast",
   "cargo test --manifest-path components-tsrs/Cargo.toml --workspace --no-fail-fast",
   "cargo test --manifest-path components-r/Cargo.toml --workspace --no-fail-fast",
+  "cargo test --manifest-path components-rbcop/Cargo.toml --workspace --no-fail-fast",
 ]
 
 [tasks."test:hooks"]
@@ -85,6 +88,7 @@ run = [
   "cargo clippy --manifest-path components-secrets/Cargo.toml --workspace --all-targets -- -D warnings",
   "cargo clippy --manifest-path components-tsrs/Cargo.toml --workspace --all-targets -- -D warnings",
   "cargo clippy --manifest-path components-r/Cargo.toml --workspace --all-targets -- -D warnings",
+  "cargo clippy --manifest-path components-rbcop/Cargo.toml --workspace --all-targets -- -D warnings",
   "{{vars.poly}} lint .",
 ]
 
@@ -98,6 +102,7 @@ run = [
   "cargo fmt --manifest-path components-secrets/Cargo.toml --all",
   "cargo fmt --manifest-path components-tsrs/Cargo.toml --all",
   "cargo fmt --manifest-path components-r/Cargo.toml --all",
+  "cargo fmt --manifest-path components-rbcop/Cargo.toml --all",
   "{{vars.poly}} fmt --fix .",
 ]
 
@@ -111,6 +116,7 @@ run = [
   "cargo fmt --manifest-path components-secrets/Cargo.toml --all --check",
   "cargo fmt --manifest-path components-tsrs/Cargo.toml --all --check",
   "cargo fmt --manifest-path components-r/Cargo.toml --all --check",
+  "cargo fmt --manifest-path components-rbcop/Cargo.toml --all --check",
   "{{vars.poly}} fmt .",
 ]
 
@@ -159,5 +165,5 @@ run = "bats --print-output-on-failure mise-tasks/tests/bats"
 description = "Verify OpenCode, Hermes protocol, and public skill contracts"
 run = [
   "node --test mise-tasks/tests/opencode-plugin.test.mjs",
-  "uv run --no-project --with mcp==2.3.0 --with PyYAML==6.0.3 python -m unittest discover -s mise-tasks/tests",
+  "uv run --no-project --with mcp==2.3.0 --with PyYAML==6.0.5 python -m unittest discover -s mise-tasks/tests",
 ]

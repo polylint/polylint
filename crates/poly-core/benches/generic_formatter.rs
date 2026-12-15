@@ -25,7 +25,6 @@ use poly_core::defaults::normalize_whitespace;
 use poly_core::engine::{Engine, SourceFile};
 use poly_core::engines::treesitter::TreeSitterEngine;
 use poly_core::language::Language;
-use tree_sitter_language_pack::get_parser;
 
 /// A single, deterministic, *valid* Rust unit whose indentation is deliberately
 /// flattened so the reindenter has real work to do per line (a realistic
@@ -119,9 +118,12 @@ fn bench_generic_formatter(c: &mut Criterion) {
     });
 
     group.bench_function("parse_only_rust", |b| {
-        let mut parser = get_parser("rust").expect("rust grammar");
+        let mut parser = tree_sitter::Parser::new();
+        parser
+            .set_language(&poly_grammar::language("rust").expect("rust grammar"))
+            .expect("set rust language");
         b.iter(|| {
-            let tree = parser.parse(black_box(content.as_str()));
+            let tree = parser.parse(black_box(content.as_str()), None);
             black_box(tree);
         });
     });

@@ -199,12 +199,11 @@ const ABSENT_BY_DESIGN: &[&str] = &[
     "rush.json",
     "server.js",
     "skif.toml",
-    "src/App.vue/tsconfig.json",
     "src/generated",
     "src/generated/api",
     "src/generated/api/package.json",
     "src/generated/api.ts",
-    "src/main.ts/tsconfig.json",
+    "src/tsconfig.json",
     "yarn.lock",
 ];
 

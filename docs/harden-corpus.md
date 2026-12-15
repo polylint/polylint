@@ -154,7 +154,7 @@ mise run harden django ripgrep       # named roots only
 
 The harness drives `poly_core` in-process from a root-workspace test build. That
 build links every engine family except the ones kept in the separate
-`components/` and `components-r/` workspaces — `web` (JS/TS, JSON, CSS, HTML,
+`components/`, `components-r/` and `components-rbcop/` workspaces — `web` (JS/TS, JSON, CSS, HTML,
 Markdown, TOML, YAML), `biome`, `ruby` and `r` — which a release serves as
 downloadable components. A dev build embeds no component lock, so without one
 every file those families serve errors with `this build embeds no component

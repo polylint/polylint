@@ -1,4 +1,4 @@
-//! Process-wide memo over `tree_sitter_language_pack::get_language`.
+//! Process-wide memo over the configured `tree_sitter_language_pack::Pack`.
 //!
 //! The pack's lookup is lock-free only on a hit. A grammar that is not present
 //! locally takes a global download lock and re-attempts the fetch on every
@@ -39,6 +39,7 @@ pub use status::{GrammarState, GrammarStatus, status, sync};
 pub use trust::{GrammarDigests, TrustError, platform_key};
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -198,8 +199,46 @@ pub fn language(name: &str) -> Option<Language> {
     try_language(name).ok()
 }
 
+/// The configured grammar cache's library directory (inside `<base>/tree-sitter-language-pack/v<version>/libs`).
+///
+/// # Errors
+///
+/// When the cache cannot be configured or resolved.
+pub fn cache_dir() -> Result<PathBuf, PrepareError> {
+    let dir = location::pack()?
+        .cache_dir()
+        .map_err(|error| PrepareError(error.to_string()))?;
+    Ok(PathBuf::from(dir))
+}
+
+/// Whether the pack knows a grammar by `name` (including names it would download).
+#[must_use]
+pub fn has_language(name: &str) -> bool {
+    location::pack().is_ok_and(|pack| pack.has_language(name))
+}
+
+/// Every language name the pack can serve, including aliases and cached downloads.
+#[must_use]
+pub fn available_languages() -> Vec<String> {
+    location::pack()
+        .map(|pack| pack.available_languages())
+        .unwrap_or_default()
+}
+
+/// The grammar names already downloaded in the configured cache.
+#[must_use]
+pub fn downloaded_languages() -> Vec<String> {
+    location::pack()
+        .map(|pack| pack.downloaded_languages())
+        .unwrap_or_default()
+}
+
 fn resolve(name: &str) -> Result<Language, GrammarError> {
     location::prepare().map_err(|error| GrammarError::Unavailable {
+        name: name.to_owned(),
+        reason: error.to_string(),
+    })?;
+    let pack = location::pack().map_err(|error| GrammarError::Unavailable {
         name: name.to_owned(),
         reason: error.to_string(),
     })?;
@@ -207,14 +246,18 @@ fn resolve(name: &str) -> Result<Language, GrammarError> {
     // dynamic library, so an untrusted cached parser must be gated first (`require_trusted`
     // never loads one). A bundled or not-yet-downloaded grammar passes without a gate.
     require_trusted(&[name])?;
+    let offline = poly_config::network::offline();
     // `has_parser` answers from the static table and the verified download cache and never
-    // fetches; `get_language` would take the download lock and hit the network.
-    if let Some(error) = offline_gate(name, poly_config::network::offline(), || {
-        tree_sitter_language_pack::has_parser(name)
-    }) {
+    // fetches; `language` would take the download lock and hit the network.
+    if let Some(error) = offline_gate(name, offline, || pack.has_parser(name)) {
         return Err(error);
     }
-    tree_sitter_language_pack::get_language(name).map_err(|error| classify(name, &error))
+    let result = if offline {
+        pack.language_cache_only(name)
+    } else {
+        pack.language(name)
+    };
+    result.map_err(|error| classify(name, &error))
 }
 
 /// Warm `names` in the pack's cache in one pass, downloading what is missing, once the cache
@@ -225,26 +268,39 @@ fn resolve(name: &str) -> Result<Language, GrammarError> {
 /// [`GrammarError::Untrusted`] when the cache is not the one this release embeds the digest of,
 /// [`GrammarError::Unavailable`] when the download fails.
 pub fn prefetch(names: &[&str]) -> Result<(), GrammarError> {
+    location::prepare().map_err(|error| GrammarError::Unavailable {
+        name: names.join(", "),
+        reason: error.to_string(),
+    })?;
     require_trusted(names)?;
-    tree_sitter_language_pack::prefetch(names).map_err(|error| classify(&names.join(", "), &error))
+    let pack = location::pack().map_err(|error| GrammarError::Unavailable {
+        name: names.join(", "),
+        reason: error.to_string(),
+    })?;
+    pack.prefetch(names.iter().map(|name| (*name).to_owned()).collect())
+        .map_err(|error| classify(&names.join(", "), &error))
 }
 
 /// The digest gate over a grammar that is, or may become, a library in the pack's download cache;
 /// one compiled into the binary needs none.
 fn require_trusted(names: &[&str]) -> Result<(), GrammarError> {
     let offline = poly_config::network::offline();
-    let downloaded = tree_sitter_language_pack::downloaded_languages();
+    let pack = location::pack().map_err(|error| GrammarError::Unavailable {
+        name: names.first().copied().unwrap_or_default().to_owned(),
+        reason: error.to_string(),
+    })?;
+    let downloaded = pack.downloaded_languages();
     // `has_language` (a static table) is safe. `has_parser` loads the library it finds, so it is
     // consulted only for a name absent from the download cache, where there is nothing to load:
     // `true` then means a grammar compiled into the binary, `false` one the pack would download.
-    // An unknown name is settled by `get_language` as `Unknown` without touching the gate.
-    let known = |name: &str| tree_sitter_language_pack::has_language(name);
+    // An unknown name is settled by `language` as `Unknown` without touching the gate.
+    let known = |name: &str| pack.has_language(name);
     let cached = |name: &str| downloaded.iter().any(|d| d == name);
     let needs_the_gate = |name: &str| {
         if !known(name) || cached(name) {
             return known(name);
         }
-        !offline && !tree_sitter_language_pack::has_parser(name)
+        !offline && !pack.has_parser(name)
     };
     let Some(name) = names.iter().copied().find(|name| needs_the_gate(name)) else {
         return Ok(());
@@ -270,6 +326,7 @@ fn offline_gate(name: &str, offline: bool, loadable: impl FnOnce() -> bool) -> O
 fn classify(name: &str, error: &tree_sitter_language_pack::Error) -> GrammarError {
     match error {
         tree_sitter_language_pack::Error::LanguageNotFound(_) => GrammarError::Unknown(name.to_owned()),
+        tree_sitter_language_pack::Error::CacheMiss(_) => GrammarError::NotCached(name.to_owned()),
         other => GrammarError::Unavailable {
             name: name.to_owned(),
             reason: other.to_string(),
@@ -340,7 +397,7 @@ mod tests {
             classify("x", &Error::LanguageNotFound("x".into())),
             GrammarError::Unknown("x".into())
         );
-        let got = classify("x", &Error::Download("HTTP 503".into()));
+        let got = classify("x", &Error::download("HTTP 503"));
         assert!(matches!(&got, GrammarError::Unavailable { reason, .. } if reason.contains("HTTP 503")));
     }
 

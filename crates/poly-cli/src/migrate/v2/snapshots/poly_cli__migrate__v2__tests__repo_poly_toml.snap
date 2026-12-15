@@ -1,5 +1,6 @@
 ---
 source: crates/poly-cli/src/migrate/v2/tests.rs
+assertion_line: 117
 expression: output
 ---
 [discovery]
@@ -141,6 +142,26 @@ files = "components-r/**/*.rs"
 workspace = true
 serial = "cargo"
 
+# The same gates for components-rbcop/, the rbcop workspace (its patched Prism fork cannot share components/'s
+# lockfile with rubyfmt's upstream Prism).
+[hooks.pre-commit.commands.rbcop-clippy]
+run = "mise run hooks:components-check clippy rbcop"
+files = "components-rbcop/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.rbcop-deny]
+run = "mise run hooks:components-check deny rbcop"
+files = "components-rbcop/**"
+workspace = true
+serial = "cargo"
+
+[hooks.pre-commit.commands.rbcop-rustdoc]
+run = "mise run hooks:components-check rustdoc rbcop"
+files = "components-rbcop/**/*.rs"
+workspace = true
+serial = "cargo"
+
 # The same gates for components-secrets/, the secret-scanning workspace (kingfisher's native vectorscan build stays
 # out of every other lockfile).
 [hooks.pre-commit.commands.secrets-clippy]
@@ -181,7 +202,7 @@ files = "components-tsrs/**/*.rs"
 workspace = true
 serial = "cargo"
 
-# components/, components-pyrefly/, components-secrets/ and components-tsrs/ build the root crates by path, so a
+# components/, components-pyrefly/, components-rbcop/, components-secrets/ and components-tsrs/ build the root crates by path, so a
 # dependency change in one of them stales their Cargo.lock without touching either directory; CI's --locked builds
 # then fail.
 [hooks.pre-commit.commands.components-lock]
@@ -195,6 +216,8 @@ files = [
   "components-pyrefly/Cargo.lock",
   "components-r/**/Cargo.toml",
   "components-r/Cargo.lock",
+  "components-rbcop/**/Cargo.toml",
+  "components-rbcop/Cargo.lock",
   "components-secrets/**/Cargo.toml",
   "components-secrets/Cargo.lock",
   "components-tsrs/**/Cargo.toml",

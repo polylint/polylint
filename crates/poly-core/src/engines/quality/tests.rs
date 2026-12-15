@@ -300,7 +300,7 @@ fn on_small_stack(body: impl FnOnce() + Send + 'static) {
 }
 
 fn parse(grammar: &str, source: &str) -> tree_sitter::Tree {
-    let language = tree_sitter_language_pack::get_language(grammar).expect("grammar available");
+    let language = poly_grammar::language(grammar).expect("grammar available");
     let mut parser = tree_sitter::Parser::new();
     parser.set_language(&language).expect("set_language");
     parser.parse(source, None).expect("parse")

@@ -68,12 +68,15 @@ const PLACEMENT: &[(&str, Placement)] = &[
 /// `components-pyrefly/crates/poly-engines-pyrefly/tests/index.rs` for the pyrefly workspace and
 /// `components-secrets/crates/poly-engines-secrets/tests/index.rs` for the secrets one and
 /// `components-tsrs/crates/poly-engines-tsrs/tests/component_index.rs` for the tsrs one and
-/// `components-r/crates/poly-engines-r/tests/component_index.rs` for the R one) check the
+/// `components-r/crates/poly-engines-r/tests/component_index.rs` for the R one and
+/// `components-rbcop/crates/poly-engines-rbcop/tests/component_index.rs` for the rbcop one) check the
 /// entries against the real engines.
-const EXTERNAL_COMPONENTS: &[&str] = &["biome", "pyrefly", "r", "ruby", "secrets", "tsrs", "web", "sh", "go"];
+const EXTERNAL_COMPONENTS: &[&str] = &[
+    "biome", "pyrefly", "r", "rbcop", "ruby", "secrets", "tsrs", "web", "sh", "go",
+];
 
 /// Components built outside the `components/` workspace: no bundled build can link them.
-const DOWNLOAD_ONLY: &[&str] = &["pyrefly", "r", "secrets", "tsrs"];
+const DOWNLOAD_ONLY: &[&str] = &["pyrefly", "r", "rbcop", "secrets", "tsrs"];
 
 /// Components in index order: name, kind, opt-in, cargo features.
 const COMPONENTS: &[(&str, ComponentKind, bool, &[&str])] = &[
@@ -89,6 +92,9 @@ const COMPONENTS: &[(&str, ComponentKind, bool, &[&str])] = &[
     ("php", ComponentKind::Engines, false, &["engine-php"]),
     ("biome", ComponentKind::Engines, false, &["engine-biome"]),
     ("ruby", ComponentKind::Engines, false, &["engine-ruby"]),
+    // rbcop lints Ruby in-process; its Prism 1.9 fork cannot link beside rubyfmt's Prism 2.x, so
+    // it lives in its own workspace and no bundled build links it.
+    ("rbcop", ComponentKind::Engines, false, &["engine-rbcop"]),
     // air formats and jarl lints R; both pin a biome of their own, so no bundled build links them.
     ("r", ComponentKind::Engines, false, &["engine-r"]),
     ("nix", ComponentKind::Engines, false, &["engine-nix"]),

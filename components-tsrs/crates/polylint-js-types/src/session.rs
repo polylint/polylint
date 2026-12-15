@@ -30,6 +30,7 @@ use polylint_tsrs::{
     ProgramOwner, Resident, Schedule, Taken, Ticket, charge, cores_of,
 };
 use tsrs_compiler::ProgramRegions;
+use tsrs_core::Context;
 use tsrs_core::arena::Region;
 
 use crate::members::Candidates;
@@ -886,7 +887,7 @@ impl Session<'_> {
         let slots: Vec<Mutex<Option<(FileFacts, u32)>>> = sources.iter().map(|_| Mutex::new(None)).collect();
         let query_start = Instant::now();
         let pooled = self.shared.on_pool(|| {
-            tsrs.for_each_checker_group(&sources, |checker, index, source| {
+            tsrs.for_each_checker_group(&Context::default(), &sources, |checker, index, source| {
                 if self.cancelled() {
                     return;
                 }

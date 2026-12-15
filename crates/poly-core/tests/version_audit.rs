@@ -183,8 +183,8 @@ fn salsa_macro_crates_stay_at_the_pinned_version() {
     for crate_name in ["salsa-macros", "salsa-macro-rules"] {
         assert_eq!(
             lock.get(crate_name).map(String::as_str),
-            Some("0.28.5"),
-            "crate `{crate_name}` must resolve to 0.28.5 in Cargo.lock, not {}: ruff 0.17 and ty 0.0.23 \
+            Some("0.28.7"),
+            "crate `{crate_name}` must resolve to 0.28.7 in Cargo.lock, not {}: ruff 0.17.7 and ty 0.0.24 \
              do not compile against salsa's 0.28.7 macro change (`lru` renamed to `eviction_capacity`, \
              four-argument cycle initializers).",
             lock.get(crate_name).map_or("a missing entry", String::as_str),

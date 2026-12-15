@@ -102,7 +102,7 @@ pub fn build(
         let mut options = host.program_options(CONFIG, config, Arc::clone(&files), Arc::clone(&regions));
         options.single_threaded = Tristate::True;
         options.checker_diagnostic_regions = true;
-        ProgramOwner::new(options, Arc::clone(&files), executor)
+        ProgramOwner::new(options, Arc::clone(&files), executor).expect("an uncancelled context builds the program")
     };
     Built {
         owner,
