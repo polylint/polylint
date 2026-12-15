@@ -14,7 +14,7 @@ use std::sync::Arc;
 use ruff_db::Db as SourceDb;
 use ruff_db::diagnostic::Diagnostic;
 use ruff_db::files::{File, FileRootKind, Files};
-use ruff_db::system::{System, SystemPath};
+use ruff_db::system::{System, SystemPath, SystemPathBuf};
 use ruff_db::vendored::VendoredFileSystem;
 use ty_module_resolver::Db as ModuleResolverDb;
 use ty_python_core::program::ProgramSettings;
@@ -36,6 +36,7 @@ pub(super) struct TyDb {
     rule_selection: Arc<RuleSelection>,
     analysis_settings: Arc<AnalysisSettings>,
     program_settings: ProgramSettings,
+    project_root: SystemPathBuf,
 }
 
 impl TyDb {
@@ -51,6 +52,7 @@ impl TyDb {
             rule_selection: Arc::new(RuleSelection::from_registry(default_lint_registry())),
             analysis_settings: Arc::new(AnalysisSettings::default()),
             program_settings,
+            project_root: SystemPathBuf::from("/"),
         }
     }
 
@@ -61,6 +63,7 @@ impl TyDb {
         let db: &Self = self;
         db.files().try_add_root(db, project_root, FileRootKind::Project);
         settings.search_paths.try_register_static_roots(db);
+        self.project_root = project_root.to_path_buf();
         self.program_settings = settings;
     }
 }
@@ -108,6 +111,10 @@ impl Db for TyDb {
 
     fn program_file(&self, file: File) -> ProgramFile<'_> {
         self.program().program_file(self, file)
+    }
+
+    fn project_root(&self, _file: File) -> &SystemPath {
+        &self.project_root
     }
 
     fn python_version_with_source(&self, _file: File) -> &PythonVersionWithSource {

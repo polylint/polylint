@@ -21,7 +21,7 @@ pub const ENGINE_NAME: &str = "tsrs";
 ///
 /// Bump the suffix whenever the mapping or the filtering of findings changes, and the version whenever the tsrs
 /// crates are upgraded.
-const VERSION: &str = "tsrs-7.1.0-beta.tsrs2+proj7";
+const VERSION: &str = "tsrs-7.1.0-rc.4+proj7";
 
 /// Why a project with no `tsconfig.json` at or above the checked directory is declined: tsrs builds its program
 /// from one, so without it nothing is checked (ADR 0079).

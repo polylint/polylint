@@ -78,7 +78,7 @@ pub fn make_read_only(root: &Path) -> anyhow::Result<()> {
         if entry.file_type().is_symlink() {
             continue;
         }
-        let mut permissions = entry.metadata()?.permissions();
+        let mut permissions = std::fs::metadata(entry.path())?.permissions();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -100,7 +100,7 @@ pub fn make_writable(root: &Path) -> anyhow::Result<()> {
         if entry.file_type().is_symlink() {
             continue;
         }
-        let mut permissions = entry.metadata()?.permissions();
+        let mut permissions = std::fs::metadata(entry.path())?.permissions();
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

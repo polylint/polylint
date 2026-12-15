@@ -5,13 +5,15 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-version="$(awk '/^name = "tree-sitter-language-pack"$/ { getline; gsub(/[^0-9.]/, "", $3); print $3; exit }' "${root}/Cargo.lock")"
+# Cargo.lock can hold more than one copy (uncomment pulls an older pack); poly-grammar uses the
+# workspace requirement, which is the highest version resolved in the lock.
+version="$(awk '/^name = "tree-sitter-language-pack"$/ { getline; gsub(/[^0-9.]/, "", $3); print $3 }' "${root}/Cargo.lock" | sort -V | tail -1)"
 if [[ -z "$version" ]]; then
   echo "grammars:digests: tree-sitter-language-pack is not in Cargo.lock" >&2
   exit 1
 fi
 
-base="${GRAMMAR_PACK_RELEASES:-https://github.com/kreuzberg-dev/tree-sitter-language-pack/releases/download}"
+base="${GRAMMAR_PACK_RELEASES:-https://github.com/xberg-io/tree-sitter-language-pack/releases/download}"
 manifest="$(mktemp)"
 trap 'rm -f "$manifest"' EXIT
 curl --fail --silent --show-error --location "${base}/v${version}/parsers.json" --output "$manifest"

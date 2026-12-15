@@ -49,6 +49,7 @@ pub(super) fn preview_options(cfg: &EngineConfig) -> PreviewOptions {
     PreviewOptions {
         mode: PreviewMode::from(flag("preview")),
         require_explicit: flag("explicit_preview_rules"),
+        allow_preview_rules: false,
     }
 }
 

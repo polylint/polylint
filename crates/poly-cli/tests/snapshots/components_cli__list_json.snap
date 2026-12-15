@@ -106,6 +106,16 @@ expression: json
       "detail": "this build embeds no component lock"
     },
     {
+      "name": "rbcop",
+      "kind": "engines",
+      "state": "unavailable",
+      "opt_in": false,
+      "engines": [
+        "rbcop"
+      ],
+      "detail": "this build embeds no component lock"
+    },
+    {
       "name": "r",
       "kind": "engines",
       "state": "unavailable",

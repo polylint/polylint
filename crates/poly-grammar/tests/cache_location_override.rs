@@ -4,8 +4,6 @@
 // Environment setup needs `unsafe` in edition 2024; each file holds one test, so nothing races it.
 #![allow(unsafe_code)]
 
-use std::path::Path;
-
 use poly_grammar::GrammarError;
 
 #[test]
@@ -22,10 +20,11 @@ fn the_override_owns_every_write_and_a_seeded_cache_serves_offline_runs() {
     poly_grammar::prepare().expect("prepare");
 
     let root = cache.path().canonicalize().unwrap();
-    let libs = tree_sitter_language_pack::cache_dir().unwrap();
+    let libs = poly_grammar::cache_dir().unwrap();
     assert!(
-        Path::new(&libs).starts_with(&root),
-        "{libs} is outside {}",
+        libs.starts_with(&root),
+        "{} is outside {}",
+        libs.display(),
         root.display()
     );
     assert_eq!(
@@ -49,6 +48,6 @@ fn the_override_owns_every_write_and_a_seeded_cache_serves_offline_runs() {
     } else {
         "libtree_sitter_zig.so"
     };
-    std::fs::write(Path::new(&libs).join(file), b"seeded").unwrap();
-    assert!(tree_sitter_language_pack::downloaded_languages().contains(&"zig".to_owned()));
+    std::fs::write(libs.join(file), b"seeded").unwrap();
+    assert!(poly_grammar::downloaded_languages().contains(&"zig".to_owned()));
 }

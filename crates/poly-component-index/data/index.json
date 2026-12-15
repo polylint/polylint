@@ -122,7 +122,7 @@
             "fix": false,
             "project": false
           },
-          "version": "0.16.1+opts-2+iehack-skip+oxc_formatter_css-0601085+oxfmtrc-scope-1",
+          "version": "0.16.2+opts-2+iehack-skip+oxc_formatter_css-0601085+oxfmtrc-scope-1",
           "option_keys": [
             {
               "table": "Lint",
@@ -943,7 +943,7 @@
             "fix": false,
             "project": true
           },
-          "version": "ty-0.0.23+proj1",
+          "version": "ty-0.0.24+proj1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1016,7 +1016,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ruff-0.17.6+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1+codeid1",
+          "version": "ruff-0.17.7+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1+codeid1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1701,7 +1701,7 @@
             "fix": false,
             "project": false
           },
-          "version": "kingfisher-scanner-3.0.3+rules-3.2.0+map1",
+          "version": "kingfisher-scanner-5.0.1+rules-4.0.1+map1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1771,7 +1771,7 @@
             "fix": false,
             "project": true
           },
-          "version": "tsrs-7.1.0-beta.tsrs2+proj7",
+          "version": "tsrs-7.1.0-rc.4+proj7",
           "option_keys": [
             {
               "table": "Lint",
@@ -1954,7 +1954,7 @@
             "fix": true,
             "project": false
           },
-          "version": "mago-1.65.1+advisory-sev1+filename+fmt-fields",
+          "version": "mago-1.66.3+advisory-sev1+filename+fmt-fields",
           "option_keys": [
             {
               "table": "Lint",
@@ -2027,7 +2027,7 @@
             "fix": false,
             "project": false
           },
-          "version": "biome_css_analyze+rev:ec3b4b2+lint-v1+iehack-skip",
+          "version": "biome_css_analyze+rev:41ae46b+lint-v1+iehack-skip",
           "option_keys": [
             {
               "table": "Lint",
@@ -2077,7 +2077,7 @@
             "fix": false,
             "project": false
           },
-          "version": "biome_graphql_analyze+rev:ec3b4b2+lint-v1",
+          "version": "biome_graphql_analyze+rev:41ae46b+lint-v1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2136,7 +2136,7 @@
             "fix": false,
             "project": false
           },
-          "version": "rubyfmt-git:eb5363a",
+          "version": "rubyfmt-git:d2bcac5",
           "option_keys": [
             {
               "table": "Lint",
@@ -2167,6 +2167,66 @@
           "takes_over_tier_one": false,
           "claimed_paths": [],
           "host_hook": "none",
+          "supplements_tier_one": false,
+          "self_manages_enabled": false,
+          "supersedes_generic_formatter": false,
+          "batch_shard_floor": 2,
+          "project_inputs": {
+            "gate_key": null,
+            "files": [],
+            "dirs": null
+          }
+        }
+      ],
+      "lock_sha": null
+    },
+    {
+      "name": "rbcop",
+      "kind": "engines",
+      "opt_in": false,
+      "download_only": true,
+      "features": ["engine-rbcop"],
+      "engines": [
+        {
+          "name": "rbcop",
+          "languages": ["ruby"],
+          "capabilities": {
+            "lint": true,
+            "format": false,
+            "fix": false,
+            "project": false
+          },
+          "version": "rbcop-0.4.0+lint1",
+          "option_keys": [
+            {
+              "table": "Lint",
+              "checked": true,
+              "declared": [],
+              "rule_selection": false,
+              "has_derived": false,
+              "note": null
+            },
+            {
+              "table": "Format",
+              "checked": true,
+              "declared": [],
+              "rule_selection": false,
+              "has_derived": false,
+              "note": null
+            },
+            {
+              "table": "CrossCuttingLint",
+              "checked": true,
+              "declared": [],
+              "rule_selection": false,
+              "has_derived": false,
+              "note": null
+            }
+          ],
+          "hooks": 0,
+          "takes_over_tier_one": false,
+          "claimed_paths": [],
+          "host_hook": "rubocop-config",
           "supplements_tier_one": false,
           "self_manages_enabled": false,
           "supersedes_generic_formatter": false,
@@ -2283,7 +2343,7 @@
             "fix": true,
             "project": false
           },
-          "version": "jarl-git:dc3f249+air-9b7627a+ark-d2d011b+map-1",
+          "version": "jarl-git:2a45720+air-9b7627a+ark-d2d011b+map-1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2527,7 +2587,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ast-grep-core-0.51.3-engine-6+tslp1.29.0+builtin-pack-5",
+          "version": "ast-grep-core-0.51.4-engine-6+tslp2.2.0+builtin-pack-5",
           "option_keys": [
             {
               "table": "Lint",
@@ -2599,7 +2659,7 @@
             "fix": true,
             "project": false
           },
-          "version": "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse1",
+          "version": "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse2",
           "option_keys": [
             {
               "table": "Lint",
@@ -2716,7 +2776,7 @@
             "fix": false,
             "project": false
           },
-          "version": "jsonschema-0.65.0+granit-parser-2.2.0+spans2",
+          "version": "jsonschema-0.66.1+granit-parser-3.1.0+spans2",
           "option_keys": [
             {
               "table": "Lint",
@@ -2936,7 +2996,7 @@
             "fix": false,
             "project": false
           },
-          "version": "stylua-2.6.0+full_moon3.1.0+fmt1",
+          "version": "stylua-2.7.0+full_moon3.1.0+fmt1",
           "option_keys": [
             {
               "table": "Lint",
@@ -3253,7 +3313,7 @@
             "fix": false,
             "project": false
           },
-          "version": "tex-fmt-0.5.7+fmt1",
+          "version": "tex-fmt-0.5.8+fmt1",
           "option_keys": [
             {
               "table": "Lint",
@@ -3303,7 +3363,7 @@
             "fix": false,
             "project": false
           },
-          "version": "typstyle-core-0.15.3+fmt1",
+          "version": "typstyle-core-0.15.4+fmt1",
           "option_keys": [
             {
               "table": "Lint",
@@ -3435,7 +3495,7 @@
             "fix": false,
             "project": false
           },
-          "version": "gofumpt-v0.12.0+x-tools-v0.53.0",
+          "version": "gofumpt-v0.12.0+x-tools-v0.54.0",
           "option_keys": [
             {
               "table": "Lint",
@@ -3523,7 +3583,7 @@
     }
   ],
   "presets": {
-    "all": ["web", "python", "sql", "php", "biome", "ruby", "r", "nix", "astgrep", "lua", "misc", "sh", "go"],
+    "all": ["web", "python", "sql", "php", "biome", "ruby", "rbcop", "r", "nix", "astgrep", "lua", "misc", "sh", "go"],
     "css": ["web", "biome"],
     "dockerfile": ["misc"],
     "dotenv": ["misc"],
@@ -3541,7 +3601,7 @@
     "php": ["php"],
     "python": ["python"],
     "r": ["r"],
-    "ruby": ["ruby"],
+    "ruby": ["ruby", "rbcop"],
     "shell": ["sh"],
     "skif": ["web"],
     "sql": ["sql"],

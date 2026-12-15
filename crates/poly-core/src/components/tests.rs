@@ -479,6 +479,7 @@ const EXTERNAL_FAMILIES: &[&str] = &[
     "engine-biome",
     "engine-pyrefly",
     "engine-r",
+    "engine-rbcop",
     "engine-ruby",
     "engine-secrets",
     "engine-tsrs",
@@ -507,7 +508,7 @@ fn the_committed_index_needs_only_the_external_families_in_the_core_build() {
             &super::feature_is_linked,
             &|_, _| true
         )),
-        ["web", "biome", "ruby", "r"]
+        ["web", "biome", "ruby", "rbcop", "r"]
     );
 }
 

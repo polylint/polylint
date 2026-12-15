@@ -44,7 +44,7 @@ pub const JARL_NAME: &str = "jarl";
 
 /// What the cache key folds in: jarl at its pinned rev, the air parser and the ark semantic crates it is built on,
 /// all in `Cargo.lock` (`tests/version_audit.rs`). Bump the trailing number when this crate's own mapping changes.
-const VERSION: &str = "jarl-git:dc3f249+air-9b7627a+ark-d2d011b+map-1";
+const VERSION: &str = "jarl-git:2a45720+air-9b7627a+ark-d2d011b+map-1";
 
 /// Where each rule is documented.
 const RULE_DOCS: &str = "https://jarl.etiennebacher.com/rules/";

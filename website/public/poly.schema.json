@@ -917,6 +917,9 @@
             },
             "harper": {
               "$ref": "#/$defs/lint_harper"
+            },
+            "rbcop": {
+              "$ref": "#/$defs/lint_rbcop"
             }
           },
           "additionalProperties": true
@@ -5165,6 +5168,28 @@
         },
         "select": {
           "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "lint_rbcop": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "indent_width": {
+          "type": "integer"
+        },
+        "rules": {
+          "oneOf": [
+            {
+              "type": "array"
+            },
+            {
+              "type": "object"
+            }
+          ]
         }
       },
       "additionalProperties": true

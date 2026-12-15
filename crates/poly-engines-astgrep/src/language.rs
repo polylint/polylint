@@ -3,7 +3,7 @@
 //!
 //! [`TslpLanguage`] is a thin newtype over a lowercase TSLP grammar name.  It
 //! satisfies both `ast-grep-core`'s `Language` + `LanguageExt` traits by
-//! delegating to TSLP's [`get_language`] — so ast-grep can parse any grammar
+//! delegating to poly's configured TSLP grammar pack — so ast-grep can parse any grammar
 //! that poly's tier-2 formatter already ships, without a second grammar bundle.
 //!
 //! [`grammar_for_language_id`] is the other half of the bridge: poly's own
@@ -20,7 +20,6 @@ use ast_grep_core::language::Language as AsgLanguage;
 use ast_grep_core::matcher::{Pattern, PatternBuilder, PatternError};
 use ast_grep_core::tree_sitter::{LanguageExt, StrDoc, TSLanguage};
 use serde::{Deserialize, Serialize};
-use tree_sitter_language_pack::get_language;
 
 /// poly language ids that are **not** `tree-sitter-language-pack` grammar
 /// names, paired with the grammar that parses that language.
@@ -197,8 +196,7 @@ fn rewrite_sigils(expando: char, query: &str) -> Cow<'_, str> {
 impl LanguageExt for TslpLanguage {
     fn get_ts_language(&self) -> TSLanguage {
         // ast-grep asks for the grammar on every kind/field lookup and parse; the
-        // global registry lock and hash behind `get_language` are paid once per
-        // thread and name instead.
+        // grammar-pack lookup is paid once per thread and name instead.
         thread_local! {
             static GRAMMARS: RefCell<HashMap<String, TSLanguage>> = RefCell::new(HashMap::new());
         }
@@ -206,8 +204,8 @@ impl LanguageExt for TslpLanguage {
             if let Some(lang) = cache.borrow().get(self.name.as_str()) {
                 return lang.clone();
             }
-            let lang = get_language(&self.name)
-                .expect("TslpLanguage grammar was validated at construction; get_language must succeed");
+            let lang = poly_grammar::language(&self.name)
+                .expect("TslpLanguage grammar was validated at construction; poly_grammar::language must succeed");
             cache.borrow_mut().insert(self.name.clone(), lang.clone());
             lang
         })

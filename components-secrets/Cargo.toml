@@ -21,8 +21,8 @@ anyhow = "1"
 # Exact pins: the findings are the product, and the rule catalog (kingfisher-rules) changes what is detected between
 # minor releases. A bump is a deliberate change that moves `SecretsEngine::version()` with it; the engine's
 # `tests/version_audit.rs` fails when the two disagree. `validation` stays off, so nothing here can reach the network.
-kingfisher-rules = "=3.2.0"
-kingfisher-scanner = { version = "=3.0.3", default-features = false }
+kingfisher-rules = "=4.0.1"
+kingfisher-scanner = { version = "=5.0.1", default-features = false }
 kingfisher-vectorscan-sys = "=0.1.4"
 poly-component-host = { path = "../crates/poly-component-host" }
 poly-component-index = { path = "../crates/poly-component-index" }

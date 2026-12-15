@@ -16,7 +16,7 @@ struct Sandbox {
 impl Sandbox {
     fn new() -> Self {
         let repo = tempfile::tempdir().expect("tempdir");
-        std::fs::write(repo.path().join("ok.rb"), "x = 1\n").expect("write ok.rb");
+        std::fs::write(repo.path().join("ok.py"), "x = 1\n").expect("write ok.py");
         Self {
             repo,
             cache: tempfile::tempdir().expect("tempdir"),
@@ -51,12 +51,17 @@ fn list_reports_every_family_as_bundled() {
     // The `mcp` front end hosts no engines and is never linked; only engine components count.
     let engines: Vec<_> = components.iter().filter(|c| c["kind"] == "engines").collect();
     assert!(!engines.is_empty());
-    // `pyrefly`, `r`, `secrets` and `tsrs` are built in workspaces of their own, so no bundled build links them: they
-    // stay downloadable.
-    let (download_only, linkable): (Vec<&&serde_json::Value>, Vec<&&serde_json::Value>) = engines
-        .iter()
-        .partition(|c| c["name"] == "pyrefly" || c["name"] == "r" || c["name"] == "secrets" || c["name"] == "tsrs");
-    assert_eq!(download_only.len(), 4, "{value}");
+    // `pyrefly`, `r`, `rbcop`, `secrets` and `tsrs` are built in workspaces of their own, so no bundled build links
+    // them: they stay downloadable.
+    let (download_only, linkable): (Vec<&&serde_json::Value>, Vec<&&serde_json::Value>) =
+        engines.iter().partition(|c| {
+            c["name"] == "pyrefly"
+                || c["name"] == "r"
+                || c["name"] == "rbcop"
+                || c["name"] == "secrets"
+                || c["name"] == "tsrs"
+        });
+    assert_eq!(download_only.len(), 5, "{value}");
     assert!(download_only.iter().all(|c| c["state"] != "bundled"), "{value}");
     assert!(!linkable.is_empty());
     assert!(linkable.iter().all(|c| c["state"] == "bundled"), "{value}");
@@ -70,10 +75,19 @@ fn list_reports_every_family_as_bundled() {
 }
 
 #[test]
-fn status_needs_nothing_for_a_ruby_file() {
-    let value = Sandbox::new().json(&["components", "status", "--format", "json", "ok.rb"]);
+fn status_needs_nothing_for_a_linked_language() {
+    let value = Sandbox::new().json(&["components", "status", "--format", "json", "ok.py"]);
     assert_eq!(value["flavor"], "bundled");
     assert_eq!(value["missing"], serde_json::json!([]));
+}
+
+#[test]
+fn status_reports_rbcop_missing_for_a_ruby_file() {
+    let sandbox = Sandbox::new();
+    std::fs::write(sandbox.repo.path().join("ok.rb"), "x = 1\n").expect("write ok.rb");
+    let value = sandbox.json(&["components", "status", "--format", "json", "ok.rb"]);
+    assert_eq!(value["flavor"], "bundled");
+    assert_eq!(value["missing"], serde_json::json!(["rbcop"]));
 }
 
 #[test]
@@ -87,6 +101,9 @@ fn installing_the_linked_families_is_a_noop() {
         .expect("components")
         .iter()
         .filter(|c| c["kind"] == "engines" && c["state"] == "bundled")
+        // `ruby` is a preset as well as a component, and the preset expands to `rbcop`, which a bundled
+        // build cannot install; pass the linked names whose preset expansion is the component itself.
+        .filter(|c| c["name"] != "ruby")
         .filter_map(|c| c["name"].as_str())
         .collect();
     assert!(!linked.is_empty(), "{listed}");

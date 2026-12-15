@@ -27,7 +27,7 @@ use tex_fmt::format::format_file;
 
 /// Cache-key version: the `tex-fmt` crate version plus a marker for this backend's option
 /// mapping. Bump when the crate is updated or the mapping changes.
-const LATEX_VERSION: &str = "tex-fmt-0.5.7+fmt1";
+const LATEX_VERSION: &str = "tex-fmt-0.5.8+fmt1";
 
 /// Largest indent width handed to tex-fmt, whose indent arithmetic is `i8`-based.
 const MAX_TAB_SIZE: u8 = 16;

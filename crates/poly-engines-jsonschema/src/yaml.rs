@@ -61,18 +61,24 @@ pub(crate) fn parse(src: &str, record: bool) -> Result<Vec<Document>, String> {
     for event in Parser::new_from_str(src) {
         let (event, span) = event.map_err(|error| format!("invalid YAML: {error}"))?;
         let kind = match &event {
-            Event::Scalar(text, style, anchor, tag) => Kind::Scalar {
-                text: text.to_string(),
-                plain: matches!(style, ScalarStyle::Plain) && tag.is_none(),
-                anchor: *anchor,
+            Event::Scalar {
+                value,
+                style,
+                anchor_id,
+                tag,
+                ..
+            } => Kind::Scalar {
+                text: value.to_string(),
+                plain: matches!(style, ScalarStyle::Plain { .. }) && tag.is_none(),
+                anchor: *anchor_id,
             },
-            Event::SequenceStart(_, anchor, _) => Kind::SeqStart(*anchor),
-            Event::MappingStart(_, anchor, _) => Kind::MapStart(*anchor),
-            Event::Alias(anchor) => Kind::Alias(*anchor),
-            Event::SequenceEnd => Kind::SeqEnd,
-            Event::MappingEnd => Kind::MapEnd,
-            Event::DocumentStart(..) => Kind::DocStart,
-            Event::DocumentEnd => Kind::DocEnd,
+            Event::SequenceStart { anchor_id, .. } => Kind::SeqStart(*anchor_id),
+            Event::MappingStart { anchor_id, .. } => Kind::MapStart(*anchor_id),
+            Event::Alias { anchor_id, .. } => Kind::Alias(*anchor_id),
+            Event::SequenceEnd { .. } => Kind::SeqEnd,
+            Event::MappingEnd { .. } => Kind::MapEnd,
+            Event::DocumentStart { .. } => Kind::DocStart,
+            Event::DocumentEnd { .. } => Kind::DocEnd,
             _ => continue,
         };
         let loc = Loc {

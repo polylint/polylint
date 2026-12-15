@@ -290,6 +290,13 @@ jobs:
             exit 1
           fi
 
+          # The rbcop workspace is built separately: its patched Prism fork cannot share a lockfile with rubyfmt.
+          rbcop_version="$(grep -E '^version = "' components-rbcop/Cargo.toml | head -1 | cut -d'"' -f2)"
+          if [ "$rbcop_version" != "$target_version" ]; then
+            echo "::error::components-rbcop/Cargo.toml version mismatch: expected $target_version, got $rbcop_version"
+            exit 1
+          fi
+
           # The secrets workspace is built separately (kingfisher's native vectorscan build stays out of the other lockfiles).
           secrets_version="$(grep -E '^version = "' components-secrets/Cargo.toml | head -1 | cut -d'"' -f2)"
           if [ "$secrets_version" != "$target_version" ]; then
@@ -561,6 +568,13 @@ jobs:
         with:
           tools: github:xberg-io/alef go github:CycloneDX/cyclonedx-rust-cargo github:CycloneDX/cyclonedx-gomod
 
+      - name: Install libclang for rbcop (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          choco install llvm --no-progress -y
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+
       - name: Download the previous component lock
         uses: actions/download-artifact@v8
         with:
@@ -611,7 +625,7 @@ jobs:
             "${{ matrix.image }}" bash -euo pipefail -c '
               git config --global --add safe.directory /work
               # The secrets component compiles vectorscan here: the prebuilt archive needs glibc 2.32 (#112).
-              yum install -y boost-devel cmake
+              yum install -y boost-devel cmake clang libclang-devel
               "$RUSTUP_INIT_IN_CONTAINER" -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN" --target "$TARGET"
               export PATH="$CARGO_HOME/bin:/opt/go/bin:$(dirname "$MISE_IN_CONTAINER"):$(dirname "$JQ_IN_CONTAINER"):$PATH"
               mise run components:release plan "$TARGET"

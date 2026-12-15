@@ -111,6 +111,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0112](0112-tower-service-adapter.md) | A `tower::Service` Adapter for Runs in an Optional Crate | Accepted |
 | [0113](0113-lua-engines-share-one-full-moon.md) | Lua Engines Share One `full_moon` | Accepted |
 | [0114](0114-core-ceiling-25-mib-ureq-3-6.md) | Raise the Core Ceiling to 25 MiB for ureq 3.6's aws-lc-rs | Accepted |
+| [0115](0115-rbcop-component-and-prism-split.md) | rbcop as Its Own Ruby Lint Component | Accepted |
 
 ## Conventions
 

@@ -35,7 +35,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use tree_sitter::{Parser as RawParser, Query, QueryCursor, StreamingIterator};
-use tree_sitter_language_pack::{QueryKind, get_indents_query, get_query};
+use tree_sitter_language_pack::get_indents_query;
 
 use crate::config::EngineConfig;
 use crate::engine::SourceFile;
@@ -43,7 +43,7 @@ use crate::engine::SourceFile;
 use super::kinds::{self, KindTable};
 
 thread_local! {
-    static QUERY_STATE: RefCell<HashMap<String, (RawParser, QueryCursor, KindTable)>> =
+    static QUERY_STATE: RefCell<HashMap<String, (RawParser, QueryCursor, Query, KindTable)>> =
         RefCell::new(HashMap::new());
 }
 
@@ -276,9 +276,7 @@ fn has_reserved_word_command(tree: &tree_sitter::Tree, source: &[u8]) -> bool {
 /// `name` and reindentation succeeds. Returns `None` to signal the caller to
 /// fall back to brace counting or whitespace normalization.
 pub fn try_reindent_query(name: &str, src: &SourceFile, cfg: &EngineConfig) -> Option<String> {
-    get_indents_query(name)?;
-
-    let query = get_query(name, QueryKind::Indents).ok()??;
+    let source = get_indents_query(name)?;
 
     let (adjustments, protected) = QUERY_STATE.with(|cell| {
         let mut pool = cell.borrow_mut();
@@ -286,17 +284,18 @@ pub fn try_reindent_query(name: &str, src: &SourceFile, cfg: &EngineConfig) -> O
             let language = crate::engines::grammar::language(name)?;
             let mut parser = RawParser::new();
             parser.set_language(&language).ok()?;
+            let query = Query::new(&language, source).ok()?;
             pool.insert(
                 name.to_string(),
-                (parser, QueryCursor::new(), KindTable::new(&language, name)),
+                (parser, QueryCursor::new(), query, KindTable::new(&language, name)),
             );
         }
         let entry = pool.get_mut(name)?;
         let serial = crate::engines::grammar::serial_parse(name);
         let tree = entry.0.parse(src.content.as_bytes(), None)?;
         drop(serial);
-        let adjustments = collect_adjustments(&query, &mut entry.1, &tree, src.content.as_bytes());
-        let protected = collect_protected_ranges(&tree, src.content.as_bytes(), &entry.2);
+        let adjustments = collect_adjustments(&entry.2, &mut entry.1, &tree, src.content.as_bytes());
+        let protected = collect_protected_ranges(&tree, src.content.as_bytes(), &entry.3);
         Some((adjustments, protected))
     })?;
 

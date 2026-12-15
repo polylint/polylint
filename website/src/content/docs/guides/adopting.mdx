@@ -40,7 +40,7 @@ and per-language CI jobs, and wants one gate instead.
    | Go | Lint needs the `golangci-lint` recipe (and a Go toolchain); formatting uses the host `gofmt`. |
    | Rust | `cargo clippy` and friends run in the whole-project phase from `[hooks]`; formatting uses the host `rustfmt`. |
    | Java | Lint needs the `checkstyle` recipe and a host JRE; formatting needs `google-java-format` (host) or `palantir-java-format` (recipe). |
-   | Ruby | rubyfmt formats; lint is the quality tier and ast-grep pack only. |
+   | Ruby | rbcop lints (`rbcop` component, nearest `.rubocop.yml`); rubyfmt formats. |
    | Kotlin, Swift, Zig, Dart, Gleam, R | Formatting needs the host tool, opt-in; otherwise tree-sitter. |
    | Protobuf, Starlark, Helm, GitHub Actions | Recipes: `buf`, `buildifier`, `helm`, `actionlint`. |
 

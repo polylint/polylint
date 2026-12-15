@@ -877,7 +877,7 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
             Language::Other(name) => Some(name.as_str()),
             _ => None,
         })
-        .filter(|name| tree_sitter_language_pack::has_language(name))
+        .filter(|name| poly_grammar::has_language(name))
         .collect();
     if grammars.is_empty() {
         return;

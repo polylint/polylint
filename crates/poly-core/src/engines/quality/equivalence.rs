@@ -14,7 +14,7 @@ use super::scan::nesting_and_complexity;
 use super::walk::walk;
 
 fn parse(grammar: &str, source: &str) -> tree_sitter::Tree {
-    let language = tree_sitter_language_pack::get_language(grammar).expect("grammar available");
+    let language = poly_grammar::language(grammar).expect("grammar available");
     let mut parser = tree_sitter::Parser::new();
     parser.set_language(&language).expect("set_language");
     parser.parse(source, None).expect("parse")
@@ -146,7 +146,7 @@ fn shared_traversal_matches_the_per_metric_reference_walks() {
         );
         let tree = parse(grammar, &source);
         let root = tree.root_node();
-        let language = tree_sitter_language_pack::get_language(grammar).unwrap();
+        let language = poly_grammar::language(grammar).unwrap();
         let table = KindTable::build(grammar, &language);
 
         for (nest_threshold, cx_threshold) in [(1, 2), (2, 3), (4, 6), (4, 20)] {

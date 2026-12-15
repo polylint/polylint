@@ -47,6 +47,7 @@ jobs:
       - run: cargo fmt --manifest-path components/Cargo.toml --all --check
       - run: cargo fmt --manifest-path components-pyrefly/Cargo.toml --all --check
       - run: cargo fmt --manifest-path components-r/Cargo.toml --all --check
+      - run: cargo fmt --manifest-path components-rbcop/Cargo.toml --all --check
       - run: cargo fmt --manifest-path components-secrets/Cargo.toml --all --check
       - run: cargo fmt --manifest-path components-tsrs/Cargo.toml --all --check
 
@@ -77,8 +78,18 @@ jobs:
             components
             components-pyrefly
             components-r
+            components-rbcop
             components-secrets
             components-tsrs
+      - name: Install libclang for rbcop (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev clang
+      - name: Install libclang for rbcop (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          choco install llvm --no-progress -y
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
       - run: cargo clippy --workspace --exclude conformance --all-targets -- -D warnings
       - uses: xberg-io/actions/setup-mise@v1
       - name: clippy (components workspace)
@@ -96,6 +107,11 @@ jobs:
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run hooks:components-check clippy r
+      - name: clippy (rbcop workspace)
+        shell: bash
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run hooks:components-check clippy rbcop
       - name: clippy (secrets workspace)
         shell: bash
         env:
@@ -122,6 +138,11 @@ jobs:
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run hooks:components-check rustdoc r
+      - name: rustdoc lint (rbcop workspace)
+        if: runner.os == 'Linux'
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run hooks:components-check rustdoc rbcop
       - name: rustdoc lint (secrets workspace)
         if: runner.os == 'Linux'
         env:
@@ -163,6 +184,16 @@ jobs:
             .
             components
             components-pyrefly
+            components-rbcop
+      - name: Install libclang for rbcop (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev clang
+      - name: Install libclang for rbcop (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          choco install llvm --no-progress -y
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
       # The native-tool tests skip a tool that is absent; on Linux the four default-on tools must be
       # present, and POLY_REQUIRE_NATIVE_TOOLS (set on the test step) fails the run if one is missing.
       # shellcheck comes with the runner image. The others (zig, java, kotlin, R, swift, dart, gleam)
@@ -225,6 +256,8 @@ jobs:
         run: cargo test --locked --manifest-path components/Cargo.toml --workspace --no-fail-fast
       - name: test (pyrefly workspace)
         run: cargo test --locked --manifest-path components-pyrefly/Cargo.toml --workspace --no-fail-fast
+      - name: test (rbcop workspace)
+        run: cargo test --locked --manifest-path components-rbcop/Cargo.toml --workspace --no-fail-fast
 
   test-core:
     # The released flavour links only the quality, uncomment and ini engines; the workspace test run
@@ -880,6 +913,12 @@ jobs:
           command: check
           manifest-path: components-r/Cargo.toml
           arguments: --all-features --config components-r/deny.toml
+      - name: cargo-deny (rbcop workspace)
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          manifest-path: components-rbcop/Cargo.toml
+          arguments: --all-features --config components-rbcop/deny.toml
       - name: cargo-deny (secrets workspace)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

@@ -29,15 +29,15 @@ plain-ptrs = ["tsrs_core/plain-ptrs"]
 # crate cannot take them from the workspace table, whose `tsrs_core` turns `plain-ptrs` on. No other dependency may be
 # added.
 [dependencies]
-tsrs_ast = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_binder = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_compiler = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_contentmapper = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_core = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_diagnostics = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_module = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_tsoptions = { version = "=7.1.0-beta.tsrs2", default-features = false }
-tsrs_vfs = { version = "=7.1.0-beta.tsrs2", default-features = false }
+tsrs_ast = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_binder = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_compiler = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_contentmapper = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_core = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_diagnostics = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_module = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_tsoptions = { version = "=7.1.0-rc.4", default-features = false }
+tsrs_vfs = { version = "=7.1.0-rc.4", default-features = false }
 
 # Unsafe code is denied, not forbidden: freeing a program's arenas (`free_unshared_program`) is the one unsafe call,
 # allowed where it is made.
