@@ -1,7 +1,9 @@
 # ~keep CodeRabbit reviews the sources it can act on. Every generation touches ~90 files under
 # plugin/ and skills/ whose only diff is an embedded content hash; reviewing them wastes the review
 # budget and pushed the plugin change over the 100-file limit. Run `mise run plugin:verify` locally
-# instead; the generator owns these paths.
+# instead; the generator owns these paths. The same holds for lockfiles and the alef-generated
+# component manifests and headers: a dependency refresh touches all of them, and the free tier
+# skips a pull request over 100 reviewable files.
 reviews:
   path_filters:
     - "!plugin/.ai-rulez-generated.json"
@@ -22,3 +24,9 @@ reviews:
     - "!plugin/package.json"
     - "!plugin/plugin.json"
     - "!skills/**"
+    - "!**/Cargo.lock"
+    - "!**/pnpm-lock.yaml"
+    - "!**/go.sum"
+    - "!**/*-component/Cargo.toml"
+    - "!**/*-component/include/poly.h"
+    - "!crates/poly-component-index/data/index.json"
