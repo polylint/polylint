@@ -19,6 +19,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   lacks per-offense safe/unsafe edits (costajohnt/rbcop#857); the Prism 1.9/2.x conflict that keeps
   rbcop in its own workspace is costajohnt/rbcop#858.
 
+### Fixed
+
+- **The install docs point at the live Homebrew tap.** `goldziher/tap` stopped at 0.35.0 when releases moved to
+  `polylint/tap`; the README and install guide say so and give the switch, and name the `poly.lock` `ref` field that
+  0.35 and earlier cannot read.
+
 ### Changed
 
 - **Dependency refresh.** Rust crates move to their latest compatible/incompatible releases
