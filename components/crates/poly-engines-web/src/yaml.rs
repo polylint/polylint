@@ -29,7 +29,7 @@
 
 use oxc_allocator::Allocator;
 use oxc_formatter_core::FormatOptions;
-use oxc_formatter_yaml::{ProseWrap, TrailingCommas, YamlFormatOptions};
+use oxc_formatter_yaml::{ProseWrap, QuoteStyle, TrailingCommas, YamlFormatOptions};
 use serde::Deserialize as _;
 use std::borrow::Cow;
 
@@ -112,7 +112,7 @@ impl Engine for YamlEngine {
     }
 
     fn version(&self) -> &str {
-        "0.1.0+serde_yaml-0.9.34+oxc_formatter_yaml-0601085+tmplskip+oxfmtrc-scope-1+tmpl-parse-2"
+        "0.1.0+serde_yaml-0.9.34+oxc_formatter_yaml-826a5bc+tmplskip+oxfmtrc-scope-1+tmpl-parse-2"
     }
 
     /// The path-scoped oxfmt config (`overrides`, nested configs) shapes the output and the cache key.
@@ -287,7 +287,7 @@ pub(super) fn build_format_options(cfg: &EngineConfig) -> YamlFormatOptions {
     let mut options = YamlFormatOptions::default();
     options.apply_core(core_format_options(cfg));
     if let Some(single) = cfg.options.opt_bool("single_quote") {
-        options.single_quote = single.into();
+        options.quote_style = if single { QuoteStyle::Single } else { QuoteStyle::Double };
     }
     if let Some(spacing) = cfg.options.opt_bool("bracket_spacing") {
         options.bracket_spacing = spacing.into();

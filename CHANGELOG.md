@@ -38,9 +38,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `typstyle-core` 0.15.4, `tex-fmt` 0.5.8, `ast-grep` 0.51.4, `rmcp` 3.14, `alef` 0.135.23, plus the
   workspace pins), managing the new grammar Pack/cache and model APIs. Component pins move to biome
   `41ae46b`, rubyfmt `d2bcac5`, jarl `2a45720`, tsrs `7.1.0-rc.4`, and kingfisher `5.0.1`/rules
-  `4.0.1`. oxc and pyrefly stay on their prior pins with tracking issues (their upstream APIs moved).
+  `4.0.1`. pyrefly stays on its prior pin with a tracking issue (its upstream API moved).
   pnpm moves to 12.29.0 with refreshed npm/website/opencode locks, Go sidecars take current x/tools and
   x/mod, and the Hermes plugin takes PyYAML 6.0.5.
+- **The oxc pins move past the formatter API redesign.** The web family tracks oxc `826a5bc`
+  (`oxc_formatter` 0.83, parser 0.163), whose formatters take a `Source` and spell the quote, object-wrap
+  and attribute options differently. The `poly.toml` option names are unchanged and map onto the new
+  names. Engine version strings change, so the first run after upgrading re-formats every web file.
 
 ## [0.38.0] - 2026-12-08
 

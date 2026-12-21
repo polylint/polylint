@@ -40,8 +40,8 @@ fn option_bool(cfg: &EngineConfig, key: &str) -> Option<bool> {
 /// and `cfg.indent_width` respectively — user cannot override them here.
 pub(super) fn build_js_options(cfg: &EngineConfig) -> JsFormatOptions {
     use oxc_formatter::{
-        ArrowParentheses, AttributePosition, BracketSameLine, BracketSpacing, Expand, OperatorPosition,
-        QuoteProperties, QuoteStyle, Semicolons, TrailingCommas as JsTrailingCommas,
+        ArrowParentheses, BracketSpacing, ObjectWrap, OperatorPosition, QuoteProperties, QuoteStyle, Semicolons,
+        TrailingCommas as JsTrailingCommas,
     };
 
     let line_width = resolve_line_width(cfg);
@@ -67,19 +67,32 @@ pub(super) fn build_js_options(cfg: &EngineConfig) -> JsFormatOptions {
     let semicolons = cfg
         .options
         .opt_str("semicolons")
-        .and_then(|s| s.parse::<Semicolons>().ok())
+        .and_then(|s| match s {
+            "always" => Some(Semicolons::Always),
+            "as-needed" => Some(Semicolons::AsNeeded),
+            _ => None,
+        })
         .unwrap_or_default();
 
     let trailing_commas = cfg
         .options
         .opt_str("trailing_commas")
-        .and_then(|s| s.parse::<JsTrailingCommas>().ok())
+        .and_then(|s| match s {
+            "all" => Some(JsTrailingCommas::All),
+            "es5" => Some(JsTrailingCommas::Es5),
+            "none" => Some(JsTrailingCommas::None),
+            _ => None,
+        })
         .unwrap_or_default();
 
     let arrow_parentheses = cfg
         .options
         .opt_str("arrow_parentheses")
-        .and_then(|s| s.parse::<ArrowParentheses>().ok())
+        .and_then(|s| match s {
+            "always" => Some(ArrowParentheses::Always),
+            "as-needed" => Some(ArrowParentheses::AsNeeded),
+            _ => None,
+        })
         .unwrap_or_default();
 
     let bracket_spacing = cfg
@@ -88,11 +101,7 @@ pub(super) fn build_js_options(cfg: &EngineConfig) -> JsFormatOptions {
         .map(BracketSpacing::from)
         .unwrap_or_default();
 
-    let bracket_same_line = cfg
-        .options
-        .opt_bool("bracket_same_line")
-        .map(BracketSameLine::from)
-        .unwrap_or_default();
+    let bracket_same_line = cfg.options.opt_bool("bracket_same_line").unwrap_or_default();
 
     let quote_properties = option_str(cfg, "quote_properties")
         .and_then(|s| match s {
@@ -102,19 +111,15 @@ pub(super) fn build_js_options(cfg: &EngineConfig) -> JsFormatOptions {
             _ => None,
         })
         .unwrap_or_default();
-    let expand = match option_str(cfg, "object_wrap") {
-        Some("collapse") => Expand::Never,
-        _ => Expand::Auto,
+    let object_wrap = match option_str(cfg, "object_wrap") {
+        Some("collapse") => ObjectWrap::Collapse,
+        _ => ObjectWrap::Preserve,
     };
     let operator_position = match option_str(cfg, "operator_position") {
         Some("start") => OperatorPosition::Start,
         _ => OperatorPosition::End,
     };
-    let attribute_position = if option_bool(cfg, "single_attribute_per_line") == Some(true) {
-        AttributePosition::Multiline
-    } else {
-        AttributePosition::Auto
-    };
+    let single_attribute_per_line = option_bool(cfg, "single_attribute_per_line") == Some(true);
 
     JsFormatOptions {
         line_width,
@@ -122,9 +127,9 @@ pub(super) fn build_js_options(cfg: &EngineConfig) -> JsFormatOptions {
         indent_width,
         indent_style,
         quote_properties,
-        expand,
+        object_wrap,
         operator_position,
-        attribute_position,
+        single_attribute_per_line,
         sort_imports: build_sort_imports(cfg),
         quote_style,
         jsx_quote_style,
@@ -151,8 +156,8 @@ pub(super) fn build_js_options(cfg: &EngineConfig) -> JsFormatOptions {
 /// and cannot be overridden per-option.
 pub(super) fn build_json_options(src: &SourceFile, cfg: &EngineConfig) -> JsonFormatOptions {
     use oxc_formatter_json::{
-        BracketSpacing as JsonBracketSpacing, Expand as JsonExpand, QuoteProps as JsonQuoteProps,
-        TrailingCommas as JsonTc,
+        BracketSpacing as JsonBracketSpacing, ObjectWrap as JsonObjectWrap, QuoteProperties as JsonQuoteProps,
+        QuoteStyle as JsonQuoteStyle, TrailingCommas as JsonTc,
     };
 
     let variant = json_variant(src);
@@ -174,11 +179,16 @@ pub(super) fn build_json_options(src: &SourceFile, cfg: &EngineConfig) -> JsonFo
         }),
     };
 
-    let expand = match option_str(cfg, "object_wrap") {
-        Some("collapse") => JsonExpand::Never,
-        _ => JsonExpand::Auto,
+    let object_wrap = match option_str(cfg, "object_wrap") {
+        Some("collapse") => JsonObjectWrap::Collapse,
+        _ => JsonObjectWrap::Preserve,
     };
-    let quote_props = match option_str(cfg, "quote_properties") {
+    let quote_style = if option_bool(cfg, "single_quote") == Some(true) {
+        JsonQuoteStyle::Single
+    } else {
+        JsonQuoteStyle::Double
+    };
+    let quote_properties = match option_str(cfg, "quote_properties") {
         Some("preserve") => JsonQuoteProps::Preserve,
         Some("consistent") => JsonQuoteProps::Consistent,
         _ => JsonQuoteProps::AsNeeded,
@@ -190,9 +200,9 @@ pub(super) fn build_json_options(src: &SourceFile, cfg: &EngineConfig) -> JsonFo
         line_ending: resolve_line_ending(cfg),
         indent_style: resolve_indent_style(cfg),
         indent_width,
-        expand,
-        quote_props,
-        single_quote: option_bool(cfg, "single_quote").unwrap_or_default().into(),
+        object_wrap,
+        quote_properties,
+        quote_style,
         bracket_spacing,
         trailing_commas,
     }

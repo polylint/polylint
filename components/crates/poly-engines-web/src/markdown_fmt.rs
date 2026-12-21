@@ -13,7 +13,7 @@
 
 use oxc_allocator::Allocator;
 use oxc_formatter_core::{FormatOptions, FormatSession, InputKind, SessionServices};
-use oxc_formatter_markdown::{MarkdownFormatOptions, ProseWrap};
+use oxc_formatter_markdown::{MarkdownFormatOptions, ProseWrap, QuoteStyle};
 
 use super::markdown_embed;
 use crate::core_options::core_format_options;
@@ -78,7 +78,7 @@ pub(super) fn build_options(cfg: &EngineConfig) -> MarkdownFormatOptions {
     let mut options = MarkdownFormatOptions::default();
     options.apply_core(core_format_options(cfg));
     if let Some(single) = cfg.options.opt_bool("single_quote") {
-        options.single_quote = single.into();
+        options.quote_style = if single { QuoteStyle::Single } else { QuoteStyle::Double };
     }
     options.prose_wrap = match cfg.options.opt_str("prose_wrap") {
         Some("always") => ProseWrap::Always,

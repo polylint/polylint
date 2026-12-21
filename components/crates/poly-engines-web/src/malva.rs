@@ -27,7 +27,7 @@
 use malva::Syntax;
 use malva::config::FormatOptions;
 use oxc_formatter_core::FormatOptions as _;
-use oxc_formatter_css::{CssFormatOptions, CssVariant, TrailingCommas};
+use oxc_formatter_css::{CssFormatOptions, CssVariant, QuoteStyle, TrailingCommas};
 use std::borrow::Cow;
 
 use crate::core_options::core_format_options;
@@ -45,7 +45,7 @@ pub struct MalvaEngine;
 /// malva crate version — folded into the cache key so upgrades invalidate stale results.
 /// Bumped suffix to +opts-1 after exposing full LanguageOptions (options were previously
 /// ignored — existing caches must be invalidated).
-const MALVA_VERSION: &str = "0.16.2+opts-2+iehack-skip+oxc_formatter_css-0601085+oxfmtrc-scope-1";
+const MALVA_VERSION: &str = "0.16.2+opts-2+iehack-skip+oxc_formatter_css-826a5bc+oxfmtrc-scope-1";
 
 /// Keys the oxfmt-compatible formatter reads. The table is handed to malva instead as soon as it
 /// holds anything else, because only malva understands the rest.
@@ -188,7 +188,7 @@ pub(super) fn oxc_css_options(cfg: &EngineConfig, variant: CssVariant) -> CssFor
     };
     options.apply_core(core_format_options(cfg));
     if let Some(single) = cfg.options.opt_bool("single_quote") {
-        options.single_quote = single.into();
+        options.quote_style = if single { QuoteStyle::Single } else { QuoteStyle::Double };
     }
     if cfg.options.opt_str("trailing_commas") == Some("never") {
         options.trailing_commas = TrailingCommas::Never;

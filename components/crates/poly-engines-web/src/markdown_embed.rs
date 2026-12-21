@@ -115,7 +115,7 @@ pub(super) fn dispatcher(host: &EngineConfig) -> Option<FormatDispatcher> {
 }
 
 fn build(configs: Arc<ChildConfigs>) -> FormatDispatcher {
-    Arc::new(move |session: &FormatSession<'_>, request: DispatchRequest<'_>| {
+    Arc::new(move |session: &FormatSession<'_>, request: DispatchRequest<'_, '_>| {
         let Some(target) = route(request.language) else {
             return Ok(DispatchResponse::PreserveOriginal);
         };
@@ -137,24 +137,28 @@ fn build(configs: Arc<ChildConfigs>) -> FormatDispatcher {
                         layout: ProgramLayout::Bare,
                     },
                     JsEmbeddedIn::default(),
+                    None,
                 )
+                .ok()
             }
             Target::Css(variant) => oxc_formatter_css::format_to_ir(
                 session,
                 text,
                 super::malva::oxc_css_options(&configs.css, variant),
                 None,
-            ),
+            )
+            .ok(),
             Target::Json(variant) => oxc_formatter_json::format_to_ir(
                 session,
                 text,
                 super::oxc::embedded_json_options(&configs.json, variant),
-            ),
+            )
+            .ok(),
             Target::Yaml => {
-                oxc_formatter_yaml::format_to_ir(session, text, super::yaml::build_format_options(&configs.yaml))
+                oxc_formatter_yaml::format_to_ir(session, text, super::yaml::build_format_options(&configs.yaml)).ok()
             }
             Target::Toml => {
-                oxc_formatter_toml::format_to_ir(session, text, super::taplo::build_oxc_options(&configs.toml))
+                oxc_formatter_toml::format_to_ir(session, text, super::taplo::build_oxc_options(&configs.toml)).ok()
             }
             Target::Markdown => {
                 let in_js_template = request
@@ -166,6 +170,7 @@ fn build(configs: Arc<ChildConfigs>) -> FormatDispatcher {
                     super::markdown_fmt::build_options(&configs.markdown),
                     in_js_template,
                 )
+                .ok()
             }
         };
         Ok(embedded.map_or(DispatchResponse::PreserveOriginal, DispatchResponse::Formatted))
