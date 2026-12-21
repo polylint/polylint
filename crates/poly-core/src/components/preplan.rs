@@ -102,6 +102,20 @@ pub(super) fn component_lock() -> anyhow::Result<String> {
     std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("cannot read the component lock {path:?}: {e}"))
 }
 
+/// The lock a run builds its host from: the file its context names, else the build's own.
+fn run_lock(opts: &RunOptions) -> anyhow::Result<String> {
+    lock_text(super::seam::run_lock_file(opts))
+}
+
+/// The lock at `path`, else the build's own.
+pub(super) fn lock_text(path: Option<&std::path::Path>) -> anyhow::Result<String> {
+    match path {
+        Some(path) => std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("cannot read the component lock {}: {e}", path.display())),
+        None => component_lock(),
+    }
+}
+
 /// A component whose index entry or load is unusable; always blocking, since no policy turns a
 /// broken component into a skip.
 fn incompatible(name: &str, reason: String) -> MissingComponent {
@@ -170,7 +184,7 @@ fn open_host(opts: &RunOptions, index: &ComponentIndex, components: &poly_config
         .and_then(poly_config::RunContext::component_isolation)
         .cloned()
         .unwrap_or_else(|| poly_config::v2::ComponentIsolation::of(components));
-    let built = component_lock().and_then(|lock| {
+    let built = run_lock(opts).and_then(|lock| {
         let mut options = HostOptions::new(lock, super::default_cache_root());
         options.offline = network::offline();
         options.gate_loads = true;
@@ -185,16 +199,18 @@ fn open_host(opts: &RunOptions, index: &ComponentIndex, components: &poly_config
     }
 }
 
-/// Why `component` is unusable when no host could be built: `detail` says why, except for a
-/// `download_only` component, whose cause and way out are known.
-fn no_host(component: &Component, detail: &str) -> Unavailable {
+/// Why `component` is unusable under `hosted`. A build with no lock explains a `download_only`
+/// component by what it can do about it; a lock that could not be read keeps its own error, which names
+/// the path.
+fn no_host(component: &Component, hosted: &Hosted) -> Unavailable {
+    let detail = match hosted {
+        Hosted::NoLock(_) if component.download_only => not_in_this_build(component),
+        Hosted::NoLock(detail) | Hosted::Unavailable(detail) => detail.clone(),
+        Hosted::Host(..) => "component was not ensured".to_owned(),
+    };
     Unavailable {
         kind: UnavailableKind::Incompatible,
-        detail: if component.download_only {
-            not_in_this_build(component)
-        } else {
-            detail.to_owned()
-        },
+        detail,
     }
 }
 
@@ -348,10 +364,8 @@ fn hosted_components(
         let availability = match &hosted {
             Hosted::Host(..) => ensured
                 .remove(name)
-                .unwrap_or_else(|| Availability::Unavailable(no_host(component, "component was not ensured"))),
-            Hosted::Unavailable(detail) | Hosted::NoLock(detail) => {
-                Availability::Unavailable(no_host(component, detail))
-            }
+                .unwrap_or_else(|| Availability::Unavailable(no_host(component, &hosted))),
+            Hosted::Unavailable(_) | Hosted::NoLock(_) => Availability::Unavailable(no_host(component, &hosted)),
         };
         let sha = match &hosted {
             Hosted::Host(host, _) => host.lock_sha256(name),
@@ -439,4 +453,41 @@ fn hosted_components(
         }
     }
     ResolvedComponents { by_pair, report }
+}
+
+#[cfg(test)]
+mod tests {
+    use poly_component_index::ComponentKind;
+
+    use super::*;
+
+    fn component(download_only: bool) -> Component {
+        Component {
+            name: "rbcop".into(),
+            kind: ComponentKind::Engines,
+            opt_in: false,
+            download_only,
+            features: vec![],
+            engines: vec![],
+            lock_sha: None,
+        }
+    }
+
+    #[test]
+    fn a_missing_host_is_explained_by_its_actual_cause() {
+        let unreadable = "cannot read the component lock /x/lock.json: gone";
+        let cases = [
+            (Hosted::NoLock("no lock".into()), true, "embeds no component lock"),
+            (Hosted::NoLock("no lock".into()), false, "no lock"),
+            (Hosted::Unavailable(unreadable.into()), true, unreadable),
+            (Hosted::Unavailable(unreadable.into()), false, unreadable),
+        ];
+        for (hosted, download_only, expected) in cases {
+            let unavailable = no_host(&component(download_only), &hosted);
+            assert!(unavailable.detail.contains(expected), "{}", unavailable.detail);
+            if matches!(hosted, Hosted::Unavailable(_)) {
+                assert!(!unavailable.detail.contains("embeds no component lock"));
+            }
+        }
+    }
 }

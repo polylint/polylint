@@ -68,11 +68,15 @@ pub fn sidecar_names(index: &ComponentIndex) -> Vec<String> {
 ///
 /// When no lock is available or it cannot be read.
 pub fn host_options() -> anyhow::Result<HostOptions> {
-    let lock = component_lock()?;
+    Ok(options_for(component_lock()?))
+}
+
+/// Options for a host over `lock`, with the build's cache root and sidecars.
+pub(super) fn options_for(lock: String) -> HostOptions {
     let cache_root = default_cache_root();
     let mut options = HostOptions::new(lock, cache_root);
     options.sidecars = sidecar_names(poly_component_index::index());
-    Ok(options)
+    options
 }
 
 /// The directory components are cached in, before `POLY_COMPONENT_CACHE` overrides it.

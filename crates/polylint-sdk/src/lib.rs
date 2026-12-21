@@ -64,6 +64,45 @@
 //! failed on is in [`LintRun::errors`] / [`FormatRun::errors`]. Only a failure that stopped the run
 //! from verifying its files becomes an `Err`.
 //!
+//! # Downloadable components and the component lock
+//!
+//! A downloadable engine component serves the files no linked engine does: the `web` component
+//! serves JavaScript, TypeScript, JSON, CSS, HTML, Markdown, TOML and YAML. A build locates its
+//! components through a *component lock*, `poly-components.lock.json`, which the release workflow
+//! embeds at compile time (`POLY_COMPONENT_LOCK_FILE`). A program that depends on this crate as a
+//! source dependency embeds none, so a run that needs a component fails closed with
+//! [`Error::Component`], reading `incompatible: web: this build embeds no component lock`.
+//!
+//! Give the linter the lock at runtime with [`LinterBuilder::component_lock`]:
+//!
+//! ```
+//! use polylint_sdk::{Linter, TrustMode};
+//!
+//! let linter = Linter::builder(TrustMode::Enforce)
+//!     .component_lock("/opt/my-tool/poly-components.lock.json")
+//!     .build();
+//! # let _ = linter;
+//! ```
+//!
+//! - **Source.** Take the `poly-components.lock.json` asset of the polylint GitHub release whose
+//!   version equals this crate's version (`CARGO_PKG_VERSION` of the `polylint-sdk` you built). Ship
+//!   it with your program or fetch it at start-up; the SDK reads it, never builds it.
+//! - **Version match.** A component records the contract it was built against, and the lock records
+//!   it per component. A lock from another release can name components that disagree with this build
+//!   about that contract or about the engines they host. The contract is checked when the component
+//!   is selected, before anything is downloaded, and a mismatch is reported as `incompatible` with
+//!   both hashes. The engines a component hosts are only known once it is installed, so a lock from
+//!   an adjacent release can still install a component and then fail its files with `describes itself
+//!   differently from the index`: use the matching release.
+//! - **Development locks.** The `dev-lock` feature makes a build read a lock from the file the
+//!   `POLY_COMPONENT_DEV_LOCK` environment variable names; it is for testing a local component build,
+//!   not for shipping.
+//! - **Without a lock**, `[components] on_missing = "skip"` (a `poly.toml` key or the override
+//!   `components.on_missing=skip`) lints what the build links and reports the rest as skipped.
+//!
+//! The component cache lives in the user's cache directory, and a run that is [`offline`](LinterBuilder::offline)
+//! installs nothing.
+//!
 //! # A failed `write` or `fix` call may already have changed the tree
 //!
 //! [`FormatRequest::write`] and [`LintRequest::fix`] act as the run goes: a file is rewritten when

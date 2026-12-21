@@ -691,3 +691,43 @@ fn an_ancestor_pair_fetches_a_component_only_when_its_whole_tree_engine_serves_t
     assert_eq!(ancestors_of(Language::Rust), ["mixed"]);
     assert!(ancestors_of(Language::Python).is_empty());
 }
+
+mod runtime_lock {
+    use poly_component_protocol::Request;
+
+    use super::*;
+    use crate::components::{ComponentServices, call_engine_component};
+
+    fn rules_request() -> Request {
+        Request::Rules {
+            dirs: vec![],
+            config: poly_component_protocol::WireValue::Table(vec![]),
+            test: false,
+        }
+    }
+
+    fn call_error(lock: &std::path::Path) -> String {
+        let services = ComponentServices::new().with_lock_file(lock);
+        let error = call_engine_component(Some(&services), &Config::default(), "astgrep", &rules_request())
+            .expect_err("no component is installed");
+        format!("{error:#}")
+    }
+
+    #[test]
+    fn an_on_demand_call_reads_the_supplied_lock_instead_of_the_embedded_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("poly-components.lock.json");
+        std::fs::write(&lock, r#"{"schema_version":2,"public_keys":{},"artifacts":[]}"#).unwrap();
+        let message = call_error(&lock);
+        assert!(!message.contains("embeds no component lock"), "{message}");
+    }
+
+    #[test]
+    fn an_on_demand_call_reports_an_unreadable_supplied_lock_with_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("absent.lock.json");
+        let message = call_error(&lock);
+        assert!(message.contains("cannot read the component lock"), "{message}");
+        assert!(message.contains("absent.lock.json"), "{message}");
+    }
+}

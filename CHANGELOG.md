@@ -19,6 +19,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   lacks per-offense safe/unsafe edits (costajohnt/rbcop#857); the Prism 1.9/2.x conflict that keeps
   rbcop in its own workspace is costajohnt/rbcop#858.
 
+- **An embedder of `polylint-sdk` can supply the component lock.** `LinterBuilder::component_lock(path)` (and
+  `ComponentServices::with_lock_file`, re-exported) builds the run's component host from a
+  `poly-components.lock.json` named at runtime, so a program that depends on the SDK as a source dependency can lint
+  the files the `web` component serves without embedding a lock at build time or depending on a `poly-*` crate. The
+  SDK also forwards the `dev-lock` feature, and its docs now describe the lock source and that it must come from the
+  release matching the SDK's version.
+
 ### Fixed
 
 - **`polylint-sdk` refuses request paths that resolve outside the root.** A `LintRequest` or `FormatRequest` path
@@ -26,6 +33,10 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   though it lay beside or above the request's `root`. Such a path now fails the call with the new
   `Error::OutsideRoot { paths }` before any file is read; paths are canonicalised, so a symlink argument that points
   out of the root is refused too. The CLI is unchanged, and the explicit config file may still live anywhere.
+- **A component built against another contract is `incompatible` before it is installed.** The host compared a
+  lock entry's contract hash only after downloading and loading the component. It now checks the `poly` and
+  `poly_frontend` contract hashes the lock records when the component is selected, so a lock from another release reads
+  `incompatible` with both hashes, as the no-lock case does, and nothing is downloaded.
 - **The install docs point at the live Homebrew tap.** `goldziher/tap` stopped at 0.35.0 when releases moved to
   `polylint/tap`; the README and install guide say so and give the switch, and name the `poly.lock` `ref` field that
   0.35 and earlier cannot read.

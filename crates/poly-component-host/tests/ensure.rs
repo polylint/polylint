@@ -262,3 +262,90 @@ fn a_frontend_that_was_not_ensured_is_not_run() {
         "an unensured frontend must fail before any load: {error:#}"
     );
 }
+
+/// A lock whose one entry provides `contract` at `hash`, over a component that would install.
+fn lock_providing(contract: &str, hash: &str) -> String {
+    format!(
+        r#"{{"schema_version":2,"public_keys":{{}},"artifacts":[{{
+            "identity":{{"crate_name":"c","component":"demo-component","version":"1.0.0","target":"{TARGET}",
+                         "feature_hash":"{h}","contract_hash":"{h}"}},
+            "provides":[{{"contract":"{contract}","interface_version":1,"contract_hash":"{hash}",
+                          "implementation":"Demo"}}],
+            "mode":"download","url":"https://example.invalid/demo.tar.gz",
+            "sha256":"{sha}","size":1,"manifest_sha256":"{h}","key_id":"k"}}]}}"#,
+        h = "11".repeat(32),
+        sha = "ab".repeat(32)
+    )
+}
+
+fn host_with(lock: String, dir: &std::path::Path, sidecar: bool) -> (ComponentHost, Arc<Connector>) {
+    let mut options = HostOptions::new(lock, PathBuf::from(dir));
+    if sidecar {
+        options.sidecars = vec!["demo-component".to_owned()];
+    }
+    options.target = Some(TARGET.into());
+    options.allow_unsigned = true;
+    let connector = Arc::new(Connector {
+        connects: AtomicUsize::new(0),
+        mode: Mode::Works,
+        fake: FakeComponent::new(describe_of(desc(0, "none"))),
+    });
+    let host = ComponentHost::new(options).unwrap().with_connector(connector.clone());
+    (host, connector)
+}
+
+/// The hash the lock records for the `poly` contract in a build this crate's tests link against.
+const POLY_HASH: &str = "c7d384b8ed58833dbbbf310489649771cb585b289dc6c02e3e37c964890eafbf";
+const FRONTEND_HASH: &str = "6013681389728b2e555bb6ee1239ca51753777b79cfc67aa5863fef49a2e020e";
+
+#[test]
+fn a_contract_hash_that_differs_from_this_hosts_is_incompatible_before_any_download() {
+    for (contract, hash) in [("poly", "00".repeat(32)), ("poly_frontend", "00".repeat(32))] {
+        let sidecar = false;
+        let dir = tempfile::tempdir().unwrap();
+        let (host, connector) = host_with(lock_providing(contract, &hash), dir.path(), sidecar);
+        let Availability::Unavailable(unavailable) = host.ensure("demo-component", true) else {
+            panic!("{contract}: a mismatched contract must not install");
+        };
+        assert_eq!(unavailable.kind, UnavailableKind::Incompatible, "{contract}");
+        assert!(
+            unavailable.detail.contains(contract),
+            "{contract}: {}",
+            unavailable.detail
+        );
+        assert!(unavailable.detail.contains(&hash), "{contract}: {}", unavailable.detail);
+        assert_eq!(
+            connector.connects.load(Ordering::SeqCst),
+            0,
+            "{contract}: nothing was fetched"
+        );
+    }
+}
+
+#[test]
+fn a_matching_or_unknown_contract_hash_installs() {
+    for (contract, hash) in [
+        ("poly", POLY_HASH.to_owned()),
+        ("poly", POLY_HASH.to_uppercase()),
+        ("poly_frontend", FRONTEND_HASH.to_owned()),
+        ("some_future_contract", "00".repeat(32)),
+    ] {
+        let sidecar = false;
+        let dir = tempfile::tempdir().unwrap();
+        let (host, connector) = host_with(lock_providing(contract, &hash), dir.path(), sidecar);
+        assert_eq!(
+            host.ensure("demo-component", true),
+            Availability::InstalledNow,
+            "{contract} {hash}"
+        );
+        assert_eq!(connector.connects.load(Ordering::SeqCst), 1, "{contract}");
+    }
+}
+
+#[test]
+fn a_sidecar_is_not_held_to_the_hosts_contract_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let (host, connector) = host_with(lock_providing("poly", &"00".repeat(32)), dir.path(), true);
+    assert_eq!(host.ensure("demo-component", true), Availability::InstalledNow);
+    assert_eq!(connector.connects.load(Ordering::SeqCst), 1);
+}

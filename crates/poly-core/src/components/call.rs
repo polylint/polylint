@@ -11,9 +11,9 @@ use poly_component_protocol::{Payload, Request, WireProjectInputs};
 use poly_config::network;
 use poly_config::v2::ComponentInstallPolicy;
 
-use super::preplan::expected_describe;
+use super::preplan::{expected_describe, lock_text};
 use super::seam::ComponentServices;
-use super::select::{default_cache_root, host_options};
+use super::select::{default_cache_root, options_for};
 use crate::config::Config;
 
 /// Send `request` to the component hosting `engine` and return its payload.
@@ -72,8 +72,12 @@ pub fn call_engine_component_with_body(
     let host = match services.and_then(ComponentServices::host) {
         Some(host) => std::sync::Arc::clone(host),
         None => {
-            let mut options = host_options()
-                .with_context(|| format!("this build embeds no component lock, so `{name}` cannot be fetched"))?;
+            let lock_file = services.and_then(ComponentServices::lock_file);
+            let lock = lock_text(lock_file).with_context(|| match lock_file {
+                Some(_) => format!("the supplied component lock cannot be used, so `{name}` cannot be fetched"),
+                None => format!("this build embeds no component lock, so `{name}` cannot be fetched"),
+            })?;
+            let mut options = options_for(lock);
             options.offline = network::offline();
             options.cache_root = default_cache_root();
             std::sync::Arc::new(ComponentHost::new(options)?)
