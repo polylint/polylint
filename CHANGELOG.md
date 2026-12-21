@@ -64,8 +64,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   were formatted by an earlier release are rewritten once. Engine version strings change, so the first run after
   upgrading re-checks every file. `air` stays at `9b7627a` (jarl pins the same air and biome, and the two must
   share one copy), rubyfmt stays at `d2bcac5` (upstream's trunk is emptied), and pyrefly and rbcop stay on their
-  current releases. `adrlint` 0.5.4 still requires `polylint-rumdl` 0.3, so the `web` component's lock keeps a
-  second, registry copy of the Oxc 0.161 parser crates until adrlint releases against 0.4.
+  current releases. `adrlint` moves to 0.5.5, which builds on `polylint-rumdl` 0.4, so the `web` component's lock no longer
+  carries a second, registry copy of the Oxc 0.161 parser crates.
 
 ## [0.38.0] - 2026-12-08
 
