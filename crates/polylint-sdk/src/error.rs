@@ -56,6 +56,17 @@ pub enum Error {
         /// Every named path that is missing, in the order given.
         missing: Vec<PathBuf>,
     },
+    /// A path the request named resolves outside the request's [`root`](crate::LintRequest::root).
+    ///
+    /// An absolute path, a `..` that climbs out of the root and a symlink that points out of it
+    /// are all refused, whether or not the target exists, so an embedder that builds the path list
+    /// from untrusted input (a pull request's changed files) cannot make a `write` or `fix` call
+    /// touch a file beside or above the repository. The explicit
+    /// [`config`](crate::LintRequest::config) file is not a path to check and may live anywhere.
+    OutsideRoot {
+        /// Every named path that resolves outside the root, as the request gave it and in order.
+        paths: Vec<PathBuf>,
+    },
     /// A downloadable engine component the run needed is unavailable, and the run's policy makes
     /// that a failure rather than a skip (`[components] on_missing = "skip"` turns it into skips).
     ///
@@ -128,6 +139,11 @@ impl Error {
         Self::Paths { missing }
     }
 
+    /// A request naming paths that resolve outside its root.
+    pub(crate) fn outside_root(paths: Vec<PathBuf>) -> Self {
+        Self::OutsideRoot { paths }
+    }
+
     /// A component the run needed and could not use.
     pub(crate) fn component(id: impl Into<String>, message: impl Into<String>) -> Self {
         Self::Component {
@@ -188,6 +204,18 @@ impl fmt::Display for Error {
                         .join(", ")
                 )
             }
+            Self::OutsideRoot { paths } => {
+                write!(
+                    f,
+                    "{} path(s) resolve outside the root: {}",
+                    paths.len(),
+                    paths
+                        .iter()
+                        .map(|path| path.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
             Self::Component { id, message } => write!(f, "component `{id}` is unavailable: {message}"),
             Self::Engine {
                 engine, path, message, ..
@@ -210,7 +238,9 @@ impl StdError for Error {
             | Self::Engine { source, .. }
             | Self::Io { source, .. }
             | Self::Run { source, .. } => Some(source.as_ref()),
-            Self::InvalidRequest { .. } | Self::Paths { .. } | Self::Component { .. } => None,
+            Self::InvalidRequest { .. } | Self::Paths { .. } | Self::OutsideRoot { .. } | Self::Component { .. } => {
+                None
+            }
         }
     }
 }

@@ -4,7 +4,7 @@ mod common;
 
 use std::io::ErrorKind;
 
-use polylint_sdk::{Error, LintRequest, Linter, RunControl, Stopped, TrustMode};
+use polylint_sdk::{Error, FormatRequest, LintRequest, Linter, RunControl, Stopped, TrustMode};
 
 /// A linter with no network, so a missing component is unavailable rather than downloaded.
 fn linter() -> Linter {
@@ -40,6 +40,126 @@ fn a_missing_named_path_is_a_paths_error() {
         }
         other => panic!("expected Error::Paths, got {other:?}"),
     }
+}
+
+/// A repository `repo` beside a `sibling` directory holding a file a request must never reach.
+fn repo_beside_sibling() -> (tempfile::TempDir, std::path::PathBuf) {
+    let base = common::project(&[("sibling/victim.py", "x   =   1\n"), ("repo/src/app.py", "y = 2\n")]);
+    let root = base.path().join("repo");
+    (base, root)
+}
+
+/// What the request paths are for each escaping case: a `..` climb, an absolute path and a `..`
+/// that leaves and re-enters.
+fn escaping_paths(base: &std::path::Path) -> Vec<(&'static str, std::path::PathBuf)> {
+    vec![
+        ("parent climb", "../sibling".into()),
+        ("parent climb to a file", "../sibling/victim.py".into()),
+        ("climb out and back in", "src/../../sibling".into()),
+        ("absolute", base.join("sibling")),
+        ("absolute file", base.join("sibling/victim.py")),
+    ]
+}
+
+#[test]
+fn a_lint_path_outside_the_root_is_an_outside_root_error() {
+    let (base, root) = repo_beside_sibling();
+    for (case, path) in escaping_paths(base.path()) {
+        let error = linter()
+            .lint(LintRequest::new([path.clone()]).root(&root).no_cache(true))
+            .expect_err(case);
+        match error {
+            Error::OutsideRoot { paths } => assert_eq!(paths, vec![path], "{case}"),
+            other => panic!("{case}: expected Error::OutsideRoot, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_format_path_outside_the_root_is_refused_and_leaves_the_file_alone() {
+    let (base, root) = repo_beside_sibling();
+    for (case, path) in escaping_paths(base.path()) {
+        let error = linter()
+            .format(
+                FormatRequest::new([path.clone()])
+                    .root(&root)
+                    .no_cache(true)
+                    .write(true),
+            )
+            .expect_err(case);
+        match error {
+            Error::OutsideRoot { paths } => assert_eq!(paths, vec![path], "{case}"),
+            other => panic!("{case}: expected Error::OutsideRoot, got {other:?}"),
+        }
+        assert_eq!(
+            std::fs::read_to_string(base.path().join("sibling/victim.py")).expect("the victim"),
+            "x   =   1\n",
+            "{case}: the file outside the root was rewritten"
+        );
+    }
+}
+
+#[test]
+fn only_the_escaping_paths_are_named_when_a_request_mixes_them_with_in_root_ones() {
+    let (_base, root) = repo_beside_sibling();
+    let error = linter()
+        .lint(LintRequest::new(["src", "../sibling"]).root(&root).no_cache(true))
+        .expect_err("one escaping path fails the call");
+    match error {
+        Error::OutsideRoot { paths } => assert_eq!(paths, vec![std::path::PathBuf::from("../sibling")]),
+        other => panic!("expected Error::OutsideRoot, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_symlink_argument_that_points_out_of_the_root_is_an_outside_root_error() {
+    let (base, root) = repo_beside_sibling();
+    std::os::unix::fs::symlink(base.path().join("sibling"), root.join("link")).expect("the symlink");
+    let error = linter()
+        .lint(LintRequest::new(["link"]).root(&root).no_cache(true))
+        .expect_err("a symlink out of the root is outside it");
+    assert!(matches!(error, Error::OutsideRoot { .. }), "{error:?}");
+}
+
+#[test]
+fn in_root_paths_still_run_whatever_their_spelling() {
+    let (_base, root) = repo_beside_sibling();
+    let canonical = std::fs::canonicalize(&root).expect("the root");
+    let cases = [
+        ("relative", std::path::PathBuf::from("src")),
+        ("dot segments", "src/../src/./app.py".into()),
+        ("absolute inside", root.join("src/app.py")),
+        ("absolute through the canonical root", canonical.join("src")),
+        ("whole root", ".".into()),
+    ];
+    for (case, path) in cases {
+        linter()
+            .lint(LintRequest::new([path]).root(&root).no_cache(true))
+            .unwrap_or_else(|error| panic!("{case}: {error:?}"));
+    }
+}
+
+#[test]
+fn a_missing_path_outside_the_root_is_still_a_paths_error() {
+    let (_base, root) = repo_beside_sibling();
+    let error = linter()
+        .lint(LintRequest::new(["../absent"]).root(&root).no_cache(true))
+        .expect_err("a missing path must fail the call");
+    assert!(matches!(error, Error::Paths { .. }), "{error:?}");
+}
+
+#[test]
+fn an_explicit_config_outside_the_root_is_allowed() {
+    let (base, root) = repo_beside_sibling();
+    std::fs::write(base.path().join("shared.toml"), "").expect("the shared config");
+    linter()
+        .lint(
+            LintRequest::new(["src"])
+                .root(&root)
+                .config(base.path().join("shared.toml"))
+                .no_cache(true),
+        )
+        .expect("a config shared across repositories is not a path to contain");
 }
 
 #[test]

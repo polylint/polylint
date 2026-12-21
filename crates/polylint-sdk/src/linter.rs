@@ -143,7 +143,8 @@ impl Linter {
     ///
     /// [`Error::InvalidRequest`] when the request sets both `only` and `skip`,
     /// [`Error::Config`] when a config does not parse or merge, [`Error::Paths`] when a named path
-    /// (or the explicit config file) does not exist, [`Error::Io`] when a file cannot be read,
+    /// (or the explicit config file) does not exist, [`Error::OutsideRoot`] when a named path
+    /// resolves outside the request's root, [`Error::Io`] when a file cannot be read,
     /// [`Error::Component`] when a needed component is unavailable, [`Error::Engine`] when the
     /// requested engine selection is invalid, [`Error::Stopped`] when a
     /// [`RunControl`](poly_config::RunControl) stopped the run, and [`Error::Run`] for anything
