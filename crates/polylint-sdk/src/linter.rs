@@ -1,5 +1,6 @@
 //! The long-lived handle and its builder.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use poly_cache::CacheStore;
@@ -23,6 +24,7 @@ pub struct LinterBuilder {
     offline: bool,
     cache: Option<Arc<dyn CacheStore>>,
     components: ComponentServices,
+    component_lock: Option<PathBuf>,
     executor: Option<Arc<dyn ToolExecutor>>,
     workers: Option<usize>,
 }
@@ -42,6 +44,25 @@ impl LinterBuilder {
     #[must_use]
     pub fn components(mut self, services: ComponentServices) -> Self {
         self.components = services;
+        self
+    }
+
+    /// Build the component host of every run from the component lock at `path`.
+    ///
+    /// A build embeds its component lock at compile time, which an embedder that depends on this
+    /// crate as a source dependency cannot set; without one, a run that needs a downloadable
+    /// component (the `web` component serves JavaScript, TypeScript, JSON, CSS, HTML, Markdown,
+    /// TOML and YAML) fails with [`Error::Component`] as `incompatible`. Pass the
+    /// `poly-components.lock.json` asset of the polylint release whose version matches this crate
+    /// instead. The file is read when a run first needs a component, and a path that cannot be read
+    /// makes that run's components incompatible. A component built against a different contract
+    /// than this crate is also incompatible, and is never downloaded.
+    ///
+    /// A host given through [`components`](Self::components) takes precedence over this lock, and
+    /// this lock replaces one those services name, whichever call comes first.
+    #[must_use]
+    pub fn component_lock(mut self, path: impl Into<PathBuf>) -> Self {
+        self.component_lock = Some(path.into());
         self
     }
 
@@ -83,12 +104,16 @@ impl LinterBuilder {
     /// The linter.
     #[must_use]
     pub fn build(self) -> Linter {
+        let components = match self.component_lock {
+            Some(path) => self.components.with_lock_file(path),
+            None => self.components,
+        };
         Linter {
             inner: Arc::new(Inner {
                 trust: self.trust,
                 offline: self.offline,
                 cache: self.cache,
-                components: self.components,
+                components,
                 executor: self.executor,
                 workers: self.workers,
             }),
@@ -131,6 +156,7 @@ impl Linter {
             offline: false,
             cache: None,
             components: ComponentServices::new(),
+            component_lock: None,
             executor: None,
             workers: None,
         }

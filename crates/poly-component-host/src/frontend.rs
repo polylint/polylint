@@ -8,7 +8,7 @@ use crate::components_gen::{POLY_FRONTEND_ENTRY_SYMBOL, PolyFrontendProxy};
 use crate::host::ComponentHost;
 
 /// Name of the contract a frontend component provides, as declared in `alef.toml`.
-const CONTRACT: &str = "poly_frontend";
+pub(crate) const FRONTEND_CONTRACT: &str = "poly_frontend";
 
 impl ComponentHost {
     /// Load the frontend `component_id` and hand it the process: `args` is what it receives in
@@ -29,7 +29,7 @@ impl ComponentHost {
         );
         let loaded = self
             .manager_for(component_id)?
-            .ensure_contract(component_id, CONTRACT, POLY_FRONTEND_ENTRY_SYMBOL)
+            .ensure_contract(component_id, FRONTEND_CONTRACT, POLY_FRONTEND_ENTRY_SYMBOL)
             .with_context(|| format!("cannot load the `{component_id}` component"))?;
         crate::loaded::record(component_id);
         let proxy = PolyFrontendProxy::new(&loaded)?;

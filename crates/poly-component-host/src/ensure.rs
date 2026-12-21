@@ -9,10 +9,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use alef_component_runtime::{ComponentDeliveryMode, ComponentError, ComponentStatus};
+use alef_component_runtime::{ComponentDeliveryMode, ComponentError, ComponentProvidedContract, ComponentStatus};
 use anyhow::Context;
 
 use crate::artifact_source::ArtifactRequest;
+use crate::components_gen::{POLY_CONTRACT_HASH_HEX, POLY_FRONTEND_CONTRACT_HASH_HEX};
+use crate::frontend::FRONTEND_CONTRACT;
 use crate::host::ComponentHost;
 use crate::integrity::CacheCheck;
 use crate::store::Route;
@@ -211,6 +213,28 @@ fn classify(error: &anyhow::Error, installed: bool) -> Unavailable {
     }
 }
 
+/// The contracts this host speaks, by the name the lock records them under, with their hashes.
+const HOST_CONTRACTS: [(&str, &str); 2] = [
+    (poly_component_protocol::sidecar::CONTRACT, POLY_CONTRACT_HASH_HEX),
+    (FRONTEND_CONTRACT, POLY_FRONTEND_CONTRACT_HASH_HEX),
+];
+
+/// Why a lock entry's `provides` disagree with the contracts this host speaks, or `None` when
+/// every contract the host knows by name carries the hash it expects. A contract the host does not
+/// know is left to the loader.
+fn contract_mismatch(component_id: &str, provides: &[ComponentProvidedContract]) -> Option<String> {
+    provides.iter().find_map(|provided| {
+        let (_, expected) = HOST_CONTRACTS.iter().find(|(name, _)| *name == provided.contract)?;
+        (!provided.contract_hash.eq_ignore_ascii_case(expected)).then(|| {
+            format!(
+                "component `{component_id}` was built against a different `{}` contract (lock {}, this build {expected}); \
+                 use a component lock from the same release as this build",
+                provided.contract, provided.contract_hash
+            )
+        })
+    })
+}
+
 fn unavailable(kind: UnavailableKind, detail: impl Into<String>) -> Availability {
     Availability::Unavailable(Unavailable {
         kind,
@@ -335,17 +359,29 @@ impl ComponentHost {
     }
 
     fn ensure_now(&self, component_id: &str, allow_install: bool, install: Install) -> Availability {
-        if let Err(error) = self.manager.lock_entry(component_id) {
-            return unavailable(
-                UnavailableKind::Incompatible,
-                format!("no artifact for this target: {error}"),
-            );
-        }
+        let entry = match self.manager.lock_entry(component_id) {
+            Ok(entry) => entry,
+            Err(error) => {
+                return unavailable(
+                    UnavailableKind::Incompatible,
+                    format!("no artifact for this target: {error}"),
+                );
+            }
+        };
         // A component with only a library form cannot satisfy a process-isolation request. Refuse
         // it before any download or store lookup, so it is reported through `on_missing` and never
         // silently loaded in-process.
         if self.loads_out_of_process(component_id) && !self.has_executable_form(component_id) {
             return unavailable(UnavailableKind::NoExecutableForm, no_executable_form(component_id));
+        }
+        // The lock records the contract each artifact was built against, so a mismatch is known
+        // before anything is downloaded: the component is incompatible, not installed and then
+        // broken. A sidecar is an executable that speaks the protocol over stdio and has no Rust
+        // contract table to hash, so the hash its lock entry carries is not this host's to compare.
+        if !self.has_executable_form(component_id)
+            && let Some(detail) = contract_mismatch(component_id, &entry.provides)
+        {
+            return unavailable(UnavailableKind::Incompatible, detail);
         }
         match self.stores.route(component_id) {
             Route::Store(_) => return Availability::Present,

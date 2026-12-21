@@ -102,6 +102,15 @@ pub(super) fn component_lock() -> anyhow::Result<String> {
     std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("cannot read the component lock {path:?}: {e}"))
 }
 
+/// The lock a run builds its host from: the file its context names, else the build's own.
+fn run_lock(opts: &RunOptions) -> anyhow::Result<String> {
+    match super::seam::run_lock_file(opts) {
+        Some(path) => std::fs::read_to_string(path)
+            .map_err(|e| anyhow::anyhow!("cannot read the component lock {}: {e}", path.display())),
+        None => component_lock(),
+    }
+}
+
 /// A component whose index entry or load is unusable; always blocking, since no policy turns a
 /// broken component into a skip.
 fn incompatible(name: &str, reason: String) -> MissingComponent {
@@ -170,7 +179,7 @@ fn open_host(opts: &RunOptions, index: &ComponentIndex, components: &poly_config
         .and_then(poly_config::RunContext::component_isolation)
         .cloned()
         .unwrap_or_else(|| poly_config::v2::ComponentIsolation::of(components));
-    let built = component_lock().and_then(|lock| {
+    let built = run_lock(opts).and_then(|lock| {
         let mut options = HostOptions::new(lock, super::default_cache_root());
         options.offline = network::offline();
         options.gate_loads = true;

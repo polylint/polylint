@@ -6842,11 +6842,13 @@ dependencies = [
 name = "polylint-sdk"
 version = "0.38.0"
 dependencies = [
+ "alef-component-runtime",
  "anyhow",
  "poly-cache",
  "poly-config",
  "poly-core",
  "poly-engine-api",
+ "serde_json",
  "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]

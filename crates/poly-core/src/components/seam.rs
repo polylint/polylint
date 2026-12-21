@@ -1,5 +1,6 @@
 //! Per-run component inputs: the host and index a run uses, and the dev lock variable.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use poly_component_host::ComponentHost;
@@ -34,6 +35,17 @@ pub const LOCK_ENV: &str = "POLY_COMPONENT_DEV_LOCK";
 ///
 /// The two are independent: a caller may pass a host, an index, both, or neither.
 ///
+/// # The lock
+///
+/// A run with no host builds one from a component lock. A build embeds one at compile time
+/// (`POLY_COMPONENT_LOCK_FILE`), which a program that depends on the crate as a source dependency
+/// has no way to set. [`with_lock_file`](Self::with_lock_file) names a `poly-components.lock.json`
+/// at runtime instead, and the run builds its host from that file in place of the embedded lock. The
+/// file must come from a release of the same version as the build: a component records the
+/// contract it was built against, and one whose contract differs from this build's is reported as
+/// incompatible before anything is downloaded. A host passed with
+/// [`with_host`](Self::with_host) wins over a lock file.
+///
 /// # The host is used as given
 ///
 /// A host passed here is the one the run loads through; the run never builds a host of its own
@@ -59,6 +71,7 @@ pub const LOCK_ENV: &str = "POLY_COMPONENT_DEV_LOCK";
 pub struct ComponentServices {
     host: Option<Arc<ComponentHost>>,
     index: Option<Arc<ComponentIndex>>,
+    lock_file: Option<PathBuf>,
 }
 
 impl ComponentServices {
@@ -82,10 +95,27 @@ impl ComponentServices {
         self
     }
 
+    /// Build the run's component host from the component lock at `path` instead of the embedded one.
+    ///
+    /// The file is read when a run first needs a component, so a path that cannot be read makes
+    /// every component of that run incompatible, with the read error as the reason, rather than
+    /// failing here. An explicit [`with_host`](Self::with_host) takes precedence.
+    #[must_use]
+    pub fn with_lock_file(mut self, path: impl Into<PathBuf>) -> Self {
+        self.lock_file = Some(path.into());
+        self
+    }
+
     /// The host to load through, or `None` to build one from the embedded lock.
     #[must_use]
     pub fn host(&self) -> Option<&Arc<ComponentHost>> {
         self.host.as_ref()
+    }
+
+    /// The component lock file a host is built from, or `None` for the embedded lock.
+    #[must_use]
+    pub fn lock_file(&self) -> Option<&Path> {
+        self.lock_file.as_deref()
     }
 
     /// The index to resolve components against, or `None` for the compiled-in one.
@@ -110,6 +140,7 @@ impl std::fmt::Debug for ComponentServices {
         f.debug_struct("ComponentServices")
             .field("host", &self.host.is_some())
             .field("index", &self.index.is_some())
+            .field("lock_file", &self.lock_file)
             .finish()
     }
 }
@@ -149,4 +180,9 @@ pub(crate) fn run_index(opts: &RunOptions) -> &ComponentIndex {
 /// host from the embedded lock.
 pub(crate) fn run_host(opts: &RunOptions) -> Option<&Arc<ComponentHost>> {
     ComponentServices::of_run(opts).and_then(ComponentServices::host)
+}
+
+/// The component lock file a run's context names, if any.
+pub(crate) fn run_lock_file(opts: &RunOptions) -> Option<&Path> {
+    ComponentServices::of_run(opts).and_then(ComponentServices::lock_file)
 }
