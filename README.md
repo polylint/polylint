@@ -240,7 +240,9 @@ scoop install poly
 ```
 
 The installers verify the archive against `sha256sums.txt`; set `POLY_VERSION=0.38.0` to pin a release. Homebrew is
-a rolling get-latest formula. The npm and PyPI packages are named `polylint` because `poly` is taken on both
+a rolling get-latest formula. The tap is `polylint/tap`: the formula in the old personal tap
+(`goldziher/tap`) stopped at 0.35.0 when releases moved to the organization, so run
+`brew untap goldziher/tap && brew install polylint/tap/polylint` to get current releases. The npm and PyPI packages are named `polylint` because `poly` is taken on both
 registries; **the command is `poly` on every channel**, with `polylint` as an alias. Details:
 [docs/INSTALL-PACKAGES.md](docs/INSTALL-PACKAGES.md).
 

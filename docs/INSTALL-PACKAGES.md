@@ -153,6 +153,11 @@ every polylint tool and pushed through the organization's GitHub App (org secret
 `xberg-io/actions/publish-scoop-manifests`, which substitute the version and the hash of each release archive. The
 workflow then checks every rendered hash against the release's own `sha256sums.txt` before pushing.
 
+Releases stopped updating the personal `Goldziher/homebrew-tap` when they moved to the organization (ADR 0062), so
+its `polylint` formula stays at 0.35.0; users of it switch with `brew untap goldziher/tap && brew install
+polylint/tap/polylint`. A `poly.lock` written by 0.36 or later carries `ref` on Git hook sources, which 0.35 and
+earlier reject, so pin every validate job to a release that has read it (see the 0.36.0 changelog entry).
+
 The formula is `Formula/polylint.rb`, with `Aliases/poly` and a `formula_renames.json` entry keeping
 `brew install polylint/tap/poly` working. After it lands, `homebrew_bottles` builds a bottle on macOS arm64 and Linux
 x86_64 and arm64, uploads each to the release, and `publish_homebrew_bottles` merges the `bottle do` block into the
