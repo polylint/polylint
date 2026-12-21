@@ -602,7 +602,7 @@
             "fix": false,
             "project": true
           },
-          "version": "skif-0.9.4+poly7",
+          "version": "skif-0.9.5+poly7",
           "option_keys": [
             {
               "table": "Lint",
