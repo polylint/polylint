@@ -27,7 +27,7 @@ dependencies = [
  "blake3",
  "dirs 7.0.0",
  "glob",
- "polylint-rumdl",
+ "polylint-rumdl 0.3.10",
  "pulldown-cmark",
  "saphyr",
  "serde",
@@ -8306,7 +8306,7 @@ dependencies = [
  "poly-core",
  "poly-engine-api",
  "poly-engines",
- "polylint-rumdl",
+ "polylint-rumdl 0.4.3",
  "regex",
  "serde",
  "serde_json",
@@ -8477,6 +8477,45 @@ dependencies = [
  "unicode-normalization",
  "unicode-width 0.2.3",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "polylint-rumdl"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6f783e796b92fccfd0b1dfb9e3fbafc9a71092cec53b5ed3c2cf9ba0647b07a"
+dependencies = [
+ "aho-corasick",
+ "clap 4.6.10",
+ "clap_complete",
+ "dyn-clone",
+ "fancy-regex 0.21.0",
+ "globset",
+ "ignore",
+ "indexmap 2.15.0",
+ "libc",
+ "log",
+ "memchr",
+ "oxc_allocator 0.163.0",
+ "oxc_parser 0.163.0",
+ "oxc_span 0.163.0",
+ "pep440_rs",
+ "percent-encoding",
+ "pulldown-cmark",
+ "regex",
+ "schemars 1.2.3",
+ "serde",
+ "serde-saphyr 3.1.0",
+ "serde_json",
+ "similar 3.3.0",
+ "thiserror 2.0.21",
+ "toml 1.2.3+spec-1.1.0",
+ "toml_edit 0.25.22+spec-1.1.0",
+ "unicase",
+ "unicode-id",
+ "unicode-normalization",
+ "unicode-width 0.2.3",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -10575,9 +10614,9 @@ checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
 name = "skif"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "79691a1047bfd5e571570ae7493ce375c8623f7d1883560251023b1fa3c03f15"
+checksum = "8a2e90035a16093981754a7c984fa119c9771d1ffbaa1f5e4ea04293f8455c9a"
 dependencies = [
  "rayon",
  "skif-config",
@@ -10592,9 +10631,9 @@ dependencies = [
 
 [[package]]
 name = "skif-config"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ecf1eb19b0c4444f73210ca9360aca9546604af2c7c5af62e076e43c2d87b69"
+checksum = "bf4f88db44513cd297aeff99c2d7fcc4507e5ffdb936eff748f4951c44344014"
 dependencies = [
  "globset",
  "ignore",
@@ -10611,9 +10650,9 @@ dependencies = [
 
 [[package]]
 name = "skif-core"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f960e904887cc93b94d7c581820cb00f7a8b78aa9e7d76f0fced251289d69f18"
+checksum = "009ec1548eec7aab3562309c4138dc19cd1a11ea81855a0c53af6712b8c1d30c"
 dependencies = [
  "ahash",
  "blake3",
@@ -10626,9 +10665,9 @@ dependencies = [
 
 [[package]]
 name = "skif-edit"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "505286a8dd06145f7e9fa779106dcaeb66fd13c941f765d0f2d56d6af33a0891"
+checksum = "12ca769369cd861ab4b09cf3f92040f3ca550b5a0a626b0d57e04f8b709a219e"
 dependencies = [
  "jsonc-parser",
  "serde_json",
@@ -10638,9 +10677,9 @@ dependencies = [
 
 [[package]]
 name = "skif-js"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "daadde57eb09adac1bf171244d0fe2768c99056406818fb74ab839cd29b52aec"
+checksum = "c9d94933071f5ef8c5885e73c17ca759556ed87eab7cfd6d7f5f9833a6306d25"
 dependencies = [
  "globset",
  "ignore",
@@ -10662,9 +10701,9 @@ dependencies = [
 
 [[package]]
 name = "skif-js-plugins"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2426367dc026863f8f963402595ffaf93023060baf9e5248b382eae0965137f9"
+checksum = "627d3563cdcd379235d888816b3272754e496118417b847de684c9d356edd75e"
 dependencies = [
  "globset",
  "indexmap 2.15.0",
@@ -10681,9 +10720,9 @@ dependencies = [
 
 [[package]]
 name = "skif-js-syntax"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "52115dc3a6ae83efc6da9aef5108b46a02aa31882fca0e9ed06c7a3e68270d43"
+checksum = "bb46aa8c497301416761f43ae29489a5162bbbecb250505b14feb8cf51dec033"
 dependencies = [
  "ciborium",
  "memchr",
@@ -10701,9 +10740,9 @@ dependencies = [
 
 [[package]]
 name = "skif-lint"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5eba743f4ea9335fd86f4352f3321e24f9763a3a5393ec36209ff447de6bad6"
+checksum = "53ed065ce50ac0c1562437378bdb27a2c8f2ae41f16c7d2ca4fa7ef597516803"
 dependencies = [
  "rayon",
  "serde",
@@ -10717,9 +10756,9 @@ dependencies = [
 
 [[package]]
 name = "skif-rules"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c11d10286522f1e12f32ee037b7498f5b2f0210da46712dfdffd57066439832"
+checksum = "9473689bc0fad4ab9a09567aae2b0bbc925e74591aa2c93713f97117eff667d9"
 dependencies = [
  "serde",
  "serde-saphyr 3.1.0",
@@ -10735,9 +10774,9 @@ dependencies = [
 
 [[package]]
 name = "skif-specifier"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c6a9b0786d650646ebf35ecddbefe43e0859202528376205cfaa3c0e37b403e"
+checksum = "51e03dc981dfacf9e0e76aaf442970bc92a9fcb8db1d44daea66d59f8f4b12b3"
 dependencies = [
  "nodejs-semver",
  "skif-core",
@@ -10745,9 +10784,9 @@ dependencies = [
 
 [[package]]
 name = "skif-workspace"
-version = "0.9.4"
+version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "967daa28f9256cf3ee1b9f59eccd3da05ec76cf71af98d6ae6b7298722e9506a"
+checksum = "e7e88ef8e061faab77c231dc68e5761288348973b05c28c157ca80cc53d0c875"
 dependencies = [
  "globset",
  "ignore",
