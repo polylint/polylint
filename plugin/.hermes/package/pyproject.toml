@@ -8,7 +8,7 @@ version = '0.38.0'
 description = 'polylint: one linter and formatter for every language in the repository, driven by poly.toml. Runs ruff, oxc, biome and more as signed components fetched on demand, host tools such as rustfmt and gofmt when present, and a tree-sitter tier for everything else. Exposes four MCP tools (check, fix, info, manage) with structured JSON output.'
 license = 'MIT'
 requires-python = '>=3.11'
-dependencies = ['mcp==2.3.0', 'PyYAML==6.0.5']
+dependencies = ['mcp==2.3.0', 'PyYAML==6.0.3']
 keywords = ['linter', 'formatter', 'mcp', 'code-quality', 'rust']
 
 [project.readme]
