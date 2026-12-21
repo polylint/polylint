@@ -141,12 +141,11 @@ impl ComplexityWalk {
 #[cfg(test)]
 mod tests {
     use tree_sitter::Parser;
-    use tree_sitter_language_pack::get_language;
 
     use super::*;
 
     fn parse(grammar: &str, source: &str) -> tree_sitter::Tree {
-        let language = get_language(grammar).expect("grammar available");
+        let language = poly_grammar::language(grammar).expect("grammar available");
         let mut parser = Parser::new();
         parser.set_language(&language).expect("set_language");
         parser.parse(source, None).expect("parse")

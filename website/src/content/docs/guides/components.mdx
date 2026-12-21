@@ -45,6 +45,10 @@ Three components are not part of a bundled build, and `poly components list` say
   (exit `2`) with that reason. Keep the default `backend = "ty"`, or use a core build.
 - **`r`**: air and jarl pin a biome revision of their own, so no bundled build links the component; every build
   downloads it when the run has R files, and a missing component is never replaced by the tree-sitter reindenter.
+- **`rbcop`**: rbcop pins its patched Prism 1.9 fork, which cannot link beside rubyfmt's Prism 2.x, so no bundled
+  build links this component. A core build downloads it when the run has Ruby files; a bundled build embeds no lock
+  and reports it missing, so Ruby linting needs a core build until the Prism conflict is resolved. `rbcop` lints
+  Ruby and reads the nearest `.rubocop.yml`; `rubyfmt` in the `ruby` component still formats.
 - **`tsrs`**: no bundled build links it (the compiler is large and the engine experimental), so
   `[engines.tsrs] enabled = true` needs a build that can download the component; elsewhere it fails the run with
   the same reason as `pyrefly`.
@@ -62,6 +66,7 @@ Three components are not part of a bundled build, and `poly components list` say
 | `php` | mago |
 | `biome` | biome CSS and GraphQL lint |
 | `ruby` | rubyfmt |
+| `rbcop` | rbcop (RuboCop-compatible Ruby lint; `.rubocop.yml`) |
 | `nix` | alejandra |
 | `astgrep` | ast-grep and the built-in rule pack |
 | `misc` | dockerfile, dotenv, hcl, graphql, ini, typst, latex |

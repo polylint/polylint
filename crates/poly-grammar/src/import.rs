@@ -124,6 +124,11 @@ fn extract_libraries(bytes: &[u8], libs: &Path) -> Result<usize, ImportError> {
             .read_to_end(&mut content)
             .map_err(|error| ImportError::Archive(error.to_string()))?;
         write_atomic(&libs.join(&name), &content).map_err(cache_error)?;
+        write_atomic(
+            &libs.join(format!("{name}.sha256")),
+            format!("{}\n", sha256_hex(&content)).as_bytes(),
+        )
+        .map_err(cache_error)?;
         installed += 1;
     }
     Ok(installed)

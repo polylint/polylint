@@ -24,7 +24,7 @@ pub const ENGINE_NAME: &str = "secrets";
 
 /// Folded into the cache key. The two crate versions are the resolved ones in `components-secrets/Cargo.lock`
 /// (`tests/version_audit.rs` fails when they differ); the suffix marks this crate's own mapping logic.
-const VERSION: &str = "kingfisher-scanner-3.0.3+rules-3.2.0+map1";
+const VERSION: &str = "kingfisher-scanner-5.0.1+rules-4.0.1+map1";
 
 const ENABLED_KEY: &str = "enabled";
 

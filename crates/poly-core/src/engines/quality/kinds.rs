@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn table_matches_string_classification_for_every_kind_id() {
         for grammar in ["rust", "python", "go", "javascript", "java", "c"] {
-            let language = tree_sitter_language_pack::get_language(grammar).expect("grammar available");
+            let language = poly_grammar::language(grammar).expect("grammar available");
             let table = KindTable::build(grammar, &language);
             let count = language.node_kind_count();
             assert!(count > 0, "{grammar}: empty kind list would make this test vacuous");

@@ -151,6 +151,7 @@ class GitDependencyTests(unittest.TestCase):
             ROOT / "components" / "Cargo.toml",
             ROOT / "components-pyrefly" / "Cargo.toml",
             ROOT / "components-r" / "Cargo.toml",
+            ROOT / "components-rbcop" / "Cargo.toml",
         ):
             if not manifest.is_file():
                 continue

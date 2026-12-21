@@ -63,12 +63,13 @@ pub struct GrammarStatus {
 /// Where each of `names` stands. Never downloads.
 #[must_use]
 pub fn status(names: &[String]) -> Vec<GrammarStatus> {
-    let downloaded = tree_sitter_language_pack::downloaded_languages();
+    let pack = crate::location::pack().ok();
+    let downloaded = pack.map(|pack| pack.downloaded_languages()).unwrap_or_default();
     names
         .iter()
         .map(|name| GrammarStatus {
             name: name.clone(),
-            state: inspect(name, &downloaded),
+            state: inspect(name, &downloaded, pack),
         })
         .collect()
 }
@@ -90,14 +91,15 @@ pub fn sync(names: &[String], offline: bool) -> Vec<GrammarStatus> {
 }
 
 fn fetch_missing(names: &[String]) -> Result<(), String> {
-    let downloaded = tree_sitter_language_pack::downloaded_languages();
+    let pack = crate::location::pack().map_err(|error| error.to_string())?;
+    let downloaded = pack.downloaded_languages();
     // An online sync also verifies a cache that exists without its manifest or verification
     // marker: the gate fetches the missing metadata, which a read-only offline sync never does.
     let missing: Vec<&str> = names
         .iter()
         .filter(|name| {
             matches!(
-                inspect(name, &downloaded),
+                inspect(name, &downloaded, Some(pack)),
                 GrammarState::Missing | GrammarState::Untrusted(_)
             )
         })
@@ -109,11 +111,14 @@ fn fetch_missing(names: &[String]) -> Result<(), String> {
     crate::prefetch(&missing).map_err(|error| error.to_string())
 }
 
-fn inspect(name: &str, downloaded: &[String]) -> GrammarState {
+fn inspect(name: &str, downloaded: &[String], pack: Option<&tree_sitter_language_pack::Pack>) -> GrammarState {
+    let Some(pack) = pack else {
+        return GrammarState::Unknown;
+    };
     inspect_with(
-        tree_sitter_language_pack::has_language(name),
+        pack.has_language(name),
         downloaded.iter().any(|installed| installed == name),
-        || tree_sitter_language_pack::has_parser(name),
+        || pack.has_parser(name),
         || ensure_trusted(false),
     )
 }
@@ -121,7 +126,7 @@ fn inspect(name: &str, downloaded: &[String]) -> GrammarState {
 /// The state of a grammar from the two facts that need no load (`known`, `cached`) and two probes
 /// called only when the decision reaches them.
 ///
-/// `loadable` answers [`tree_sitter_language_pack::has_parser`], which loads the library it finds,
+/// `loadable` answers [`tree_sitter_language_pack::Pack::has_parser`], which loads the library it finds,
 /// so `trust` must decide first: a cache this release cannot vouch for never reaches the loader.
 fn inspect_with(
     known: bool,

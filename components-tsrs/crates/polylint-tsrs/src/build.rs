@@ -78,7 +78,7 @@ impl ProgramHost {
     ///
     /// # Errors
     /// The diagnostics of a config that cannot be read or parsed; empty when tsrs does not say why, when the config
-    /// has no compiler options or when `executor` did not run the work.
+    /// has no compiler options, when tsrs's context is canceled or when `executor` did not run the work.
     pub fn build(
         &self,
         request: &BuildRequest<'_>,
@@ -119,7 +119,9 @@ impl ProgramHost {
         }
         let create_start = Instant::now();
         let freed_on = executor.cloned();
-        let owner = on(executor, || ProgramOwner::new(options, files, freed_on)).ok_or_else(Vec::new)?;
+        let owner = on(executor, || ProgramOwner::new(options, files, freed_on))
+            .ok_or_else(Vec::new)?
+            .map_err(|_| Vec::new())?;
         let program_creation = create_start.elapsed();
         let bind_start = Instant::now();
         on(executor, || owner.program().bind_source_files()).ok_or_else(Vec::new)?;

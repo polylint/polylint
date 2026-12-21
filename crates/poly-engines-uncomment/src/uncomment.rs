@@ -74,7 +74,7 @@ use poly_engine_api::options::OptionsExt;
 /// Cache-key version: the wrapped crate version plus a marker for this backend's
 /// own mapping logic. Bump whenever `uncomment` is updated OR the diagnostic/edit
 /// mapping below changes (either alters output and must bust the cache).
-const UNCOMMENT_VERSION: &str = "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse1";
+const UNCOMMENT_VERSION: &str = "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse2";
 
 thread_local! {
     /// One `Processor` per rayon worker thread. The processor owns a reusable
@@ -131,12 +131,21 @@ impl Engine for UncommentEngine {
 
         let resolved = resolved_config(cfg);
         // Another linked engine in this lint pass (quality, ast-grep) may already hold the tree (ADR 0057).
+        // uncomment 3.12 resolves its own tree-sitter-language-pack 1.x, whose grammar objects are not
+        // equal to the workspace pack's (2.x); parse with the workspace pack's grammar when it has one so
+        // the shared slot keys identically and the tree is compatible with the other engines.
         let content = &src.content;
+        let grammar = tree_sitter_language_pack::detect_language(&src.path.to_string_lossy());
+        let workspace_language = grammar.and_then(poly_grammar::language);
         let removals = PROCESSOR.with(|processor| {
             processor
                 .borrow_mut()
                 .plan_removals_with(content, &src.path, &resolved, |language, parser| {
-                    poly_grammar::shared_tree(content, language, || parser.parse(content.as_bytes(), None))
+                    let shared_language = workspace_language.as_ref().unwrap_or(language);
+                    if let Some(language) = &workspace_language {
+                        parser.set_language(language).ok()?;
+                    }
+                    poly_grammar::shared_tree(content, shared_language, || parser.parse(content.as_bytes(), None))
                 })
         });
 

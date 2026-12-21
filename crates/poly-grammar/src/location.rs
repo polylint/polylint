@@ -15,10 +15,12 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use tree_sitter_language_pack::PackConfig;
+use tree_sitter_language_pack::{Pack, PackConfig};
 
 /// The pack's environment variable naming the manifest URL.
 const MANIFEST_URL_ENV: &str = "TREE_SITTER_LANGUAGE_PACK_MANIFEST_URL";
+/// The pack's environment variable naming the base cache directory.
+const CACHE_DIR_ENV: &str = "TREE_SITTER_LANGUAGE_PACK_CACHE_DIR";
 /// Where the pack publishes the manifest of a version: its release layout, which a mirror reproduces.
 const UPSTREAM_MANIFEST: &str = "https://github.com/xberg-io/tree-sitter-language-pack/releases/download";
 /// Subdirectory of poly's cache home holding the grammar cache.
@@ -27,33 +29,46 @@ const CACHE_SUBDIR: &str = "grammars";
 /// Why the grammar location could not be set up. Permanent for the process.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("grammar cache unavailable: {0}")]
-pub struct PrepareError(String);
+pub struct PrepareError(pub(crate) String);
+
+static PACK: OnceLock<Result<Pack, PrepareError>> = OnceLock::new();
 
 /// Configure the pack's cache directory and manifest URL from poly's settings. Idempotent: the first call does the
 /// work and every later call returns its outcome.
 ///
-/// Call it before any other thread reads the environment (the lint and format planning pass does): a mirror is
-/// applied by setting the pack's manifest-URL variable, the only way the pack accepts one.
+/// Call it before any other thread reads the environment (the lint and format planning pass does): the cache is
+/// configured through the pack's environment variables so `Pack::new()` (used by its query cache) and our explicit
+/// pack agree, and a mirror is applied through its manifest-URL variable, the only way the pack accepts one.
 ///
 /// # Errors
 ///
 /// When the cache directory cannot be created, resolved or made private to the current user.
 pub fn prepare() -> Result<(), PrepareError> {
-    static PREPARED: OnceLock<Result<(), PrepareError>> = OnceLock::new();
-    PREPARED.get_or_init(apply).clone()
+    pack().map(|_| ())
 }
 
-fn apply() -> Result<(), PrepareError> {
+/// The process-wide configured pack, built once from poly's settings.
+pub(crate) fn pack() -> Result<&'static Pack, PrepareError> {
+    PACK.get_or_init(apply).as_ref().map_err(Clone::clone)
+}
+
+fn apply() -> Result<Pack, PrepareError> {
     let fail = |error: anyhow::Error| PrepareError(format!("{error:#}"));
     let default_base = || poly_cache::cache_home().map(|home| home.join(CACHE_SUBDIR));
     let base = resolve_base(poly_config::network::grammar_cache_dir(), default_base).map_err(fail)?;
     let base = poly_cache::private_root::vet_private_root(&base, "grammar cache", "a cached grammar").map_err(fail)?;
-    configure_pack(&base).map_err(|error| PrepareError(error.to_string()))?;
+    set_cache_dir(&base);
+    let pack = Pack::with_config(PackConfig {
+        cache_dir: Some(base),
+        languages: None,
+        groups: None,
+    })
+    .map_err(|error| PrepareError(error.to_string()))?;
     let mirror = (!poly_config::network::offline())
         .then(poly_config::network::grammar_mirror)
         .flatten();
     if let Some(mirror) = mirror {
-        let libs = tree_sitter_language_pack::cache_dir().map_err(|error| PrepareError(error.to_string()))?;
+        let libs = pack.cache_dir().map_err(|error| PrepareError(error.to_string()))?;
         let version = pack_version(Path::new(&libs))
             .ok_or_else(|| PrepareError(format!("cannot read the pack version from {libs}")))?;
         let url = manifest_url(version, &mirror);
@@ -67,15 +82,7 @@ fn apply() -> Result<(), PrepareError> {
             .map_err(|error| PrepareError(format!("cannot key the grammar manifest: {error}")))?;
         set_manifest_url(&url);
     }
-    Ok(())
-}
-
-fn configure_pack(base: &Path) -> Result<(), tree_sitter_language_pack::Error> {
-    tree_sitter_language_pack::configure(&PackConfig {
-        cache_dir: Some(base.to_owned()),
-        languages: None,
-        groups: None,
-    })
+    Ok(pack)
 }
 
 fn resolve_base(
@@ -121,6 +128,14 @@ fn set_manifest_url(url: &str) {
     // before starting threads for the same reason. The pack reads this variable only when it
     // fetches the manifest.
     unsafe { std::env::set_var(MANIFEST_URL_ENV, url) };
+}
+
+#[allow(unsafe_code)]
+fn set_cache_dir(base: &Path) {
+    // SAFETY: see `set_manifest_url`: this runs once before any threads read the variable. Pointing
+    // the pack's own default cache root at poly's base keeps any `Pack::new()` inside the pack (its
+    // query cache) on poly's cache, and makes the sidecar anchor match our explicitly configured pack.
+    unsafe { std::env::set_var(CACHE_DIR_ENV, base) };
 }
 
 #[cfg(test)]

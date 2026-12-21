@@ -1,0 +1,183 @@
+//! The nearest RuboCop configuration (`.rubocop.yml`) and a digest of the file and its local
+//! `inherit_from` chain, used to salt the rbcop lint cache key.
+//!
+//! rbcop loads the config from a path; the host only needs its path and contents digest so a cache
+//! lookup never loads the engine. The search starts at the linted file's directory and climbs to
+//! the repository root (the first directory holding `.git`), nearest file wins.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// The config file names RuboCop accepts, tried in order within one directory.
+const FILE_NAMES: [&str; 2] = [".rubocop.yml", ".rubocop.yaml"];
+
+/// A RuboCop config file as found on disk.
+#[derive(Debug, Clone)]
+pub struct Found {
+    /// The governing `.rubocop.yml`.
+    pub path: PathBuf,
+    /// A digest of the file and every local file it inherits from.
+    pub digest: String,
+}
+
+type Memo = HashMap<PathBuf, Option<Arc<Found>>>;
+
+fn memo() -> &'static Mutex<Memo> {
+    static MEMO: OnceLock<Mutex<Memo>> = OnceLock::new();
+    MEMO.get_or_init(Mutex::default)
+}
+
+/// Drops every memoised lookup so the next run rereads `.rubocop.yml` from disk.
+pub fn forget() {
+    memo().lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+}
+
+/// The `.rubocop.yml` that governs `path`, if any.
+#[must_use]
+pub fn governing(path: &Path) -> Option<Arc<Found>> {
+    let start = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .to_path_buf();
+    if let Some(hit) = memo()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&start)
+    {
+        return hit.clone();
+    }
+    let found = find(start.as_path()).map(|config| {
+        let mut visited = HashSet::new();
+        let mut hasher = blake3::Hasher::new();
+        digest_config(&config, &mut visited, &mut hasher);
+        Arc::new(Found {
+            path: config,
+            digest: hasher.finalize().to_hex().to_string(),
+        })
+    });
+    memo()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .entry(start)
+        .or_insert(found)
+        .clone()
+}
+
+/// The cache-key salt for linting `path`: a digest of the config that governs it, if any.
+#[must_use]
+pub fn salt(path: &Path) -> Option<String> {
+    governing(path).map(|found| format!("rubocop:{}", found.digest))
+}
+
+fn find(start: &Path) -> Option<PathBuf> {
+    for dir in start.ancestors() {
+        if let Some(candidate) = FILE_NAMES
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|candidate| candidate.is_file())
+        {
+            return Some(candidate);
+        }
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
+    None
+}
+
+fn digest_config(path: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake3::Hasher) {
+    let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if !visited.insert(key) {
+        return;
+    }
+    let bytes = fs::read(path).unwrap_or_default();
+    if let Some(name) = path.file_name() {
+        hasher.update(name.as_encoded_bytes());
+    }
+    hasher.update(&bytes);
+    let text = String::from_utf8_lossy(&bytes);
+    let parent = path.parent().unwrap_or(Path::new("."));
+    let mut in_block = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("inherit_from:") {
+            in_block = rest.trim().is_empty();
+            inherit_values(rest.trim(), parent, visited, hasher);
+            continue;
+        }
+        if in_block {
+            if let Some(item) = trimmed.strip_prefix('-') {
+                inherit_values(item.trim(), parent, visited, hasher);
+            } else if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                in_block = false;
+            }
+        }
+    }
+}
+
+fn inherit_values(value: &str, parent: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake3::Hasher) {
+    let value = value.split(" #").next().unwrap_or(value).trim();
+    if value.is_empty() {
+        return;
+    }
+    if let Some(inner) = value.strip_prefix('[').and_then(|value| value.strip_suffix(']')) {
+        for item in inner.split(',') {
+            inherit_one(item.trim(), parent, visited, hasher);
+        }
+    } else {
+        inherit_one(value, parent, visited, hasher);
+    }
+}
+
+fn inherit_one(raw: &str, parent: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake3::Hasher) {
+    let value = raw.trim_matches(|ch| ch == '\'' || ch == '"').trim();
+    if value.is_empty() || value.starts_with("http://") || value.starts_with("https://") {
+        return;
+    }
+    let candidate = if Path::new(value).is_absolute() {
+        PathBuf::from(value)
+    } else {
+        parent.join(value)
+    };
+    if candidate.is_file() {
+        digest_config(&candidate, visited, hasher);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_nearest_config_governs_and_inherited_files_salt_the_key() {
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".git")).unwrap();
+        fs::create_dir_all(repo.path().join("src")).unwrap();
+        fs::write(repo.path().join(".rubocop.yml"), "inherit_from: .rubocop_todo.yml\n").unwrap();
+        fs::write(
+            repo.path().join(".rubocop_todo.yml"),
+            "Style/StringLiterals:\n  Enabled: false\n",
+        )
+        .unwrap();
+        fs::write(repo.path().join("src/.rubocop.yml"), "AllCops:\n  NewCops: enable\n").unwrap();
+        forget();
+
+        let near = governing(&repo.path().join("src/a.rb")).expect("nested config");
+        assert_eq!(near.path, repo.path().join("src/.rubocop.yml"));
+        let root = governing(&repo.path().join("a.rb")).expect("root config");
+        assert_eq!(root.path, repo.path().join(".rubocop.yml"));
+        let before = root.digest.clone();
+        fs::write(
+            repo.path().join(".rubocop_todo.yml"),
+            "Style/StringLiterals:\n  Enabled: true\n",
+        )
+        .unwrap();
+        forget();
+        let after = governing(&repo.path().join("a.rb")).expect("root config again");
+        assert_ne!(before, after.digest, "editing an inherited config changes the salt");
+        assert!(salt(&repo.path().join("src/a.rb")).unwrap().starts_with("rubocop:"));
+    }
+}

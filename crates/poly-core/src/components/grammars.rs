@@ -29,7 +29,7 @@ pub fn needed_grammar_names(
             Language::Other(name) => Some(name),
             _ => None,
         })
-        .filter(|name| tree_sitter_language_pack::has_language(name))
+        .filter(|name| poly_grammar::has_language(name))
         .collect();
     Ok(names.into_iter().collect())
 }

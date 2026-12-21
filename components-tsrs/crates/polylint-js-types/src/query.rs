@@ -223,10 +223,10 @@ pub(crate) fn unresolved_modules(checker: &mut Checker, program: &Program, file:
     };
     let mut unresolved = 0_u32;
     for (key, module) in resolutions {
-        if module.is_resolved() || tspath::is_external_module_name_relative(key.name) {
+        if module.is_resolved() || tspath::is_external_module_name_relative(key.name()) {
             continue;
         }
-        if checker.try_find_ambient_module_exported(key.name).is_none() {
+        if checker.try_find_ambient_module_exported(key.name()).is_none() {
             unresolved = unresolved.saturating_add(1);
         }
     }

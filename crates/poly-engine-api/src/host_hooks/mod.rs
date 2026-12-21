@@ -39,6 +39,7 @@ pub mod oxfmt_native;
 pub mod oxfmt_scope;
 pub mod oxlintrc;
 pub mod path_ignore;
+pub mod rubocop_config;
 pub mod ruff_context;
 pub mod ruff_target;
 pub mod selene_config;
@@ -82,6 +83,9 @@ pub enum HostHook {
     StyluaConfig,
     /// Lint results follow the nearest `selene.toml` ([`selene_config`]): the `selene` engine.
     SeleneConfig,
+    /// Lint results follow the nearest `.rubocop.yml` and its local `inherit_from` chain
+    /// ([`rubocop_config`]): the `rbcop` engine.
+    RubocopConfig,
 }
 
 /// Inputs shared by every file of a run (see [`Engine::run_context`](crate::engine::Engine::run_context)).
@@ -153,6 +157,7 @@ pub fn forget_run_memos() {
     go_mod::forget();
     ruff_context::forget_package_roots();
     ruff_target::forget_targets();
+    rubocop_config::forget();
     let registered = registered()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -181,7 +186,9 @@ pub fn file_context(hook: HostHook, path: &Path, cfg: &EngineConfig) -> Option<S
         HostHook::OxfmtScope | HostHook::Editorconfig | HostHook::GoMod | HostHook::StyluaConfig => {
             format_input_salt(hook, path, cfg)
         }
-        HostHook::JsonSchema | HostHook::GoModLint | HostHook::SeleneConfig => lint_input_salt(hook, path, cfg),
+        HostHook::JsonSchema | HostHook::GoModLint | HostHook::SeleneConfig | HostHook::RubocopConfig => {
+            lint_input_salt(hook, path, cfg)
+        }
         HostHook::Oxc => match (lint_input_salt(hook, path, cfg), format_input_salt(hook, path, cfg)) {
             (None, None) => None,
             (lint, format) => Some(format!("{}|{}", lint.unwrap_or_default(), format.unwrap_or_default())),
@@ -206,6 +213,7 @@ pub fn lint_input_salt(hook: HostHook, path: &Path, cfg: &EngineConfig) -> Optio
         HostHook::JsonSchema => jsonschema_source::salt(cfg, path),
         HostHook::GoModLint => go_mod::lint_salt(path),
         HostHook::SeleneConfig => selene_config::salt(path),
+        HostHook::RubocopConfig => rubocop_config::salt(path),
         HostHook::None
         | HostHook::OxfmtScope
         | HostHook::RuffContext
@@ -235,7 +243,8 @@ pub fn format_input_salt(hook: HostHook, path: &Path, cfg: &EngineConfig) -> Opt
         | HostHook::RuffContext
         | HostHook::JsonSchema
         | HostHook::GoModLint
-        | HostHook::SeleneConfig => None,
+        | HostHook::SeleneConfig
+        | HostHook::RubocopConfig => None,
     }
 }
 
@@ -266,7 +275,8 @@ pub fn format_config<'a>(
         | HostHook::RuffContext
         | HostHook::JsonSchema
         | HostHook::GoModLint
-        | HostHook::SeleneConfig => Cow::Borrowed(cfg),
+        | HostHook::SeleneConfig
+        | HostHook::RubocopConfig => Cow::Borrowed(cfg),
     }
 }
 

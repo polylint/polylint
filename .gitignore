@@ -67,6 +67,7 @@ node_modules/
 .alef/
 /components-pyrefly/target
 /components-r/target
+/components-rbcop/target
 /components-secrets/target
 /components-tsrs/target
 /components/target

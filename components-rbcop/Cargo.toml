@@ -1,0 +1,37 @@
+# The rbcop engine family, in a cargo workspace of its own. rbcop pins its patched Prism fork
+# (`rbcop-ruby-prism` + `ruby-prism-sys 1.9.0`, `links = "prism"`), while rubyfmt links upstream
+# `ruby-prism-sys 2.x`; Cargo allows one `links = "prism"` crate per lockfile, so rbcop cannot share
+# the `components/` workspace or a component cdylib with rubyfmt. alef builds the component from
+# here (`source_manifest` / `producer_dir` in the root alef.toml).
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.38.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+authors = ["Na'aman Hirschfeld <nhirschfeld@gmail.com>"]
+repository = "https://github.com/polylint/polylint"
+documentation = "https://github.com/polylint/polylint"
+
+[workspace.dependencies]
+anyhow = "1"
+insta = "1"
+poly-component-host = { path = "../crates/poly-component-host" }
+poly-component-index = { path = "../crates/poly-component-index" }
+poly-component-protocol = { path = "../crates/poly-component-protocol" }
+poly-engine-api = { path = "../crates/poly-engine-api" }
+poly-engines = { path = "../crates/poly-engines", default-features = false }
+poly-engines-rbcop = { path = "crates/poly-engines-rbcop" }
+# Exact pin: upstream asks hosts to pin a 0.x release, and its Prism fork is part of the ABI.
+rbcop = "=0.4.0"
+serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3"
+toml = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

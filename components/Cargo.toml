@@ -17,16 +17,16 @@ documentation = "https://github.com/polylint/polylint"
 [workspace.dependencies]
 adrlint = { version = "=0.5.4", default-features = false }
 anyhow = "1"
-biome_analyze = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736" }
-biome_css_analyze = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736" }
-biome_css_parser = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736" }
-biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736" }
-biome_graphql_analyze = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736" }
-biome_graphql_parser = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736" }
-biome_languages = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736", features = [
+biome_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_css_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_css_parser = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_graphql_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_graphql_parser = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_languages = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87", features = [
   "lang_css",
 ] }
-biome_rowan = { git = "https://github.com/biomejs/biome", rev = "ec3b4b25eea29634fdab941b27baf4d8c85d8736" }
+biome_rowan = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
 insta = "1"
 malva = "0.16"
 markup_fmt = "0.28"
@@ -56,7 +56,7 @@ poly-engines-biome = { path = "crates/poly-engines-biome" }
 poly-engines-ruby = { path = "crates/poly-engines-ruby" }
 poly-engines-web = { path = "crates/poly-engines-web" }
 regex = "1"
-rubyfmt = { git = "https://github.com/fables-tales/rubyfmt", rev = "eb5363ac922214bd79b1e4d146b1bd2097f3e168", default-features = false }
+rubyfmt = { git = "https://github.com/fables-tales/rubyfmt", rev = "d2bcac513c36062313312a6c841e5114e39d2b30", default-features = false }
 rumdl_lib = { package = "polylint-rumdl", version = "=0.3.10", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

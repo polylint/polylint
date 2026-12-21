@@ -59,7 +59,7 @@ impl<'h> ModuleResolver<'h> {
             .ok()?;
         resolved.is_resolved().then(|| ResolvedModule {
             file_name: resolved.resolved_file_name.to_owned(),
-            extension: resolved.extension.to_owned(),
+            extension: resolved.extension().to_owned(),
             external_library: resolved.is_external_library_import,
         })
     }

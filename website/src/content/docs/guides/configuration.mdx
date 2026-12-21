@@ -323,6 +323,13 @@ formatters, so `[engines.alejandra]` and `[engines.rubyfmt]` declare no keys of 
 tables accept only the keys every language engine's table does — `enabled`, plus `indent_width` and
 `rules`, which these two ignore — and anything else is reported as `unknown-config-key`.
 
+Ruby linting with `rbcop` reads the nearest `.rubocop.yml` above each file (and its local
+`inherit_from` chain), honours `AllCops: Exclude`, and takes no options from `poly.toml`; its
+`[engines.rbcop]` table accepts only `enabled`. Config entries rbcop can only partially honour
+(such as `require:`-loaded cops, ERB, or remote `inherit_from`) are reported as `config-warning`
+diagnostics while linting continues. Editing the config invalidates the cached lint results through
+the `HostHook::RubocopConfig` cache salt.
+
 ## Turning one engine off
 
 Every engine table accepts `enabled`, whether or not the backend it configures reads the key
