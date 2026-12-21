@@ -173,20 +173,20 @@ fn engine_versions_track_cargo_lock() {
     }
 }
 
-/// ruff_db and ty are compiled against salsa 0.28.5's macro expansion: 0.28.7 renamed `lru` to
-/// `eviction_capacity` and passes four arguments to a cycle initializer, which neither release
-/// accepts. Both macro crates are caret dependencies of `salsa`, so an ordinary `cargo update`
-/// can move them past the workspace pins; this fails the build when it does.
+/// ruff_db and ty are compiled against one salsa macro expansion: salsa 0.28.7 renamed `lru` to
+/// `eviction_capacity` and passes four arguments to a cycle initializer, which older ruff and ty
+/// releases do not accept, and ruff 0.17.8 / ty 0.0.25 are built for salsa 0.29. Both macro crates
+/// are caret dependencies of `salsa`, so an ordinary `cargo update` can move them off the workspace
+/// pin; this fails the build when it does.
 #[test]
 fn salsa_macro_crates_stay_at_the_pinned_version() {
     let lock = parse_cargo_lock();
     for crate_name in ["salsa-macros", "salsa-macro-rules"] {
         assert_eq!(
             lock.get(crate_name).map(String::as_str),
-            Some("0.28.7"),
-            "crate `{crate_name}` must resolve to 0.28.7 in Cargo.lock, not {}: ruff 0.17.7 and ty 0.0.24 \
-             do not compile against salsa's 0.28.7 macro change (`lru` renamed to `eviction_capacity`, \
-             four-argument cycle initializers).",
+            Some("0.29.0"),
+            "crate `{crate_name}` must resolve to 0.29.0 in Cargo.lock, not {}: ruff 0.17.8 and ty 0.0.25 \
+             compile against salsa 0.29's macro expansion only.",
             lock.get(crate_name).map_or("a missing entry", String::as_str),
         );
     }

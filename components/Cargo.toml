@@ -17,16 +17,16 @@ documentation = "https://github.com/polylint/polylint"
 [workspace.dependencies]
 adrlint = { version = "=0.5.4", default-features = false }
 anyhow = "1"
-biome_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_css_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_css_parser = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_graphql_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_graphql_parser = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_languages = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87", features = [
+biome_analyze = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_css_analyze = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_css_parser = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_graphql_analyze = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_graphql_parser = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_languages = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88", features = [
   "lang_css",
 ] }
-biome_rowan = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_rowan = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
 insta = "1"
 malva = "0.16"
 markup_fmt = "0.28"
@@ -57,11 +57,11 @@ poly-engines-ruby = { path = "crates/poly-engines-ruby" }
 poly-engines-web = { path = "crates/poly-engines-web" }
 regex = "1"
 rubyfmt = { git = "https://github.com/fables-tales/rubyfmt", rev = "d2bcac513c36062313312a6c841e5114e39d2b30", default-features = false }
-rumdl_lib = { package = "polylint-rumdl", version = "=0.3.10", default-features = false }
+rumdl_lib = { package = "polylint-rumdl", version = "=0.4.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
-skif = { version = "0.9.3", default-features = false, features = ["manifest", "js-analysis", "fix"] }
+skif = { version = "0.9.5", default-features = false, features = ["manifest", "js-analysis", "fix"] }
 sort-package-json = "1.0.0"
 taplo = "0.14"
 tempfile = "3"
@@ -80,10 +80,11 @@ debug = "line-tables-only"
 strip = false
 
 [patch.crates-io]
-# One copy of every oxc crate a registry dependency pulls in: `oxc_formatter_yaml`/`toml` reach
-# `oxc_allocator` through their parsers, and skif's `skif-js-syntax` takes the parser, semantic and AST
-# crates at `^0.161`. Each resolves to the same git copy as the rest of the oxc crates so the web family has
-# one `Allocator`, one `Span` and one AST. ADR 0044.
+# One copy of every oxc crate this workspace names: `oxc_formatter_yaml`/`toml` reach `oxc_allocator` through
+# their parsers, and `polylint-rumdl` and skif's `skif-js-syntax` take the oxc parser, semantic and AST crates
+# from the registry at `^0.163`. Each resolves to the same git copy as the rest of the oxc crates so the web
+# family has one `Allocator`, one `Span` and one AST. `adrlint` 0.5.4 still requires `polylint-rumdl` 0.3.x,
+# whose oxc 0.161 registry copy stays in the lock until adrlint releases against 0.4. ADR 0044.
 oxc_allocator = { git = "https://github.com/oxc-project/oxc", rev = "826a5bc8c98bcec78ce94fc22c4cd937bf3726ca" }
 oxc_ast = { git = "https://github.com/oxc-project/oxc", rev = "826a5bc8c98bcec78ce94fc22c4cd937bf3726ca" }
 oxc_ast_macros = { git = "https://github.com/oxc-project/oxc", rev = "826a5bc8c98bcec78ce94fc22c4cd937bf3726ca" }

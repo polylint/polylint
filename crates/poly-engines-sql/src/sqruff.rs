@@ -78,7 +78,7 @@ pub struct SqruffEngine;
 /// `+indent-width` marks `indent_width` being forwarded as sqruff's `tab_space_size`.
 ///
 /// `+cp02-off` marks identifier capitalisation (`CP02`) being off unless asked for.
-const SQRUFF_VERSION: &str = "0.44.0+rule-configs-3-presentation-fmt+cp02-off+indent-width";
+const SQRUFF_VERSION: &str = "0.45.0+rule-configs-3-presentation-fmt+cp02-off+indent-width";
 
 /// Rules that are off unless the user selects them.
 ///

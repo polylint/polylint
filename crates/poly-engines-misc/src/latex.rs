@@ -27,7 +27,7 @@ use tex_fmt::format::format_file;
 
 /// Cache-key version: the `tex-fmt` crate version plus a marker for this backend's option
 /// mapping. Bump when the crate is updated or the mapping changes.
-const LATEX_VERSION: &str = "tex-fmt-0.5.8+fmt1";
+const LATEX_VERSION: &str = "tex-fmt-0.6.0+fmt1";
 
 /// Largest indent width handed to tex-fmt, whose indent arithmetic is `i8`-based.
 const MAX_TAB_SIZE: u8 = 16;
@@ -68,11 +68,13 @@ impl Engine for LatexEngine {
     }
 
     fn format(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<FormatOutput> {
-        let args = Args::from(OptionArgs {
+        let mut options = OptionArgs {
             wraplen: Some(cfg.globals.line_length),
             tabsize: Some(u8::try_from(cfg.indent_width).unwrap_or(MAX_TAB_SIZE).min(MAX_TAB_SIZE)),
             ..OptionArgs::default()
-        });
+        };
+        options.merge(OptionArgs::defaults());
+        let args = Args::from(options);
 
         let mut logs = Vec::new();
         let formatted = format_file(&src.content, Path::new(&src.path), &args, &mut logs);

@@ -2,7 +2,7 @@
 # crates and the standalone Rust host module and nothing else. Regenerate with `mise run components:generate`.
 
 [workspace]
-alef_version = "0.135.23"
+alef_version = "0.135.24"
 
 [[crates]]
 name = "poly-engines"

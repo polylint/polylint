@@ -30,7 +30,7 @@ use super::system::OverlaySystem;
 #[derive(Clone)]
 pub(super) struct TyDb {
     storage: salsa::Storage<Self>,
-    files: Files,
+    files: Arc<Files>,
     system: OverlaySystem,
     vendored: VendoredFileSystem,
     rule_selection: Arc<RuleSelection>,
@@ -46,7 +46,7 @@ impl TyDb {
         let program_settings = ProgramSettings::empty(&vendored);
         Self {
             storage: salsa::Storage::new(None),
-            files: Files::default(),
+            files: Arc::default(),
             system,
             vendored,
             rule_selection: Arc::new(RuleSelection::from_registry(default_lint_registry())),

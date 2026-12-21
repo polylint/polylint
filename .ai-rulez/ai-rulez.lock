@@ -2,9 +2,9 @@
 # Refresh it with `ai-rulez lock`; `ai-rulez generate --locked` fails when it is stale.
 
 version = 1
-ai_rulez_version = '5.16.0'
+ai_rulez_version = '5.18.0'
 scope = 'all'
-tree = 'sha256:0c93757062979cc7cb41109d315d94104c79fdac9fc0a35a1416f9d009ecfbdb'
+tree = 'sha256:53bb4aaad8bc415a9a64eaae9b6e18aea636a7d668809ec677679fa78e191d48'
 
 [[served]]
 name = 'adr-workflow'
@@ -100,7 +100,7 @@ digest = 'sha256:f406604437e2998fc756a0a5b6a08cd832b871c188f76ee5ecbfef33184e965
 kind = 'agent'
 id = 'backend-author'
 path = 'agents/backend-author.md'
-digest = 'sha256:73b528b24ec332ac7a84efb005a8fda9353b87d7321441af0b5b767e06bb09ea'
+digest = 'sha256:11d61deb1692d9b2b2318f3789a9a8e31c1d0e146316473a1879d0ba33047012'
 
 [[item]]
 kind = 'agent'
@@ -118,13 +118,13 @@ digest = 'sha256:cce650aeeb6442614a1867d6f4e64adb1a4181276c70d4d6b71ef5431f952d1
 kind = 'context'
 id = 'code-style'
 path = 'context/code-style.md'
-digest = 'sha256:8015f801079f39f9b3281be7334edccec904d39f2cc44cddd4cb981b486cf8aa'
+digest = 'sha256:c64b73311d9b99530adcc1f278e769751ae3932439253b42b8eb2aa8f52e87fe'
 
 [[item]]
 kind = 'context'
 id = 'crate-layout'
 path = 'context/crate-layout.md'
-digest = 'sha256:f299fbca5a30c90594c25e2ca77cc70da4bc968ebdf626253803fc58d6ff2cf6'
+digest = 'sha256:31eae91f4892bb2e22a93f8256da13e116eaf9f0adba1cb2c08d9ff089db0ad7'
 
 [[item]]
 kind = 'context'

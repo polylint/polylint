@@ -38,7 +38,7 @@ pub use resident::TypePrograms;
 pub use session::{PendingTypes, TypeBudget};
 
 /// The engine and version recorded in [`TypeFacts::engine`].
-pub const ENGINE: &str = "tsrs 7.1.0-rc.4";
+pub const ENGINE: &str = "tsrs 7.1.0";
 
 /// A package whose judged files the analysis covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
