@@ -3383,7 +3383,6 @@ dependencies = [
  "serde_json",
  "toml",
  "tracing",
- "tree-sitter-language-pack 2.2.0",
 ]
 
 [[package]]
