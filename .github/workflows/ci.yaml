@@ -81,15 +81,6 @@ jobs:
             components-rbcop
             components-secrets
             components-tsrs
-      - name: Install libclang for rbcop (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev clang
-      - name: Install libclang for rbcop (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          choco install llvm --no-progress -y
-          printf '%s\n' 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
       - run: cargo clippy --workspace --exclude conformance --all-targets -- -D warnings
       - uses: xberg-io/actions/setup-mise@v1
       - name: clippy (components workspace)
@@ -579,14 +570,6 @@ jobs:
       - uses: xberg-io/actions/setup-mise@v1
         with:
           tools: github:xberg-io/alef
-      - name: Install libclang for rbcop (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev clang
-      - name: Install libclang for rbcop (Windows)
-        if: runner.os == 'Windows'
-        run: |
-          choco install llvm --no-progress -y
-          printf '%s\n' 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
       - name: Engine tests (Ruby lint fixtures, config handling, version audit)
         run: |
           set -euo pipefail

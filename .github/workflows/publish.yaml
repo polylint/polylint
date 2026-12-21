@@ -572,13 +572,6 @@ jobs:
         with:
           tools: github:xberg-io/alef go github:CycloneDX/cyclonedx-rust-cargo github:CycloneDX/cyclonedx-gomod
 
-      - name: Install libclang for rbcop (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          choco install llvm --no-progress -y
-          printf '%s\n' 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
-
       - name: Download the previous component lock
         uses: actions/download-artifact@v8
         with:

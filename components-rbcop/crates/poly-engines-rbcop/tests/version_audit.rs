@@ -10,13 +10,13 @@ fn locked_version() -> String {
     for line in text.lines() {
         if line == "[[package]]" {
             in_package = false;
-        } else if line == "name = \"rbcop\"" {
+        } else if line == "name = \"polylint-rbcop\"" {
             in_package = true;
         } else if in_package && let Some(version) = line.strip_prefix("version = \"") {
             return version.trim_end_matches('"').to_owned();
         }
     }
-    panic!("rbcop not found in Cargo.lock");
+    panic!("polylint-rbcop not found in Cargo.lock");
 }
 
 #[test]

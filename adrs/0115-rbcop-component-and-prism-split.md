@@ -7,34 +7,37 @@
 ## Context
 
 Ruby files were formatted by `rubyfmt` in the `ruby` component and had no in-process linter; `rbcop`
-was an opt-in catalog recipe that downloaded a binary and parsed RuboCop JSON. rbcop 0.4.0 is now a
-crates.io library (`rbcop::{Config, lint, autocorrect}`), but it pins a vendored patched Prism 1.9
-fork (`rbcop-ruby-prism` + `ruby-prism-sys 1.9.0`, `links = "prism"`). `rubyfmt` links upstream
-`ruby-prism-sys 2.x` with the same `links = "prism"` key, so Cargo rejects a lockfile containing both
-and one cdylib cannot load both Prism copies. `ruby-prism-sys` 1.9.0 also runs bindgen, requiring
-libclang at build time.
+was an opt-in catalog recipe that downloaded a binary and parsed RuboCop JSON. rbcop is a crates.io
+library (`rbcop::{Config, lint, autocorrect}`). Its 0.4.0 release pins a vendored patched Prism 1.9
+fork (`ruby-prism-sys 1.9.0`, `links = "prism"`), while `rubyfmt` links upstream `ruby-prism-sys 2.x`
+with the same `links = "prism"` key, so Cargo rejects a lockfile containing both and one cdylib
+cannot load both Prism copies; 1.9.0 also runs bindgen, requiring libclang at build time. 0.4.0's
+library API exposes neither per-offense edits with safe/unsafe applicability, nor a cop listing, nor
+per-file warnings.
 
 ## Decision
 
 - **Separate component workspace.** `components-rbcop/` holds `poly-engines-rbcop` and its alef
-  producer, with `rbcop = "=0.4.0"`. It is a registry dependency, but the Prism link conflict puts it
-  in a workspace of its own like `r`, `secrets`, `pyrefly` and `tsrs`. The component is named `rbcop`,
-  on by default, download-only, and serves `RbcopEngine` for Ruby (`name = "rbcop"`, lint-only).
+  producer. It depends on `polylint-rbcop` (package name; the library is still `rbcop`), Polylint's
+  published fork of rbcop that carries the library API and Prism 2.x until upstream releases them.
+  The component is named `rbcop`, on by default, download-only, and serves `RbcopEngine` for Ruby.
+  The workspace stays separate from `components/` until the lockfile merge is done and verified.
 - **Config and cache.** The engine reads the nearest `.rubocop.yml` with local `inherit_from`
   entries; a new `HostHook::RubocopConfig` salts the cache key with the config chain digest.
   `AllCops: Exclude` is honoured before linting. No options are read from `poly.toml`.
 - **No catalog recipe.** The rbcop overlay entry is removed; `[tools.rbcop]` is no longer a recipe.
-- **Upstream blockers tracked.** costajohnt/rbcop#857 asks for public per-offense edits and safe/unsafe
-  applicability (autofix stays off until then); costajohnt/rbcop#858 asks for the Prism 2.x move that
-  would drop libclang and allow merging into the `ruby` family. Tracking issues live in this repo.
-- **Build requirement.** The component builder/CI/release targets need libclang for bindgen until
-  #858 lands.
+- **Fixes and warnings.** Linting records each offense's correction (`Config::record_edits`) and the
+  engine reports it as a fix: safe when `-a` applies it, unsafe when only `-A` does. A file whose
+  bytes differ from the text rbcop inspected (CRLF, invalid UTF-8) is reported without fixes. Config
+  warnings (`config-warning`) and per-file warnings (`file-warning`) are warning diagnostics. The
+  engine lists its cops as a `RuleCatalog`; that facet is not carried over the component wire.
+- **Prism 2.x.** `ruby-prism-sys` 2.x needs no libclang at build time, so rbcop's builds need none.
 
 ## Consequences
 
 - Ruby linting needs no `rbcop` binary or Ruby runtime; `poly fmt` still uses rubyfmt in `ruby`.
 - `rbcop` and `ruby` are both in the `ruby` preset and both default-on; a bundled binary links only
   `ruby` (rubyfmt) and embeds no component lock, so Ruby linting is unavailable in that build (missing
-  `rbcop`) and needs a core build until #858 merges the component into `ruby`.
-- `poly lint --fix` does not yet apply rbcop corrections (upstream API gap).
-- The component is download-only and requires libclang at build/CI time until upstream Prism 2.x lands.
+  `rbcop`) until the component is merged into `ruby`.
+- `poly lint --fix` applies rbcop's safe corrections, and its unsafe ones with unsafe fixes enabled.
+- `polylint-rbcop` is a fork: once upstream releases the same API the dependency returns to `rbcop`.

@@ -2193,10 +2193,10 @@
           "capabilities": {
             "lint": true,
             "format": false,
-            "fix": false,
+            "fix": true,
             "project": false
           },
-          "version": "rbcop-0.4.0+lint2",
+          "version": "rbcop-0.4.1+lint3",
           "option_keys": [
             {
               "table": "Lint",
