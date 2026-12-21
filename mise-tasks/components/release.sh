@@ -97,7 +97,7 @@ pinned_alef_version() {
 }
 
 # Tool pins: version and per-architecture sha256 of every binary the release containers run.
-ALEF_PIN_VERSION="0.135.23"
+ALEF_PIN_VERSION="0.135.24"
 MISE_PIN_VERSION="2026.10.24"
 JQ_VERSION="1.8.2"
 RUSTUP_VERSION="1.29.3"

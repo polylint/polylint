@@ -17,16 +17,16 @@ documentation = "https://github.com/polylint/polylint"
 [workspace.dependencies]
 adrlint = { version = "=0.5.4", default-features = false }
 anyhow = "1"
-biome_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_css_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_css_parser = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_graphql_analyze = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_graphql_parser = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
-biome_languages = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87", features = [
+biome_analyze = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_css_analyze = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_css_parser = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_diagnostics = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_graphql_analyze = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_graphql_parser = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
+biome_languages = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88", features = [
   "lang_css",
 ] }
-biome_rowan = { git = "https://github.com/biomejs/biome", rev = "41ae46b4dca77190f445d3eeffa469d687ddfb87" }
+biome_rowan = { git = "https://github.com/biomejs/biome", rev = "5aa48594520558a2d96cbf10a1795e0131bc2d88" }
 insta = "1"
 malva = "0.16"
 markup_fmt = "0.28"
@@ -61,7 +61,7 @@ rumdl_lib = { package = "polylint-rumdl", version = "=0.3.10", default-features 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_yaml = "0.9"
-skif = { version = "0.9.3", default-features = false, features = ["manifest", "js-analysis", "fix"] }
+skif = { version = "0.9.4", default-features = false, features = ["manifest", "js-analysis", "fix"] }
 sort-package-json = "1.0.0"
 taplo = "0.14"
 tempfile = "3"

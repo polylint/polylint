@@ -197,7 +197,6 @@ const ABSENT_BY_DESIGN: &[&str] = &[
     "node_modules/typescript/package.json",
     "pnpm-workspace.yaml",
     "rush.json",
-    "server.js",
     "skif.toml",
     "src/generated",
     "src/generated/api",

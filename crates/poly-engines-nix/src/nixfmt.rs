@@ -18,6 +18,7 @@
 //! here would both misreport the tool and collide with that tool. The Rust type
 //! keeps its historical name. Asserted in `tests/engine_identity.rs`.
 
+use alejandra::config::Config;
 use alejandra::format::{Status, in_memory};
 
 use poly_engine_api::config::EngineConfig;
@@ -29,7 +30,7 @@ pub struct NixFmtEngine;
 
 /// alejandra crate version; folded into the cache key so upgrades invalidate
 /// any stale cached output.
-const VERSION: &str = "3.1.0";
+const VERSION: &str = "6.1.0";
 
 /// Languages handled by this backend.
 pub static LANGUAGES: &[Language] = &[Language::Nix];
@@ -75,7 +76,11 @@ impl Engine for NixFmtEngine {
     /// when the output equals the input (already formatted) and when the input
     /// cannot be parsed, so unparsable Nix is never corrupted.
     fn format(&self, src: &SourceFile, _cfg: &EngineConfig) -> anyhow::Result<FormatOutput> {
-        let (status, after) = in_memory(src.path.to_string_lossy().into_owned(), src.content.to_string());
+        let (status, after) = in_memory(
+            src.path.to_string_lossy().into_owned(),
+            src.content.to_string(),
+            Config::default(),
+        );
         match status {
             Status::Error(_) => Ok(FormatOutput::Unchanged),
             Status::Changed(false) => Ok(FormatOutput::Unchanged),

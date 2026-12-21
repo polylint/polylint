@@ -602,7 +602,7 @@
             "fix": false,
             "project": true
           },
-          "version": "skif-0.9.3+poly7",
+          "version": "skif-0.9.4+poly7",
           "option_keys": [
             {
               "table": "Lint",
@@ -943,7 +943,7 @@
             "fix": false,
             "project": true
           },
-          "version": "ty-0.0.24+proj1",
+          "version": "ty-0.0.25+proj1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1016,7 +1016,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ruff-0.17.7+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1+codeid1",
+          "version": "ruff-0.17.8+pkgroot+plugins+isort+e501+tgtsrc+ignore-b008+rules-v3+advisory-sev1+fmtopts2+plugopts2+isort3+pylint2+impconv1+defignore2+unsafefix1+plugopts3+fmtopts3+tgtdisc1+codeid1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1701,7 +1701,7 @@
             "fix": false,
             "project": false
           },
-          "version": "kingfisher-scanner-5.0.1+rules-4.0.1+map1",
+          "version": "kingfisher-scanner-5.0.2+rules-4.0.2+map1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1771,7 +1771,7 @@
             "fix": false,
             "project": true
           },
-          "version": "tsrs-7.1.0-rc.4+proj7",
+          "version": "tsrs-7.1.0+proj7",
           "option_keys": [
             {
               "table": "Lint",
@@ -1869,7 +1869,7 @@
             "fix": false,
             "project": false
           },
-          "version": "0.44.0+rule-configs-3-presentation-fmt+cp02-off+indent-width",
+          "version": "0.45.0+rule-configs-3-presentation-fmt+cp02-off+indent-width",
           "option_keys": [
             {
               "table": "Lint",
@@ -1954,7 +1954,7 @@
             "fix": true,
             "project": false
           },
-          "version": "mago-1.66.3+advisory-sev1+filename+fmt-fields",
+          "version": "mago-1.68.0+advisory-sev1+filename+fmt-fields",
           "option_keys": [
             {
               "table": "Lint",
@@ -2027,7 +2027,7 @@
             "fix": false,
             "project": false
           },
-          "version": "biome_css_analyze+rev:41ae46b+lint-v1+iehack-skip",
+          "version": "biome_css_analyze+rev:5aa4859+lint-v1+iehack-skip",
           "option_keys": [
             {
               "table": "Lint",
@@ -2077,7 +2077,7 @@
             "fix": false,
             "project": false
           },
-          "version": "biome_graphql_analyze+rev:41ae46b+lint-v1",
+          "version": "biome_graphql_analyze+rev:5aa4859+lint-v1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2343,7 +2343,7 @@
             "fix": true,
             "project": false
           },
-          "version": "jarl-git:2a45720+air-9b7627a+ark-d2d011b+map-1",
+          "version": "jarl-git:0bc8fd2+air-9b7627a+ark-d2d011b+map-1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2411,7 +2411,7 @@
             "fix": false,
             "project": false
           },
-          "version": "3.1.0",
+          "version": "6.1.0",
           "option_keys": [
             {
               "table": "Lint",
@@ -2776,7 +2776,7 @@
             "fix": false,
             "project": false
           },
-          "version": "jsonschema-0.66.1+granit-parser-3.1.0+spans2",
+          "version": "jsonschema-0.67.0+granit-parser-3.1.1+spans2",
           "option_keys": [
             {
               "table": "Lint",
@@ -2929,7 +2929,7 @@
             "fix": false,
             "project": false
           },
-          "version": "selene-lib-0.33.0+full_moon3.1.0+lint1",
+          "version": "selene-lib-0.33.0+full_moon3.2.0+lint1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2996,7 +2996,7 @@
             "fix": false,
             "project": false
           },
-          "version": "stylua-2.7.0+full_moon3.1.0+fmt1",
+          "version": "stylua-2.7.0+full_moon3.2.0+fmt1",
           "option_keys": [
             {
               "table": "Lint",
@@ -3313,7 +3313,7 @@
             "fix": false,
             "project": false
           },
-          "version": "tex-fmt-0.5.8+fmt1",
+          "version": "tex-fmt-0.6.0+fmt1",
           "option_keys": [
             {
               "table": "Lint",
