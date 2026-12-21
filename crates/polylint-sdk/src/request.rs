@@ -41,7 +41,8 @@ impl RunSpec {
 ///
 /// `LintRequest::new(["src", "tests"])` lints the named paths, relative to the linter's root or
 /// failing with [`Error::Paths`](crate::Error::Paths); `paths` left empty means the whole root, as
-/// `poly lint` with no arguments does.
+/// `poly lint` with no arguments does. A path that resolves outside the root (absolute, `..` or a
+/// symlink out of it) fails with [`Error::OutsideRoot`](crate::Error::OutsideRoot).
 #[derive(Debug, Clone, Default)]
 #[must_use = "a request does nothing until it is passed to Linter::lint"]
 pub struct LintRequest {

@@ -78,6 +78,7 @@ therefore the stable *embedding* API now, with publication deferred to a follow-
   | `InvalidRequest` | the facade's own check for a request that cannot run: today `only` combined with `skip`, which the CLI also refuses |
   | `Config` | a config the facade loads itself that fails for any non-I/O reason, or a `toml::de::Error` anywhere in a run's chain |
   | `Paths` | the facade's own check that every named path exists — the request's explicit config file included |
+  | `OutsideRoot` | the facade's own check that every named path's canonical form stays under the request's root — absolute, `..` or a symlink out of it; run after the existence check and not applied to the explicit config file |
   | `Component { id }` | a blocking entry in the finished run's `ComponentsReport` |
   | `Engine { engine, path }` | `poly_core::UnknownEngine` in a run's chain |
   | `Io` | a `std::io::Error` in a config load's or a run's chain, kept as the `source` |

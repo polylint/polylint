@@ -48,6 +48,7 @@ preserved a cause:
 | `InvalidRequest` | a request that sets both `only` and `skip` |
 | `Config` | a config the facade loads (the explicit file, or the one the root resolves) that fails for a non-I/O reason; inside a run, only when the chain carries a TOML error |
 | `Paths` | a named path, or the explicit config file, that does not exist |
+| `OutsideRoot` | a named path that resolves outside the request's root: absolute, `..` or a symlink out of it. The check is the SDK's; the explicit config file may live anywhere |
 | `Component` | a needed downloadable component that is unavailable |
 | `Engine` | an engine selection nothing answers to |
 | `Io` | a file that cannot be read |

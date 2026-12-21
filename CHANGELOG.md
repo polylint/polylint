@@ -21,6 +21,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **`polylint-sdk` refuses request paths that resolve outside the root.** A `LintRequest` or `FormatRequest` path
+  that was absolute or climbed out with `..` was linted, and rewritten by `FormatRequest::write(true)`, even
+  though it lay beside or above the request's `root`. Such a path now fails the call with the new
+  `Error::OutsideRoot { paths }` before any file is read; paths are canonicalised, so a symlink argument that points
+  out of the root is refused too. The CLI is unchanged, and the explicit config file may still live anywhere.
 - **The install docs point at the live Homebrew tap.** `goldziher/tap` stopped at 0.35.0 when releases moved to
   `polylint/tap`; the README and install guide say so and give the switch, and name the `poly.lock` `ref` field that
   0.35 and earlier cannot read.

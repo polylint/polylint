@@ -98,14 +98,23 @@ fn load_config(spec: &RunSpec) -> Result<Config, Error> {
     })
 }
 
-/// The request's paths, refused when any named path does not exist.
+/// The request's paths, refused when any named path does not exist or resolves outside the root.
 ///
 /// An empty list is the whole root, as `poly lint` with no arguments means the working directory.
-/// The explicit config file is one of the named paths: a caller that names one that does not exist
-/// made the same mistake as one that names a missing source directory, and both are
-/// [`Error::Paths`] rather than an I/O failure the run only reports later.
+/// The explicit config file is one of the named paths for the existence check: a caller that names
+/// one that does not exist made the same mistake as one that names a missing source directory, and
+/// both are [`Error::Paths`] rather than an I/O failure the run only reports later. It is not
+/// subject to containment, because a config shared across repositories legitimately lives
+/// elsewhere.
 ///
-/// The CLI and the MCP server make the same check through
+/// Containment compares canonical paths, so an absolute path, a `..` that climbs out of the root
+/// and a symlink that points out of it are all [`Error::OutsideRoot`]; a `..` that stays inside
+/// the root is fine. It runs after the existence check because only an existing path
+/// canonicalises. An embedder that builds the list from untrusted input (a pull request's changed
+/// files) relies on this, since `write` and `fix` rewrite what the list names. The CLI does not
+/// contain its arguments: a user running `poly lint ../x` means it.
+///
+/// The CLI and the MCP server make the existence check through
 /// `poly_host_services::paths::missing_paths_message`; the facade cannot depend on that crate (ADR
 /// 0110) and must anchor a relative path at the request's root, so it answers with the typed list
 /// instead of the shared message.
@@ -121,11 +130,38 @@ fn check_paths(spec: &RunSpec) -> Result<Vec<PathBuf>, Error> {
         .filter(|path| !anchored(spec.root.as_deref(), path).exists())
         .cloned()
         .collect();
-    if missing.is_empty() {
+    if !missing.is_empty() {
+        return Err(Error::paths(missing));
+    }
+    let outside = outside_root(spec, &paths)?;
+    if outside.is_empty() {
         Ok(paths)
     } else {
-        Err(Error::paths(missing))
+        Err(Error::outside_root(outside))
     }
+}
+
+/// The `paths` whose canonical form is not under the request's canonical root, as given.
+fn outside_root(spec: &RunSpec, paths: &[PathBuf]) -> Result<Vec<PathBuf>, Error> {
+    let root = canonical(spec.root.as_deref().unwrap_or_else(|| Path::new(".")))?;
+    let mut outside = Vec::new();
+    for path in paths {
+        if !canonical(&anchored(spec.root.as_deref(), path))?.starts_with(&root) {
+            outside.push(path.clone());
+        }
+    }
+    Ok(outside)
+}
+
+/// `path` with `..` and symlinks resolved; it exists, so a failure is a real I/O error.
+fn canonical(path: &Path) -> Result<PathBuf, Error> {
+    std::fs::canonicalize(path).map_err(|error| {
+        let kind = error.kind();
+        Error::io(
+            kind,
+            anyhow::Error::new(error).context(format!("resolving {}", path.display())),
+        )
+    })
 }
 
 /// `path` as the run will read it: a relative path resolves against `root`, exactly as the runner
