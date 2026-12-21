@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 
 use oxc_allocator::Allocator;
+use oxc_formatter::Source;
 use oxc_span::SourceType;
 
 use poly_engine_api::config::EngineConfig;
@@ -78,7 +79,9 @@ pub(crate) fn format_embedded_js(
     cfg: &EngineConfig,
 ) -> Result<String, EmbeddedJsFormatError> {
     let options = build_js_options(cfg);
-    let formatted = oxc_formatter::format(allocator, code, source_type_for_extension(extension), options)
+    let source = Source::from_str(code, source_type_for_extension(extension), allocator);
+    let formatted = oxc_formatter::format(source, options)
+        .result
         .map_err(|error| EmbeddedJsFormatError::Parse(format!("{error:?}")))?;
 
     formatted
@@ -108,7 +111,8 @@ pub(super) fn format_js(src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<
     let options = build_js_options(cfg);
 
     let printed = with_arena(|allocator| {
-        oxc_formatter::format(allocator, &src.content, source_type, options)
+        oxc_formatter::format(Source::from_str(&src.content, source_type, allocator), options)
+            .result
             .ok()
             .map(|formatted| formatted.print().map(|printed| printed.into_code()))
     });

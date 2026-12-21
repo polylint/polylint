@@ -69,13 +69,15 @@ impl SourceLinter {
         }
         let source_text: &'a str = allocator.alloc_str(source_text);
 
-        let sections = PartialLoader::parse(ext, source_text)
-            .unwrap_or_else(|| vec![JavaScriptSource::partial(source_text, source_type, 0)]);
+        let sections = match PartialLoader::from_ext(ext) {
+            Some(loader) => loader.parse(source_text),
+            None => vec![JavaScriptSource::new(source_type, source_text.len() as u32)],
+        };
 
         let mut messages = Vec::new();
         let mut hosts: Vec<ContextSubHost<'a>> = Vec::with_capacity(sections.len());
         for section in sections {
-            match self.build_section(path, allocator, &section) {
+            match self.build_section(path, allocator, source_text, &section) {
                 Ok(host) => hosts.push(host),
                 Err(diagnostics) => {
                     messages.extend(
@@ -101,7 +103,8 @@ impl SourceLinter {
         &self,
         path: &Path,
         allocator: &'a Allocator,
-        section: &JavaScriptSource<'a>,
+        source_text: &'a str,
+        section: &JavaScriptSource,
     ) -> Result<ContextSubHost<'a>, Vec<OxcDiagnostic>> {
         let shift = |diagnostics: Vec<OxcDiagnostic>| -> Vec<OxcDiagnostic> {
             diagnostics
@@ -115,7 +118,8 @@ impl SourceLinter {
                 .collect()
         };
 
-        let ret = Parser::new(allocator, section.source_text, section.source_type)
+        let section_text = &source_text[section.start as usize..section.end as usize];
+        let ret = Parser::new(allocator, section_text, section.source_type)
             .with_options(ParseOptions {
                 parse_regular_expression: true,
                 allow_return_outside_function: true,
