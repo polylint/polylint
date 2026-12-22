@@ -7,6 +7,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-22
+
 ### Added
 
 - **`cargo binstall polylint`.** The `polylint` crate on crates.io is now a binstall shim: its metadata
@@ -70,13 +72,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   names. Engine version strings change, so the first run after upgrading re-formats every web file.
 - **Every dependency and git pin moves to its latest release.** `ruff` 0.17.8 with `ruff_db`/`ty` 0.0.25 on
   `salsa` 0.29, `alejandra` 6.1, `mago` 1.68, `sqruff` 0.45, `jsonschema` 0.67, `granit-parser` 3.1.1,
-  `full_moon` 3.2 (stylua and selene), `tex-fmt` 0.6, `rmcp` 3.16, `quick-xml` 0.43, `skif` 0.9.5, `polylint-rumdl` 0.4.3 (Oxc 0.163), `alef` 0.135.24,
+  `full_moon` 3.2 (stylua and selene), `tex-fmt` 0.6, `rmcp` 3.16, `quick-xml` 0.43, `skif` 0.9.5, `polylint-rumdl` 0.4.3 (Oxc 0.163), `alef` 1.0.0,
   tsrs 7.1.0, and kingfisher 5.0.2/rules 4.0.2, with biome at `5aa4859` and jarl at `0bc8fd2`. alejandra 6 spells a
   Nix function-argument set one argument per line, so Nix files that
   were formatted by an earlier release are rewritten once. Engine version strings change, so the first run after
   upgrading re-checks every file. `air` stays at `9b7627a` (jarl pins the same air and biome, and the two must
-  share one copy), rubyfmt stays at `d2bcac5` (upstream's trunk is emptied), and pyrefly and rbcop stay on their
-  current releases. `adrlint` moves to 0.5.5, which builds on `polylint-rumdl` 0.4, so the `web` component's lock no longer
+  share one copy), rubyfmt stays at `d2bcac5` (upstream's trunk is emptied), and rbcop moves to `polylint-rbcop` 0.4.2. `adrlint` moves to 0.5.5, which builds on `polylint-rumdl` 0.4, so the `web` component's lock no longer
   carries a second, registry copy of the Oxc 0.161 parser crates.
 
 ## [0.38.0] - 2026-12-08

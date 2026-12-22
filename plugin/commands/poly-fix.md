@@ -7,7 +7,7 @@ usage: /poly-fix [paths]
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
 Content-Hash: blake3:6c4829d259e62209da08c9fa072488da04fcdcd1360080aad2402dc09087ad14
-Source-Hash: blake3:2276f79e9463a95ecf0ba1944216c05b81d5c55351681f9ba1b97d8e09203b2d
+Source-Hash: blake3:98dd8fa2a613ea449e4c91094c233f7cef66b0af876790a3949663099b27f5ff
 Schema-Version: v1
 -->
 
