@@ -1161,9 +1161,9 @@ dependencies = [
 
 [[package]]
 name = "polylint-rbcop"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57193377a1ef217f8052d7bc4ca0d39a3e5d2d09662fdee8eee098029647dd6d"
+checksum = "86dc47beddf71883d33792184c94dd47f6bbde06286f66584dc60513408aeb32"
 dependencies = [
  "fancy-regex",
  "libc",
@@ -1188,9 +1188,9 @@ dependencies = [
 
 [[package]]
 name = "polylint-rbcop-rubydex"
-version = "0.4.1"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a518393a1cde6830f145dcce9891c53279fe902f8e80aef87d5d761e8dedb782"
+checksum = "f2064bde81fb96461c98a211bf2078f0b213606f86df081451023e2b32671e88"
 dependencies = [
  "bitflags",
  "bytecount",

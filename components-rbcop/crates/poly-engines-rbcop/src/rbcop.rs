@@ -35,7 +35,7 @@ use poly_engine_api::line_index::LineIndex;
 use rbcop::{Config, Mode, Offense, Severity as RbcopSeverity};
 
 /// Cache-key version: the rbcop crate version plus a marker for this backend's mapping.
-const VERSION: &str = "rbcop-0.4.1+lint3";
+const VERSION: &str = "rbcop-0.4.2+lint3";
 
 static LANGUAGES: &[Language] = &[Language::Ruby];
 

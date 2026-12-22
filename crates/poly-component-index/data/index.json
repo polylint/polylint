@@ -2113,7 +2113,7 @@
             "fix": true,
             "project": false
           },
-          "version": "rbcop-0.4.1+lint3",
+          "version": "rbcop-0.4.2+lint3",
           "option_keys": [
             {
               "table": "Lint",

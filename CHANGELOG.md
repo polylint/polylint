@@ -53,6 +53,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
+- **`polylint-rbcop` 0.4.2.** The rbcop engine component moves from 0.4.1 to 0.4.2 (Prism 2.3 parity fixes); engine version `rbcop-0.4.2+lint3`.
 - **alef 1.0.0.** The component build tool and the `alef-component-abi`/`alef-component-runtime` pins move from 0.135.24 to 1.0.0 (`alef.toml`, every component crate, the mise pin and lock, the musl archive digests in `components:release`, and the seven Cargo.lock files). The release is a major bump with no change to the component ABI or the generated output: `alef generate` leaves the tree unchanged and `alef verify` passes. The 1.0.0 removals (`[workspace.format]`, `alef verify --exit-code`/`--compile`/`--lint`/`--lang`) do not apply to this repository's configuration.
 - **Dependency refresh.** Rust crates move to their latest compatible/incompatible releases
   (`ruff` 0.17.7 with `ruff_db`/`ty` 0.0.24, `mago` 1.66.3, `jsonschema` 0.66, `granit-parser` 3.1,
