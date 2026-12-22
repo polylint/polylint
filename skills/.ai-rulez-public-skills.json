@@ -2,15 +2,15 @@
   "source": "plugin/skills",
   "skill_count": 5,
   "files": {
-    "poly-lint-and-format/SKILL.md": "8242f9d42cbe781230eed2fd9e533366f73917ab24637031995c4456ce02ba41",
-    "poly-lint-and-format/index.md": "c921b5578c5df7ebab0c6f1dde86af59311d24d2e188ccf3dca00fc6a2016571",
-    "poly-mcp/SKILL.md": "fe62005f2c2ae9aae264d4655621eb5f34cf550e0a6f7bbb4096b07c3555da8f",
-    "poly-mcp/index.md": "f03c6fe0e8183e39fc3b71b4a45b6a9addb6c2229ce9efd53a452370b3e0c2c6",
-    "poly-orchestrator/SKILL.md": "d11a7dca12d1cae0efcf8622fff63f8e600186df974c50948ae0e69807d17ac6",
-    "poly-orchestrator/index.md": "e5b4e3bdf73fb1123d3fb0c22fc6427f9a411e9cc14199ec0eab96cc4cf5a64c",
-    "poly-overview/SKILL.md": "77dff5b618c809069d0dc9113bcfd8cfffa62787de6220828f8a0fd5973b9aab",
-    "poly-overview/index.md": "783e5af2c23b566d253e6219d1a56e9f5474ddc478a5c2e3e62e7389299d52b1",
-    "poly-tiers-and-scope/SKILL.md": "b0134d34ef760928a5e521c9f925fca2a3a91e49f8b88c2471f204023965fcb6",
-    "poly-tiers-and-scope/index.md": "42e778b1ed432d737c879b03501b4f813b3b3b543a67de90a5d5ab534776c8a0"
+    "poly-lint-and-format/SKILL.md": "ad079ef1a38bb9b2467e5697b1fbd583fb178d5dabcaae611f2efb49af983488",
+    "poly-lint-and-format/index.md": "d93e265098ce46a5c8351b3ea4f9e38ae4c568cffb117d17bad29939735a44a0",
+    "poly-mcp/SKILL.md": "2919d738a71ac3ae148a59205fdd15d6ca3e8471d631dbaf78bcc093e78b9ca3",
+    "poly-mcp/index.md": "844d7476ce87094ec8a1af861161cb48978b8c6367076347916bb3fd1010ad44",
+    "poly-orchestrator/SKILL.md": "43ddcba295cf294454c0876fd2695d097dd52c9f8688f61f54d537ba2b27c3be",
+    "poly-orchestrator/index.md": "0ff72c9c851f80131f97258261dbac39d6ff0d9244b43e6ca6883c9b71fbf489",
+    "poly-overview/SKILL.md": "6f67c3e7aaa5087e9fc5b0b458def43d341d77ef461734574f5f81545797802f",
+    "poly-overview/index.md": "6e0823420387d2d57bd6e02d328166391734c3a2c943c2754408531c343b67f2",
+    "poly-tiers-and-scope/SKILL.md": "bb775036ffa26135d990e6864b63c4717e62837dde4f3cdab1733bea1bdfe34b",
+    "poly-tiers-and-scope/index.md": "3c4953c35406dafd77ac9c8c00ac8527702b9d74d0928392e18709784ddb374c"
   }
 }
