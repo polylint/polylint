@@ -21,8 +21,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   diagnostics while linting continues, as are per-file warnings (`file-warning`). Corrections are
   offered as fixes (safe when RuboCop's `-a` applies them, unsafe when only `-A` does), and the engine
   lists its cops. The component links Prism 2.x through `polylint-rbcop`, Polylint's fork of rbcop, so
-  rbcop builds no longer need libclang.
-
+  `ruby-prism-sys` no longer needs libclang to build, though `ruby-rbs-sys` still runs bindgen, so libclang remains
+  a build requirement of the component.
 - **An embedder of `polylint-sdk` can supply the component lock.** `LinterBuilder::component_lock(path)` (and
   `ComponentServices::with_lock_file`, re-exported) builds the run's component host from a
   `poly-components.lock.json` named at runtime, so a program that depends on the SDK as a source dependency can lint

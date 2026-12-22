@@ -31,7 +31,7 @@ per-file warnings.
   bytes differ from the text rbcop inspected (CRLF, invalid UTF-8) is reported without fixes. Config
   warnings (`config-warning`) and per-file warnings (`file-warning`) are warning diagnostics. The
   engine lists its cops as a `RuleCatalog`; that facet is not carried over the component wire.
-- **Prism 2.x.** `ruby-prism-sys` 2.x needs no libclang at build time, so rbcop's builds need none.
+- **Prism 2.x.** `ruby-prism-sys` 2.x needs no libclang at build time; `ruby-rbs-sys` (through `polylint-rbcop-rubydex`) still runs bindgen, so rbcop's builds still need libclang.
 
 ## Consequences
 

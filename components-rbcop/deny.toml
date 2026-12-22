@@ -30,7 +30,7 @@ wildcards = "allow"
 [advisories]
 version = 2
 # `unsafe-libyaml` (RUSTSEC-2024-0449) is unmaintained (a maintenance notice, not a vulnerability), reached as a
-# build dependency of rbcop through rbcop-rubydex -> ruby-rbs -> serde_yaml; this workspace cannot change it.
+# build dependency of polylint-rbcop through polylint-rbcop-rubydex -> ruby-rbs -> serde_yaml; this workspace cannot change it.
 ignore = ["RUSTSEC-2024-0449"]
 
 [sources]

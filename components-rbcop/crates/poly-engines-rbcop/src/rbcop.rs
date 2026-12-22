@@ -84,6 +84,8 @@ fn severity(severity: RbcopSeverity) -> Severity {
 }
 
 /// The departments whose cops RuboCop reports at `warning`, which poly reports as errors.
+/// rbcop's `CopInfo` carries no severity, so the catalog's default severity is this department heuristic:
+/// these departments map to `Error`, every other cop to `Warning`.
 const WARNING_DEPARTMENTS: &[&str] = &["Lint", "Gemspec", "Bundler"];
 
 fn applicability(mode: Mode) -> Applicability {
