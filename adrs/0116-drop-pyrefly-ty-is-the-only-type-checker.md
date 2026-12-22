@@ -25,6 +25,7 @@ ty is the only Python type checker, and the `pyrefly` component is removed.
 - `components-pyrefly/` (its `Cargo.lock`, `deny.toml`, the `poly-engines-pyrefly` bridge and its generated
   `-component` crate) is deleted, with its `alef.toml` entry, its entry in the component index, its CI, audit,
   publish and mise jobs, its pre-commit hooks and the version-bump and license plumbing.
+
 - `[engines.python-types] backend = "ty"` is unchanged. `backend = "pyrefly"` is a hard error, not a silent
   fallback to ty, and the run exits 2:
 
@@ -34,10 +35,12 @@ ty is the only Python type checker, and the `pyrefly` component is removed.
 
   The error comes from the default engine: no component declares `backend = "pyrefly"` any more, so the planner
   picks ty, which names the removed value.
+
 - The shared-selection machinery (`Engine::selection`, `WireSelection`, `--only` / `--skip` by table name, the
   counted skip for an `--only` that selects nothing, the error for a backend whose component is unavailable) stays
   as a generic mechanism for engines that share a table. Its tests use a synthetic alternative backend instead of
   pyrefly. The component protocol is unchanged.
+
 - The standalone `pyrefly` CLI remains in the tool catalog and can still run as a hook command.
 
 ## Consequences
