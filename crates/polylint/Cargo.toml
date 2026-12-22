@@ -7,6 +7,7 @@ rust-version = "1.100"
 license = "MIT"
 authors = ["Na'aman Hirschfeld <nhirschfeld@gmail.com>"]
 repository = "https://github.com/polylint/polylint"
+homepage = "https://polylint.github.io/polylint/"
 documentation = "https://github.com/polylint/polylint"
 readme = "README.md"
 description = "polylint: install the `poly` universal polyglot linter and formatter with `cargo binstall polylint`."
