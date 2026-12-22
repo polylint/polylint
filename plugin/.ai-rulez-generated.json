@@ -1,13 +1,13 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:de82109898d8cd2af04c8625b6910342370e20aeb6ba2651034e7516ac9fb0e8",
+  "source_hash": "blake3:2276f79e9463a95ecf0ba1944216c05b81d5c55351681f9ba1b97d8e09203b2d",
   "outputs": {
     ".claude-plugin/plugin.json": {
       "content_hash": "blake3:1c748dd8be3c54c435bc350cd89e712a262bc26613bb0afa9e53100b9b37bd41",
       "mode": "0644"
     },
     ".codex-plugin/plugin.json": {
-      "content_hash": "blake3:415d0b62a4b0c5620971681ed499818f5c7fcbf6a5a9b799348cfa09472e621a",
+      "content_hash": "blake3:cbcbdcfab209e8340f220afc5cb38cecbeb429a45762a547171bbf4d2960f22f",
       "mode": "0644"
     },
     ".cursor-plugin/commands/poly-check.md": {
@@ -306,6 +306,10 @@
       "content_hash": "blake3:1d9b13c19112dff797ff186b8277379c216b5089bb48a46a03ab84826f07c8ec",
       "mode": "0644"
     },
+    "assets/icon.png": {
+      "content_hash": "blake3:f0ae089e1cf176b1018246fd560d3ee9c52786b7004147707dadf12b7c8ee18a",
+      "mode": "0644"
+    },
     "commands/poly-check.md": {
       "content_hash": "blake3:573ff027b2f58d0c7cb2150b6132e728498e83eae067372a6eb72f681b0f573f",
       "mode": "0644"
@@ -327,7 +331,7 @@
       "mode": "0644"
     },
     "kimi.plugin.json": {
-      "content_hash": "blake3:bf4b8f1c5bb02fa4e6b5e0ccccd91cd9c7bf8631dc834f3a5c4ffc52d8cea4ac",
+      "content_hash": "blake3:f74dcc6daafd1cc5683647840e31121e6ffc1a39d562a3f332098401c6581773",
       "mode": "0644"
     },
     "mcp.json": {
@@ -339,7 +343,7 @@
       "mode": "0644"
     },
     "plugin.json": {
-      "content_hash": "blake3:5bfa5244668c7fe3c069ed55a6b86d33519d7d299635404ed682a8a85dfd27b9",
+      "content_hash": "blake3:f4eabed659b7af958f7e1b8ca428f093ab9c83e8d01150494d06de1ca708dd9c",
       "mode": "0644"
     },
     "scripts/mcp-launch.sh": {
@@ -389,6 +393,7 @@
   },
   "includes": [
     "assets/GEMINI.md",
+    "assets/icon.png",
     "scripts/mcp-launch.sh"
   ],
   "managed": {

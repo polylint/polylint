@@ -2,15 +2,15 @@
   "source": "plugin/skills",
   "skill_count": 5,
   "files": {
-    "poly-lint-and-format/SKILL.md": "70a04e2b1f99f82a26136df4e3e9b78113803f2756ca7942830f6c6f867a2fbe",
-    "poly-lint-and-format/index.md": "a7e5caa42e1aa78d19a89651eee8bd03207422ce3018fc903e67e07bb71d3115",
-    "poly-mcp/SKILL.md": "0b1430802b3ac3530d648951c7d488baa654bd324dade764920f1ea3ed1dc58a",
-    "poly-mcp/index.md": "e4be13b8dbcaa50ca8f7ca0017a3fc2d1b90400e3eb063d45202a2d3866228fe",
-    "poly-orchestrator/SKILL.md": "73700c6f0bdb23087f1274c13bf5a4ab5c12b70a67a61383fced86d958e9c97e",
-    "poly-orchestrator/index.md": "a9730756fa1fcbcafb5f16d5906d2d868b21b073946e21023fb636feda3b1ff8",
-    "poly-overview/SKILL.md": "fcb57d9a178571ba1f19612a4bac79807b18f8108bd1b797cd49312f9b967e46",
-    "poly-overview/index.md": "bd776bc78ed217d2ae846a1fb4ad7e802aa44b48d89a614db69eac6622c43fbe",
-    "poly-tiers-and-scope/SKILL.md": "4529ac65424de6ff14cb282347dd409bbe5cdbfe59c16b4b7d26e01345b932b5",
-    "poly-tiers-and-scope/index.md": "05067fa73a21bda9fbce3e8f891902d705f80efb4a3765d4d63e503004509fc9"
+    "poly-lint-and-format/SKILL.md": "a009fe2adc7e7113e62fdc4ec53aebec5be4a8d965fde4bb098d1227d3003873",
+    "poly-lint-and-format/index.md": "ab549e11118b5d047774b358ab47bb2d341a39abd75eb714d4da9cc68c0130a4",
+    "poly-mcp/SKILL.md": "259ca32b3240eb0723625c803bc22a0b061af6ea3cfc5b40c05b41842a7c6f69",
+    "poly-mcp/index.md": "502e7b6d275f7d7ba29f8dbc44ad7f77a0a86fdc968c41f0fe488d47e6b95682",
+    "poly-orchestrator/SKILL.md": "d91fca486d190ee28b4f3f730919ace17d8c2a2e60b2a29e42a6af0aba0fe0cd",
+    "poly-orchestrator/index.md": "07197761d084dc3e6087fa622254ff9c4d3f1cbbeef8d0e2ad4c47f4625b98bd",
+    "poly-overview/SKILL.md": "9e4e89d3e820340bacb576cf040e9c32403a6a159253889c72e5ae8851b2ea54",
+    "poly-overview/index.md": "4367b089c57067fe94cdafba9c59beef40b5667f804171628cbfc9c3bb029d59",
+    "poly-tiers-and-scope/SKILL.md": "71d1b12f25bb75c5d1e39bde4d2f56acd098e227d819b0fc3ea1d98a0b3200a8",
+    "poly-tiers-and-scope/index.md": "57f9efdc3559569bc36ed1982b61934792e23372a8ab7e5d5a33d91a762616e5"
   }
 }

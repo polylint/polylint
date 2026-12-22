@@ -42,6 +42,8 @@
       "Show poly's effective configuration for this repo."
     ],
     "websiteURL": "https://github.com/polylint/polylint",
-    "brandColor": "#F97316"
+    "brandColor": "#F97316",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
   }
 }

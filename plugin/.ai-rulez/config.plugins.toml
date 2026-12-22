@@ -46,6 +46,8 @@ default_prompt = [
 ]
 website_url = "https://github.com/polylint/polylint"
 brand_color = "#F97316"
+logo = "./assets/icon.png"
+composer_icon = "./assets/icon.png"
 
 
 [[plugin.mcp]]
