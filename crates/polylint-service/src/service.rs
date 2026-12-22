@@ -1,5 +1,6 @@
 //! The `tower` service and the mapping from a wire request to an SDK request.
 
+use std::path::{Path, PathBuf};
 use std::task::{Context, Poll};
 
 use poly_frontend_api::wire::{InstallMode, RunCall, RunReply, RunRequest};
@@ -52,6 +53,7 @@ pub enum Operation {
 pub struct RunService {
     linter: Linter,
     operation: Operation,
+    root: Option<PathBuf>,
 }
 
 impl RunService {
@@ -61,6 +63,7 @@ impl RunService {
         Self {
             linter,
             operation: Operation::Lint,
+            root: None,
         }
     }
 
@@ -70,7 +73,26 @@ impl RunService {
         Self {
             linter,
             operation: Operation::Format,
+            root: None,
         }
+    }
+
+    /// Root every run at `root` instead of the process working directory.
+    ///
+    /// The wire request names no root, and the SDK refuses a path that resolves outside the
+    /// root, so a host whose requests name directories other than its working directory sets the
+    /// directory they live under here. Relative request paths resolve against it and reported
+    /// paths are spelled relative to it.
+    #[must_use]
+    pub fn with_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.root = Some(root.into());
+        self
+    }
+
+    /// The directory runs are rooted at, when one was set with [`RunService::with_root`].
+    #[must_use]
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
     }
 
     /// The operation this service performs.
@@ -109,7 +131,13 @@ impl Service<RunCall> for RunService {
     /// directly.
     fn call(&mut self, call: RunCall) -> Self::Future {
         let control = RunControl::default();
-        match Job::prepare(self.operation, self.linter.clone(), call, control.clone()) {
+        match Job::prepare(
+            self.operation,
+            self.linter.clone(),
+            self.root.as_deref(),
+            call,
+            control.clone(),
+        ) {
             Ok(job) => {
                 // Started before the future is returned, so dropping it without polling still
                 // cancels a run that has already begun. The blocking thread starts with no span
@@ -141,7 +169,13 @@ impl Job {
     ///
     /// A wire field with no SDK equivalent is refused rather than dropped: this adapter is not a
     /// second run implementation, so it must not pretend an unsupported option took effect.
-    fn prepare(operation: Operation, linter: Linter, call: RunCall, control: RunControl) -> Result<Self, Error> {
+    fn prepare(
+        operation: Operation,
+        linter: Linter,
+        root: Option<&Path>,
+        call: RunCall,
+        control: RunControl,
+    ) -> Result<Self, Error> {
         let RunCall {
             request,
             apply,
@@ -155,8 +189,8 @@ impl Job {
 
         let max_skips = request.max_skips;
         let request = match operation {
-            Operation::Lint => Request::Lint(lint_request(request, apply, control)),
-            Operation::Format => Request::Format(format_request(request, apply, control)),
+            Operation::Lint => Request::Lint(lint_request(request, apply, root, control)),
+            Operation::Format => Request::Format(format_request(request, apply, root, control)),
         };
 
         Ok(Self {
@@ -204,7 +238,7 @@ fn validate(request: &RunRequest) -> Result<(), Error> {
 }
 
 /// The SDK lint request a wire request stands for.
-fn lint_request(request: RunRequest, apply: bool, control: RunControl) -> LintRequest {
+fn lint_request(request: RunRequest, apply: bool, root: Option<&Path>, control: RunControl) -> LintRequest {
     let mut built = LintRequest::new(request.paths)
         .exclude(request.exclude)
         .only(request.only)
@@ -213,6 +247,9 @@ fn lint_request(request: RunRequest, apply: bool, control: RunControl) -> LintRe
         .debug(request.debug)
         .fix(apply)
         .control(control);
+    if let Some(root) = root {
+        built = built.root(root);
+    }
     if let Some(config) = request.config {
         built = built.config(config);
     }
@@ -223,7 +260,7 @@ fn lint_request(request: RunRequest, apply: bool, control: RunControl) -> LintRe
 }
 
 /// The SDK format request a wire request stands for.
-fn format_request(request: RunRequest, apply: bool, control: RunControl) -> FormatRequest {
+fn format_request(request: RunRequest, apply: bool, root: Option<&Path>, control: RunControl) -> FormatRequest {
     let mut built = FormatRequest::new(request.paths)
         .exclude(request.exclude)
         .only(request.only)
@@ -232,6 +269,9 @@ fn format_request(request: RunRequest, apply: bool, control: RunControl) -> Form
         .debug(request.debug)
         .write(apply)
         .control(control);
+    if let Some(root) = root {
+        built = built.root(root);
+    }
     if let Some(config) = request.config {
         built = built.config(config);
     }

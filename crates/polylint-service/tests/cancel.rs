@@ -76,19 +76,22 @@ fn format_call(root: &Path, config: &Path) -> RunCall {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_short_timeout_cancels_the_run_and_the_service_stays_usable() {
     let (linter, started, observed) = blocking();
-    let project = common::project(&[("main.go", "package main\n\nfunc main() {}\n")]);
+    let project = common::project(&[
+        ("go/main.go", "package main\n\nfunc main() {}\n"),
+        ("python/app.py", "x = 1\n"),
+    ]);
     let (_config_dir, config) = common::config();
 
     let mut service = ServiceBuilder::new()
         .timeout(Duration::from_secs(5))
         .concurrency_limit(2)
-        .service(RunService::format(linter));
+        .service(RunService::format(linter).with_root(project.path()));
 
     let call = service
         .ready()
         .await
         .expect("a ready service")
-        .call(format_call(project.path(), &config));
+        .call(format_call(&project.path().join("go"), &config));
     // Wait for the run to reach its executor before reading the cancellation: a loaded CI runner
     // can take longer to plan than the deadline allows, and a call stopped before the executor ran
     // would never report what it saw. The executor blocks until the deadline, so waiting first
@@ -111,13 +114,11 @@ async fn a_short_timeout_cancels_the_run_and_the_service_stays_usable() {
     assert_eq!(stopped, Stopped::Cancelled);
 
     // The same service, after the abandoned call, still serves a run.
-    let python = common::project(&[("app.py", "x = 1\n")]);
-    let (_second_config_dir, second_config) = common::config();
     let reply: RunReply = service
         .ready()
         .await
         .expect("the service is ready again")
-        .call(format_call(python.path(), &second_config))
+        .call(format_call(&project.path().join("python"), &config))
         .await
         .expect("a run after the cancelled one");
     assert_eq!(reply.document["summary"]["checked"], 1, "{}", reply.document);
@@ -126,11 +127,14 @@ async fn a_short_timeout_cancels_the_run_and_the_service_stays_usable() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn dropping_the_future_without_polling_cancels_the_started_run() {
     let (linter, started, observed) = blocking();
-    let project = common::project(&[("main.go", "package main\n\nfunc main() {}\n")]);
+    let project = common::project(&[
+        ("go/main.go", "package main\n\nfunc main() {}\n"),
+        ("python/app.py", "x = 1\n"),
+    ]);
     let (_config_dir, config) = common::config();
-    let mut service = RunService::format(linter);
+    let mut service = RunService::format(linter).with_root(project.path());
 
-    let future = service.call(format_call(project.path(), &config));
+    let future = service.call(format_call(&project.path().join("go"), &config));
     started
         .recv_timeout(Duration::from_secs(10))
         .expect("the run reaches the executor before the future is polled");

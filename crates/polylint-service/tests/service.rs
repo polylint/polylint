@@ -40,7 +40,7 @@ async fn lint_replies_match_the_direct_sdk_run() {
     let mut service = ServiceBuilder::new()
         .timeout(Duration::from_secs(120))
         .concurrency_limit(4)
-        .service(RunService::lint(linter.clone()));
+        .service(RunService::lint(linter.clone()).with_root(project.path()));
 
     let reply: RunReply = service
         .ready()
@@ -51,7 +51,12 @@ async fn lint_replies_match_the_direct_sdk_run() {
         .expect("the lint run");
 
     let direct = linter
-        .lint(LintRequest::new([project.path()]).config(&config).no_cache(true))
+        .lint(
+            LintRequest::new([project.path()])
+                .root(project.path())
+                .config(&config)
+                .no_cache(true),
+        )
         .expect("the direct lint run");
     let expected = poly_host_services::lint_reply(&direct, None).expect("the direct reply");
 
@@ -74,7 +79,7 @@ async fn format_replies_match_the_direct_sdk_run() {
     let mut service = ServiceBuilder::new()
         .timeout(Duration::from_secs(120))
         .concurrency_limit(4)
-        .service(RunService::format(linter.clone()));
+        .service(RunService::format(linter.clone()).with_root(project.path()));
 
     let reply: RunReply = service
         .ready()
@@ -85,7 +90,12 @@ async fn format_replies_match_the_direct_sdk_run() {
         .expect("the format run");
 
     let direct = linter
-        .format(FormatRequest::new([project.path()]).config(&config).no_cache(true))
+        .format(
+            FormatRequest::new([project.path()])
+                .root(project.path())
+                .config(&config)
+                .no_cache(true),
+        )
         .expect("the direct format run");
     let expected = poly_host_services::format_reply(&direct, None).expect("the direct reply");
 
@@ -110,7 +120,7 @@ async fn max_skips_reaches_the_reply_verdict() {
     // and no budget leaves it alone.
     let project = common::project(&[("main.zig", "pub fn main() void {}\n")]);
     let (_config_dir, config) = common::config();
-    let mut service = RunService::lint(linter());
+    let mut service = RunService::lint(linter()).with_root(project.path());
 
     let mut strict = call(project.path(), &config, false);
     strict.request.max_skips = Some(0);
@@ -140,7 +150,7 @@ async fn a_completed_call_leaves_the_service_usable() {
     let mut service = ServiceBuilder::new()
         .timeout(Duration::from_secs(120))
         .concurrency_limit(1)
-        .service(RunService::lint(linter.clone()));
+        .service(RunService::lint(linter.clone()).with_root(project.path()));
 
     for _ in 0..2 {
         let reply: RunReply = service
