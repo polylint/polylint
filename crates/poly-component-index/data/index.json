@@ -16,7 +16,7 @@
             "fix": true,
             "project": true
           },
-          "version": "adrlint-0.5.4+poly5",
+          "version": "adrlint-0.5.5+poly5",
           "option_keys": [
             {
               "table": "Lint",
