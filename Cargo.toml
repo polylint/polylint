@@ -67,8 +67,8 @@ documentation = "https://github.com/polylint/polylint"
 
 [workspace.dependencies]
 aho-corasick = "1.1.5"
-alef-component-abi = "=0.135.24"
-alef-component-runtime = "=0.135.24"
+alef-component-abi = "=1.0.0"
+alef-component-runtime = "=1.0.0"
 # alejandra — Nix formatter (UNLICENSE, pure Rust via rnix); chosen over
 alejandra = "6.1"
 annotate-snippets = "0.12.18"
