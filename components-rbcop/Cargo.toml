@@ -27,7 +27,7 @@ poly-engines-rbcop = { path = "crates/poly-engines-rbcop" }
 # yet, so this pins its git revision. After its first publish, replace it with
 # `rbcop = { package = "polylint-rbcop", version = "=0.4.1" }`. An exact pin either way: upstream
 # asks hosts to pin a 0.x release.
-rbcop = { package = "polylint-rbcop", git = "https://github.com/polylint/polylint-rbcop", rev = "049c7191fb55f10535ac7a754d6da99d8991a7a0" }
+rbcop = { package = "polylint-rbcop", git = "https://github.com/polylint/polylint-rbcop", rev = "314d4c8e4277f1bd6faaabf5c882e7dd3542a699" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 toml = "1"
