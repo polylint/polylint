@@ -36,5 +36,3 @@ ignore = ["RUSTSEC-2024-0449"]
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# TEMPORARY: the git source of `polylint-rbcop` in Cargo.toml, until it is published to crates.io.
-allow-git = ["https://github.com/polylint/polylint-rbcop"]

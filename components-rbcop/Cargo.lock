@@ -1162,7 +1162,8 @@ dependencies = [
 [[package]]
 name = "polylint-rbcop"
 version = "0.4.1"
-source = "git+https://github.com/polylint/polylint-rbcop?rev=314d4c8e4277f1bd6faaabf5c882e7dd3542a699#314d4c8e4277f1bd6faaabf5c882e7dd3542a699"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57193377a1ef217f8052d7bc4ca0d39a3e5d2d09662fdee8eee098029647dd6d"
 dependencies = [
  "fancy-regex",
  "libc",
@@ -1177,7 +1178,8 @@ dependencies = [
 [[package]]
 name = "polylint-rbcop-ruby-prism"
 version = "2.3.0"
-source = "git+https://github.com/polylint/polylint-rbcop?rev=314d4c8e4277f1bd6faaabf5c882e7dd3542a699#314d4c8e4277f1bd6faaabf5c882e7dd3542a699"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48384e8f4cf0791866fbd08c30874794caaa55dcf668d84961a4a9612d0149f3"
 dependencies = [
  "ruby-prism-sys",
  "serde",
@@ -1187,7 +1189,8 @@ dependencies = [
 [[package]]
 name = "polylint-rbcop-rubydex"
 version = "0.4.1"
-source = "git+https://github.com/polylint/polylint-rbcop?rev=314d4c8e4277f1bd6faaabf5c882e7dd3542a699#314d4c8e4277f1bd6faaabf5c882e7dd3542a699"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a518393a1cde6830f145dcce9891c53279fe902f8e80aef87d5d761e8dedb782"
 dependencies = [
  "bitflags",
  "bytecount",
