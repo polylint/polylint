@@ -34,7 +34,7 @@
 //!     let mut service = ServiceBuilder::new()
 //!         .timeout(Duration::from_secs(30))
 //!         .concurrency_limit(4)
-//!         .service(RunService::lint(linter));
+//!         .service(RunService::lint(linter).with_root(dir.path()));
 //!
 //!     let call = RunCall {
 //!         request: RunRequest {

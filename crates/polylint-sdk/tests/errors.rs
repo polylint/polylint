@@ -111,6 +111,7 @@ fn only_the_escaping_paths_are_named_when_a_request_mixes_them_with_in_root_ones
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_symlink_argument_that_points_out_of_the_root_is_an_outside_root_error() {
     let (base, root) = repo_beside_sibling();

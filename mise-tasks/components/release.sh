@@ -105,8 +105,8 @@ RUSTUP_VERSION="1.29.3"
 # The pinned sha256 of <tool> for <arch> (x86_64 or aarch64).
 pinned_sha256() {
   case "$1/$2" in
-  alef/x86_64) echo "8a868e2dfb7550df344aec38bf68edf8eff3fe582d40515a99272ed2f880c68b" ;;
-  alef/aarch64) echo "9c4da4669ad99abb98d074c69773057caef69c1e9be6c7be61693f654bc9aaef" ;;
+  alef/x86_64) echo "afda7f73ab89556ac78b3e9ff501ec4d2a6fa87b791d3255881b23deaf9537ae" ;;
+  alef/aarch64) echo "f974982b91daa05860f0df75586cc292958f55ed6559007a7b969c66597c6b06" ;;
   mise/x86_64) echo "257bc6521a2401470fc38cf6be45bbf5783c0443c80298b61fb13f3354f7e06e" ;;
   mise/aarch64) echo "c1391f191cce6019ead500b6b22eb50f73bb0ba48f64619cc66bb27ff42840d0" ;;
   jq/x86_64) echo "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f" ;;

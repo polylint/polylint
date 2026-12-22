@@ -27,9 +27,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   the files the `web` component serves without embedding a lock at build time or depending on a `poly-*` crate. The
   SDK also forwards the `dev-lock` feature, and its docs now describe the lock source and that it must come from the
   release matching the SDK's version.
+- **`RunService::with_root`.** A `polylint-service` host roots every run at a directory other than the process working directory, which the wire request cannot name and the SDK's path containment now requires for paths outside it.
 
 ### Fixed
 
+- **CI on main.** The Go sidecars move to Go 1.27.5 (GO-2026-7038 in `encoding/json`) with the toolchain baseline v1.27.14, the `polylint-service` tests and doctest root their runs at their fixture, the symlink containment test is Unix-only, the skif fixtures pin the repository's pnpm, and the alef release pins match the published `v0.135.24` archives.
 - **`polylint-sdk` refuses request paths that resolve outside the root.** A `LintRequest` or `FormatRequest` path
   that was absolute or climbed out with `..` was linted, and rewritten by `FormatRequest::write(true)`, even
   though it lay beside or above the request's `root`. Such a path now fails the call with the new
