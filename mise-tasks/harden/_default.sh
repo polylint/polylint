@@ -74,7 +74,7 @@ is_pinned() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 # the run measures nothing. Build them as components:dev does for CI's component
 # tests and run the harness with `dev-lock`, so it loads the engines a release
 # loads. The default list is every default-on family the root cannot link;
-# opt-in ones (pyrefly, tsrs, secrets) are only fetched when a config enables
+# opt-in ones (tsrs, secrets) are only fetched when a config enables
 # them, and the harden config does not.
 FEATURES=""
 if [ -n "${POLY_HARDEN_NO_COMPONENTS:-}" ]; then

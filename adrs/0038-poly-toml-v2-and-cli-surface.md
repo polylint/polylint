@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-03
+- Amended by: ADR 0116 (`[engines.python-types] backend` takes `"ty"` only; `"pyrefly"` is an error)
 
 ## Context
 
@@ -85,8 +86,8 @@ typos ships as its own component, and a default-on engine would force a download
 first run. `poly migrate` writes `enabled = true` into any v1 config that relied on the old
 default, so existing projects keep their behaviour.
 
-**Project checks use engine tables too.** `[engines.python-types] backend = "ty"` (or
-`"pyrefly"`) selects the Python type checker. Whole-project engines are configured exactly like
+**Project checks use engine tables too.** `[engines.python-types] backend = "ty"` (or,
+until ADR 0116, `"pyrefly"`) selects the Python type checker. Whole-project engines are configured exactly like
 per-file ones.
 
 ### Components, version, root, workspace

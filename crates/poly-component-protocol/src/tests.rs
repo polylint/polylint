@@ -507,7 +507,7 @@ fn describe_carries_the_selection_an_engine_declares() {
         protocol: PROTOCOL_VERSION,
         component_version: "1".into(),
         engines: vec![WireEngineDesc {
-            name: "pyrefly".into(),
+            name: "alt".into(),
             languages: vec!["python".into()],
             capabilities: WireCapabilities {
                 lint: false,
@@ -540,7 +540,7 @@ fn describe_carries_the_selection_an_engine_declares() {
     let chosen = describe(Some(WireSelection {
         table: "python-types".into(),
         key: "backend".into(),
-        value: "pyrefly".into(),
+        value: "alt".into(),
         default: false,
     }));
     assert_eq!(decode_describe(&encode_describe(&chosen).unwrap()).unwrap(), chosen);

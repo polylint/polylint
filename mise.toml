@@ -42,7 +42,6 @@ run = [
   "mise install",
   "cargo fetch",
   "cargo fetch --manifest-path components/Cargo.toml",
-  "cargo fetch --manifest-path components-pyrefly/Cargo.toml",
   "cargo fetch --manifest-path components-secrets/Cargo.toml",
   "cargo fetch --manifest-path components-tsrs/Cargo.toml",
   "cargo fetch --manifest-path components-r/Cargo.toml",
@@ -55,7 +54,6 @@ description = "Build the root workspace and the components workspaces"
 run = [
   "cargo build --workspace --exclude conformance",
   "cargo build --manifest-path components/Cargo.toml --workspace",
-  "cargo build --manifest-path components-pyrefly/Cargo.toml --workspace",
   "cargo build --manifest-path components-secrets/Cargo.toml --workspace",
   "cargo build --manifest-path components-tsrs/Cargo.toml --workspace",
   "cargo build --manifest-path components-r/Cargo.toml --workspace",
@@ -67,7 +65,6 @@ description = "Run the test suite of the root workspace and the components works
 run = [
   "cargo test --workspace --exclude conformance",
   "cargo test --manifest-path components/Cargo.toml --workspace --no-fail-fast",
-  "cargo test --manifest-path components-pyrefly/Cargo.toml --workspace --no-fail-fast",
   "cargo test --manifest-path components-secrets/Cargo.toml --workspace --no-fail-fast",
   "cargo test --manifest-path components-tsrs/Cargo.toml --workspace --no-fail-fast",
   "cargo test --manifest-path components-r/Cargo.toml --workspace --no-fail-fast",
@@ -84,7 +81,6 @@ description = "Clippy (deny warnings) plus poly's own lint over the repo"
 run = [
   "cargo clippy --workspace --exclude conformance --all-targets -- -D warnings",
   "cargo clippy --manifest-path components/Cargo.toml --workspace --all-targets -- -D warnings",
-  "cargo clippy --manifest-path components-pyrefly/Cargo.toml --workspace --all-targets -- -D warnings",
   "cargo clippy --manifest-path components-secrets/Cargo.toml --workspace --all-targets -- -D warnings",
   "cargo clippy --manifest-path components-tsrs/Cargo.toml --workspace --all-targets -- -D warnings",
   "cargo clippy --manifest-path components-r/Cargo.toml --workspace --all-targets -- -D warnings",
@@ -98,7 +94,6 @@ alias = ["fmt"]
 run = [
   "cargo fmt",
   "cargo fmt --manifest-path components/Cargo.toml --all",
-  "cargo fmt --manifest-path components-pyrefly/Cargo.toml --all",
   "cargo fmt --manifest-path components-secrets/Cargo.toml --all",
   "cargo fmt --manifest-path components-tsrs/Cargo.toml --all",
   "cargo fmt --manifest-path components-r/Cargo.toml --all",
@@ -112,7 +107,6 @@ alias = ["fmt:check"]
 run = [
   "cargo fmt --check",
   "cargo fmt --manifest-path components/Cargo.toml --all --check",
-  "cargo fmt --manifest-path components-pyrefly/Cargo.toml --all --check",
   "cargo fmt --manifest-path components-secrets/Cargo.toml --all --check",
   "cargo fmt --manifest-path components-tsrs/Cargo.toml --all --check",
   "cargo fmt --manifest-path components-r/Cargo.toml --all --check",

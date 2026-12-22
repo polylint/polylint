@@ -477,7 +477,6 @@ fn an_explicit_selection_is_not_needed_when_its_engines_are_skipped() {
 #[cfg(feature = "all-engines")]
 const EXTERNAL_FAMILIES: &[&str] = &[
     "engine-biome",
-    "engine-pyrefly",
     "engine-r",
     "engine-rbcop",
     "engine-ruby",
@@ -550,10 +549,10 @@ fn python_index() -> ComponentIndex {
                 vec![declaring(engine("python-types", &["python"]), "ty", true)],
             ),
             component(
-                "pyrefly",
-                "engine-pyrefly",
+                "alt",
+                "engine-alt",
                 true,
-                vec![declaring(engine("pyrefly", &["python"]), "pyrefly", false)],
+                vec![declaring(engine("alt", &["python"]), "alt", false)],
             ),
         ],
         presets: BTreeMap::new(),
@@ -588,35 +587,35 @@ fn python_names(config: &Config) -> Vec<String> {
 }
 
 #[test]
-fn the_pyrefly_component_is_fetched_only_when_the_backend_names_it() {
-    assert_eq!(python_names(&Config::default()), ["python"], "pyrefly is opt-in");
+fn the_alt_component_is_fetched_only_when_the_backend_names_it() {
+    assert_eq!(python_names(&Config::default()), ["python"], "alt is opt-in");
 
     let mut ty = Config::default();
     ty.engines.insert("python-types".into(), python_types("ty"));
-    assert_eq!(python_names(&ty), ["python"], "the ty backend leaves pyrefly alone");
+    assert_eq!(python_names(&ty), ["python"], "the ty backend leaves alt alone");
 
-    let mut pyrefly = Config::default();
-    pyrefly.engines.insert("python-types".into(), python_types("pyrefly"));
-    assert_eq!(python_names(&pyrefly), ["pyrefly", "python"]);
+    let mut alt = Config::default();
+    alt.engines.insert("python-types".into(), python_types("alt"));
+    assert_eq!(python_names(&alt), ["alt", "python"]);
 }
 
 #[test]
-fn a_v1_language_table_selecting_pyrefly_fetches_its_component() {
+fn a_v1_language_table_selecting_alt_fetches_its_component() {
     let config = Config {
-        lint: toml::toml! { [python.python-types] backend = "pyrefly" },
+        lint: toml::toml! { [python.python-types] backend = "alt" },
         ..Config::default()
     };
-    assert_eq!(python_names(&config), ["pyrefly", "python"]);
+    assert_eq!(python_names(&config), ["alt", "python"]);
 }
 
 #[test]
-fn switching_the_shared_table_off_does_not_fetch_pyrefly() {
+fn switching_the_shared_table_off_does_not_fetch_alt() {
     let mut config = Config::default();
-    let mut table = python_types("pyrefly");
+    let mut table = python_types("alt");
     table.enabled = Some(false);
     config.engines.insert("python-types".into(), table);
     assert!(
-        !python_names(&config).contains(&"pyrefly".to_owned()),
+        !python_names(&config).contains(&"alt".to_owned()),
         "`enabled = false` on the shared table switches the routed engine off with it"
     );
 }
@@ -639,14 +638,11 @@ fn python_names_under(config: &Config, only: &[&str], skip: &[&str]) -> Vec<Stri
 #[test]
 fn the_shared_table_name_deselects_the_component_of_the_routed_engine() {
     let mut config = Config::default();
-    config.engines.insert("python-types".into(), python_types("pyrefly"));
+    config.engines.insert("python-types".into(), python_types("alt"));
     assert!(python_names_under(&config, &[], &["python-types"]).is_empty());
-    assert_eq!(
-        python_names_under(&config, &["python-types"], &[]),
-        ["python", "pyrefly"]
-    );
-    assert_eq!(python_names_under(&config, &["pyrefly"], &[]), ["pyrefly"]);
-    assert_eq!(python_names_under(&config, &[], &["pyrefly"]), ["python"]);
+    assert_eq!(python_names_under(&config, &["python-types"], &[]), ["python", "alt"]);
+    assert_eq!(python_names_under(&config, &["alt"], &[]), ["alt"]);
+    assert_eq!(python_names_under(&config, &[], &["alt"]), ["python"]);
 }
 
 fn whole_tree(mut desc: WireEngineDesc) -> WireEngineDesc {

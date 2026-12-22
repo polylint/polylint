@@ -163,7 +163,7 @@ lock` and the run measures almost nothing.
 `mise run harden` therefore first runs `mise run components:dev web biome ruby r`
 and builds the harness with `--features dev-lock` against the
 `target/components/components.lock.json` it writes, the same arrangement as the
-`component parity` CI job. The opt-in components (`pyrefly`, `tsrs`, `secrets`)
+`component parity` CI job. The opt-in components (`tsrs`, `secrets`)
 are left out: the measurement config does not enable them.
 
 | Variable | Effect |

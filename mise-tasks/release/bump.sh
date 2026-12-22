@@ -22,7 +22,6 @@
 #                                         would pin the platform packages this release has not published yet.
 #   components/Cargo.toml                 [workspace.package] version (poly-bundled and the poly-engines-* crates
 #                                         inherit it); components/Cargo.lock is refreshed with the root lock.
-#   components-pyrefly/Cargo.toml         the same for the pyrefly workspace and its lock.
 #   components-secrets/Cargo.toml         the same for the secret-scanning workspace and its lock.
 #   components-tsrs/Cargo.toml            the same for the TypeScript type-checking workspace and its lock.
 #   components-r/Cargo.toml               the same for the R (air and jarl) workspace and its lock.
@@ -68,14 +67,6 @@ sed -i.bak -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" components/Carg
 rm components/Cargo.toml.bak
 if ! grep -qxF "version = \"$VERSION\"" components/Cargo.toml; then
   echo "error: components/Cargo.toml [workspace.package] version bump did not apply" >&2
-  exit 1
-fi
-
-echo "→ components-pyrefly/Cargo.toml [workspace.package] → $VERSION"
-sed -i.bak -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" components-pyrefly/Cargo.toml
-rm components-pyrefly/Cargo.toml.bak
-if ! grep -qxF "version = \"$VERSION\"" components-pyrefly/Cargo.toml; then
-  echo "error: components-pyrefly/Cargo.toml [workspace.package] version bump did not apply" >&2
   exit 1
 fi
 
@@ -126,10 +117,9 @@ fi
 if [[ "${SKIP_CARGO_UPDATE:-0}" != "1" ]]; then
   echo "→ alef component crates → $VERSION"
   "${ALEF:-alef}" generate --skip-compile >/dev/null
-  echo "→ Cargo.lock, components/Cargo.lock, components-pyrefly/Cargo.lock, components-r/Cargo.lock, components-rbcop/Cargo.lock, components-secrets/Cargo.lock, components-tsrs/Cargo.lock and crates/polylint/Cargo.lock"
+  echo "→ Cargo.lock, components/Cargo.lock, components-r/Cargo.lock, components-rbcop/Cargo.lock, components-secrets/Cargo.lock, components-tsrs/Cargo.lock and crates/polylint/Cargo.lock"
   cargo update --workspace --quiet
   cargo update --workspace --manifest-path components/Cargo.toml --quiet
-  cargo update --workspace --manifest-path components-pyrefly/Cargo.toml --quiet
   cargo update --workspace --manifest-path components-secrets/Cargo.toml --quiet
   cargo update --workspace --manifest-path components-r/Cargo.toml --quiet
   cargo update --workspace --manifest-path components-rbcop/Cargo.toml --quiet

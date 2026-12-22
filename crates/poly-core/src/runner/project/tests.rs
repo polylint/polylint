@@ -29,14 +29,14 @@ fn sources(engines: Vec<Arc<dyn Engine>>) -> EngineSources {
     EngineSources::new([Arc::new(Fixed(engines)) as Arc<dyn EngineSource>])
 }
 
-/// The `pyrefly` engine as the component index describes it: a Python project check.
-fn pyrefly_component() -> ComponentEngine {
-    ComponentEngine::unavailable_declining("pyrefly", &pyrefly_desc(), "0000000000000000", "test").unwrap()
+/// An alternative `python-types` backend as a component index describes it: a Python project check, opt-in.
+fn alt_component() -> ComponentEngine {
+    ComponentEngine::unavailable_declining("alt", &alt_desc(), "0000000000000000", "test").unwrap()
 }
 
-fn pyrefly_desc() -> WireEngineDesc {
+fn alt_desc() -> WireEngineDesc {
     WireEngineDesc {
-        name: "pyrefly".into(),
+        name: "alt".into(),
         languages: vec!["python".into()],
         capabilities: WireCapabilities {
             lint: false,
@@ -44,7 +44,7 @@ fn pyrefly_desc() -> WireEngineDesc {
             fix: false,
             project: true,
         },
-        version: "pyrefly-test".into(),
+        version: "alt-test".into(),
         option_keys: Vec::new(),
         hooks: 0,
         takes_over_tier_one: false,
@@ -58,9 +58,21 @@ fn pyrefly_desc() -> WireEngineDesc {
         selection: Some(WireSelection {
             table: "python-types".into(),
             key: "backend".into(),
-            value: "pyrefly".into(),
+            value: "alt".into(),
             default: false,
         }),
+    }
+}
+
+/// A component index declaring the `alt` backend of `python-types`, the way an alternative type checker would.
+fn alt_index() -> ComponentIndex {
+    ComponentIndex {
+        components: vec![poly_component_index::Component {
+            name: "alts".into(),
+            engines: vec![alt_desc()],
+            ..Default::default()
+        }],
+        ..ComponentIndex::default()
     }
 }
 
@@ -71,14 +83,14 @@ fn planned(config: Config) -> Vec<&'static str> {
         config_id: 0,
     }];
     let configs = ConfigSet::single(config);
-    let components = ResolvedComponents::serving(0, Language::Python, vec![pyrefly_component()]);
+    let components = ResolvedComponents::serving(0, Language::Python, vec![alt_component()]);
     plan_project_engines(
         &files,
         &configs,
         EngineSelection::new(&[], &[]),
         &components,
         &[],
-        poly_component_index::index(),
+        &alt_index(),
         None,
     )
     .0
@@ -106,13 +118,13 @@ fn python_types_is_planned_once_a_backend_is_set() {
 }
 
 #[test]
-fn the_ty_backend_plans_ty_and_not_pyrefly() {
+fn the_ty_backend_plans_ty_and_not_alt() {
     assert_eq!(planned(with_backend("ty")), ["python-types"]);
 }
 
 #[test]
-fn the_pyrefly_backend_plans_the_component_engine_and_ty_stands_down() {
-    assert_eq!(planned(with_backend("pyrefly")), ["pyrefly"]);
+fn the_alt_backend_plans_the_component_engine_and_ty_stands_down() {
+    assert_eq!(planned(with_backend("alt")), ["alt"]);
 }
 
 #[test]
@@ -128,19 +140,19 @@ fn the_routed_engine_reads_the_shared_table() {
         config_id: 0,
     }];
     let lint: toml::Table =
-        toml::from_str("[python.python-types]\nbackend = \"pyrefly\"\npython_version = \"3.11\"\n").unwrap();
+        toml::from_str("[python.python-types]\nbackend = \"alt\"\npython_version = \"3.11\"\n").unwrap();
     let configs = ConfigSet::single(Config {
         lint,
         ..Config::default()
     });
-    let components = ResolvedComponents::serving(0, Language::Python, vec![pyrefly_component()]);
+    let components = ResolvedComponents::serving(0, Language::Python, vec![alt_component()]);
     let (plans, _, _) = plan_project_engines(
         &files,
         &configs,
         EngineSelection::new(&[], &[]),
         &components,
         &[],
-        poly_component_index::index(),
+        &alt_index(),
         None,
     );
     assert_eq!(plans.len(), 1);
@@ -156,7 +168,7 @@ fn the_routed_engine_reads_the_shared_table() {
 
 #[test]
 fn switching_the_shared_table_off_stops_both_backends() {
-    let lint: toml::Table = toml::from_str("[python.python-types]\nbackend = \"pyrefly\"\nenabled = false\n").unwrap();
+    let lint: toml::Table = toml::from_str("[python.python-types]\nbackend = \"alt\"\nenabled = false\n").unwrap();
     let config = Config {
         lint,
         ..Config::default()
@@ -175,14 +187,14 @@ fn planned_with(config: Config, only: &[&str], skip: &[&str]) -> Vec<&'static st
         skip.iter().map(|s| (*s).to_owned()).collect(),
     );
     let configs = ConfigSet::single(config);
-    let components = ResolvedComponents::serving(0, Language::Python, vec![pyrefly_component()]);
+    let components = ResolvedComponents::serving(0, Language::Python, vec![alt_component()]);
     plan_project_engines(
         &files,
         &configs,
         EngineSelection::new(&only, &skip),
         &components,
         &[],
-        poly_component_index::index(),
+        &alt_index(),
         None,
     )
     .0
@@ -192,19 +204,16 @@ fn planned_with(config: Config, only: &[&str], skip: &[&str]) -> Vec<&'static st
 }
 
 #[test]
-fn skipping_the_shared_table_stops_the_pyrefly_backend() {
-    assert!(planned_with(with_backend("pyrefly"), &[], &["python-types"]).is_empty());
-    assert_eq!(planned_with(with_backend("pyrefly"), &[], &["ruff"]), ["pyrefly"]);
+fn skipping_the_shared_table_stops_the_alt_backend() {
+    assert!(planned_with(with_backend("alt"), &[], &["python-types"]).is_empty());
+    assert_eq!(planned_with(with_backend("alt"), &[], &["ruff"]), ["alt"]);
 }
 
 #[test]
-fn only_the_shared_table_keeps_the_pyrefly_backend() {
-    assert_eq!(
-        planned_with(with_backend("pyrefly"), &["python-types"], &[]),
-        ["pyrefly"]
-    );
-    assert_eq!(planned_with(with_backend("pyrefly"), &["pyrefly"], &[]), ["pyrefly"]);
-    assert!(planned_with(with_backend("pyrefly"), &["ruff"], &[]).is_empty());
+fn only_the_shared_table_keeps_the_alt_backend() {
+    assert_eq!(planned_with(with_backend("alt"), &["python-types"], &[]), ["alt"]);
+    assert_eq!(planned_with(with_backend("alt"), &["alt"], &[]), ["alt"]);
+    assert!(planned_with(with_backend("alt"), &["ruff"], &[]).is_empty());
 }
 
 #[test]
@@ -218,7 +227,7 @@ fn the_table_name_selects_the_ty_backend_too() {
 
 #[test]
 fn a_non_string_backend_plans_the_default_so_it_can_report_the_value() {
-    for value in ["1", "true", "[\"pyrefly\"]"] {
+    for value in ["1", "true", "[\"alt\"]"] {
         let lint: toml::Table = toml::from_str(&format!("[python.python-types]\nbackend = {value}\n")).unwrap();
         let config = Config {
             lint,
@@ -235,7 +244,7 @@ fn a_backend_whose_engine_this_run_lacks_is_an_error_naming_the_component() {
         language: Language::Python,
         config_id: 0,
     }];
-    let configs = ConfigSet::single(with_backend("pyrefly"));
+    let configs = ConfigSet::single(with_backend("alt"));
     let no_components = ResolvedComponents::default();
     let (plans, errors, _) = plan_project_engines(
         &files,
@@ -243,7 +252,7 @@ fn a_backend_whose_engine_this_run_lacks_is_an_error_naming_the_component() {
         EngineSelection::new(&[], &[]),
         &no_components,
         &[],
-        poly_component_index::index(),
+        &alt_index(),
         None,
     );
     assert!(plans.is_empty());
@@ -255,18 +264,18 @@ fn a_backend_whose_engine_this_run_lacks_is_an_error_naming_the_component() {
     );
     let message = &errors[0].message;
     assert!(
-        message.contains("`pyrefly` component") && message.contains("[components] disable"),
+        message.contains("`alts` component") && message.contains("[components] disable"),
         "{message}"
     );
 
-    let skip = ["pyrefly".to_owned()];
+    let skip = ["alt".to_owned()];
     let (_, errors, _) = plan_project_engines(
         &files,
         &configs,
         EngineSelection::new(&[], &skip),
         &no_components,
         &[],
-        poly_component_index::index(),
+        &alt_index(),
         None,
     );
     assert!(errors.is_empty(), "a run that skipped the backend asked for that");
@@ -280,7 +289,7 @@ fn planned_all(config: Config, only: &[&str], index: &ComponentIndex) -> (usize,
     }];
     let only: Vec<String> = only.iter().map(|s| (*s).to_owned()).collect();
     let configs = ConfigSet::single(config);
-    let components = ResolvedComponents::serving(0, Language::Python, vec![pyrefly_component()]);
+    let components = ResolvedComponents::serving(0, Language::Python, vec![alt_component()]);
     let (plans, errors, skips) = plan_project_engines(
         &files,
         &configs,
@@ -298,18 +307,18 @@ fn planned_all(config: Config, only: &[&str], index: &ComponentIndex) -> (usize,
 }
 
 #[test]
-fn only_pyrefly_over_another_backend_is_a_counted_skip_naming_why() {
-    let (plans, errors, skips) = planned_all(with_backend("ty"), &["pyrefly"], poly_component_index::index());
+fn only_alt_over_another_backend_is_a_counted_skip_naming_why() {
+    let (plans, errors, skips) = planned_all(with_backend("ty"), &["alt"], &alt_index());
     assert_eq!((plans, errors.len()), (0, 0));
     assert_eq!(
         skips,
-        ["`--only pyrefly` selects nothing here: `[python-types] backend` is \"ty\""]
+        ["`--only alt` selects nothing here: `[python-types] backend` is \"ty\""]
     );
     assert!(
         !crate::is_withdrawal_reason(&skips[0]),
         "must be charged to --deny-skips"
     );
-    let (_, _, skips) = planned_all(Config::default(), &["python-types"], poly_component_index::index());
+    let (_, _, skips) = planned_all(Config::default(), &["python-types"], &alt_index());
     assert_eq!(
         skips,
         ["`--only python-types` selects nothing here: `[python-types] backend` is unset"]
@@ -318,14 +327,14 @@ fn only_pyrefly_over_another_backend_is_a_counted_skip_naming_why() {
 
 #[test]
 fn an_unrelated_only_or_a_satisfied_one_adds_no_skip() {
-    let index = poly_component_index::index();
+    let index = &alt_index();
     assert!(planned_all(with_backend("ty"), &["ruff"], index).2.is_empty());
-    assert!(planned_all(with_backend("pyrefly"), &["pyrefly"], index).2.is_empty());
+    assert!(planned_all(with_backend("alt"), &["alt"], index).2.is_empty());
     assert!(planned_all(with_backend("ty"), &[], index).2.is_empty());
 }
 
 fn fake_index() -> ComponentIndex {
-    let mut desc = pyrefly_desc();
+    let mut desc = alt_desc();
     desc.name = "fake".into();
     desc.selection = Some(WireSelection {
         table: "fake-types".into(),
@@ -362,7 +371,7 @@ fn the_run_index_decides_what_is_claimed() {
         language: Language::Python,
         config_id: 0,
     }];
-    let configs = ConfigSet::single(with_backend("pyrefly"));
+    let configs = ConfigSet::single(with_backend("alt"));
     let none = ResolvedComponents::default();
     let empty = ComponentIndex::default();
     let (plans, errors, _) = plan_project_engines(
@@ -378,7 +387,7 @@ fn the_run_index_decides_what_is_claimed() {
     assert_eq!(
         plans.len(),
         1,
-        "no engine of this run's index claims `pyrefly`, so the default reports it"
+        "no engine of this run's index claims `alt`, so the default reports it"
     );
 }
 
@@ -441,12 +450,12 @@ fn an_engine_behind_a_gate_that_is_off_never_reports_an_unavailable_backend() {
             EngineSelection::new(&[], &[]),
             &none,
             &[],
-            poly_component_index::index(),
+            &alt_index(),
             Some(&sources),
         );
         errors.len()
     };
-    let lint: toml::Table = toml::from_str("[python.python-types]\nbackend = \"pyrefly\"\n").unwrap();
+    let lint: toml::Table = toml::from_str("[python.python-types]\nbackend = \"alt\"\n").unwrap();
     let off = Config {
         lint,
         ..Config::default()
@@ -454,14 +463,14 @@ fn an_engine_behind_a_gate_that_is_off_never_reports_an_unavailable_backend() {
     assert_eq!(
         plan_errors(off),
         1,
-        "the unavailable `pyrefly` is reported by the default engine only"
+        "the unavailable `alt` is reported by the default engine only"
     );
 }
 
 #[test]
 fn the_cache_key_tells_a_narrowed_check_from_a_full_one_and_targets_apart() {
     let plan = ProjectPlan {
-        engine: Arc::new(pyrefly_component()),
+        engine: Arc::new(alt_component()),
         source: None,
         config_id: 0,
         config: EngineConfig {

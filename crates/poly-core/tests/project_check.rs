@@ -442,65 +442,23 @@ fn a_non_string_backend_is_an_error_not_a_silent_off() {
     });
 }
 
-/// `backend = "pyrefly"` with the pyrefly component disabled must not leave the run type-checking nothing.
+/// `backend = "pyrefly"` names a removed component: the run reports it as an error that points at ty, instead of
+/// type-checking nothing and reading as clean.
 #[test]
-fn a_backend_of_a_disabled_component_is_an_error_naming_it() {
+fn the_removed_pyrefly_backend_is_an_error_pointing_at_ty() {
     let dir = tempfile::tempdir().unwrap();
     with_engines(Vec::new(), || {
         write(dir.path(), "app.py", "count: int = \"three\"\n");
-        let components = poly_config::v2::ComponentsConfig {
-            disable: vec!["pyrefly".to_owned()],
-            ..Default::default()
-        };
         let run = lint(
             dir.path(),
-            &python_types_config("\"pyrefly\"", components.clone()),
+            &python_types_config("\"pyrefly\"", Default::default()),
             true,
         );
         let message = error_text(&run);
         assert!(
-            message.contains("`pyrefly` component") && message.contains("[components] disable"),
+            message.contains("the pyrefly backend was removed") && message.contains("ty is the only type checker"),
             "{message}"
         );
-
-        let skipped = RunOptions {
-            skip: vec!["pyrefly".to_owned()],
-            ..opts(true)
-        };
-        let config = python_types_config("\"pyrefly\"", components);
-        let run = lint_run(&[dir.path().to_path_buf()], &config, &skipped, false, false).unwrap();
-        assert!(run.errors.is_empty(), "{}", error_text(&run));
-    });
-}
-
-/// `--only pyrefly` under `backend = "ty"` asks for a check the config leaves nothing to run: the run says so as a
-/// skip that is not a withdrawal, so `--deny-skips` / `--max-skips` count it instead of reading it as a clean pass.
-#[test]
-fn only_naming_an_unselected_type_checker_is_a_counted_skip() {
-    let dir = tempfile::tempdir().unwrap();
-    with_engines(Vec::new(), || {
-        write(dir.path(), "app.py", "count: int = \"three\"\n");
-        let only = RunOptions {
-            only: vec!["pyrefly".to_owned()],
-            ..opts(true)
-        };
-        let config = python_types_config("\"ty\"", Default::default());
-        let run = lint_run(&[dir.path().to_path_buf()], &config, &only, false, false).unwrap();
-        assert!(run.errors.is_empty(), "{}", error_text(&run));
-
-        let reason = "`--only pyrefly` selects nothing here: `[python-types] backend` is \"ty\"";
-        let found: Vec<_> = run.skipped.iter().filter(|s| s.reason == reason).collect();
-        assert_eq!(found.len(), 1, "{:?}", run.skipped);
-        // An in-memory config has no directory, so the scope is the working directory.
-        assert_eq!(found[0].path, std::env::current_dir().unwrap());
-
-        // The budget the CLI's `report_skip_budget` applies: every skip that is not a withdrawal.
-        let charged = run
-            .skipped
-            .iter()
-            .filter(|entry| !poly_core::is_withdrawal_reason(&entry.reason))
-            .count();
-        assert!(charged >= 1, "--deny-skips would pass: {:?}", run.skipped);
     });
 }
 
@@ -1132,31 +1090,14 @@ mod fix_passes {
     }
 
     #[test]
-    fn an_unavailable_backend_error_is_reported_once_across_fix_passes() {
-        let components = poly_config::v2::ComponentsConfig {
-            disable: vec!["pyrefly".to_owned()],
-            ..Default::default()
-        };
-        let run = fixing_run(&python_types_config("\"pyrefly\"", components), opts(true));
+    fn the_removed_backend_error_is_reported_once_across_fix_passes() {
+        let run = fixing_run(&python_types_config("\"pyrefly\"", Default::default()), opts(true));
         let named = run
             .errors
             .iter()
-            .filter(|e| e.message.contains("`pyrefly` component"))
+            .filter(|e| e.message.contains("the pyrefly backend was removed"))
             .count();
         assert_eq!(named, 1, "{:?}", run.errors);
-    }
-
-    #[test]
-    fn a_counted_only_skip_is_reported_once_across_fix_passes() {
-        let only = RunOptions {
-            only: vec!["pyrefly".to_owned(), "dotenv".to_owned()],
-            ..opts(true)
-        };
-        let run = fixing_run(&python_types_config("\"ty\"", Default::default()), only);
-        assert!(run.errors.is_empty(), "{}", error_text(&run));
-        let reason = "`--only pyrefly` selects nothing here: `[python-types] backend` is \"ty\"";
-        let found = run.skipped.iter().filter(|s| s.reason == reason).count();
-        assert_eq!(found, 1, "{:?}", run.skipped);
     }
 
     fn fix_run(engines: Vec<Arc<dyn Engine>>, file: &str, content: &str) -> (String, LintRun) {

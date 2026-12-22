@@ -137,7 +137,7 @@ built-in ast-grep rules.
 
 | Language or files | Lint | Format | How it runs |
 |---|---|---|---|
-| Python | ruff; ty or pyrefly (opt-in type check) · Q · AG | ruff | component `python` (`pyrefly`) |
+| Python | ruff; ty (opt-in type check) · Q · AG | ruff | component `python` |
 | JavaScript, TypeScript, JSX, TSX | oxlint; skif (opt-in workspace check); tsrs (opt-in, experimental type check) · Q | oxc formatter | component `web` (`tsrs`) |
 | JSON, JSONC | oxc parse errors | oxc formatter | component `web` |
 | YAML | serde_yaml | oxc_formatter_yaml | component `web` |

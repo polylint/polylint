@@ -148,8 +148,8 @@ pub trait ProjectAnalysis: Engine {
         ProjectInputs::default()
     }
 
-    /// How a config table picks this engine among alternatives sharing it (ty and pyrefly share
-    /// `[engines.python-types]`, told apart by its `backend`). `None` for an engine nothing chooses between.
+    /// How a config table picks this engine among alternatives sharing it (engines that share
+    /// `[engines.python-types]` are told apart by its `backend`). `None` for an engine nothing chooses between.
     fn selection(&self) -> Option<WireSelection> {
         None
     }

@@ -31,6 +31,10 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   release matching the SDK's version.
 - **`RunService::with_root`.** A `polylint-service` host roots every run at a directory other than the process working directory, which the wire request cannot name and the SDK's path containment now requires for paths outside it.
 
+### Removed
+
+- **BREAKING: the pyrefly component and `[python-types] backend = "pyrefly"`.** ty is the only type checker. `backend = "pyrefly"` is now a hard error (exit 2) that points at ty (ADR 0116). Migration: delete `backend = "pyrefly"` (or set `"ty"`), and re-map pyrefly rule codes in `per_file_ignores` and `poly: allow[...]` directives to ty codes.
+
 ### Fixed
 
 - **CI on main.** The Go sidecars move to Go 1.27.5 (GO-2026-7038 in `encoding/json`) with the toolchain baseline v1.27.14, the `polylint-service` tests and doctest root their runs at their fixture, the symlink containment test is Unix-only, the skif fixtures pin the repository's pnpm, and the alef release pins match the published `v0.135.24` archives.
