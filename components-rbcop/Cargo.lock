@@ -1144,7 +1144,7 @@ dependencies = [
  "poly-component-protocol",
  "poly-engine-api",
  "poly-engines",
- "rbcop",
+ "polylint-rbcop",
  "serde_json",
  "tempfile",
  "toml",
@@ -1157,6 +1157,55 @@ dependencies = [
  "alef-component-abi",
  "poly-engines",
  "poly-engines-rbcop",
+]
+
+[[package]]
+name = "polylint-rbcop"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57193377a1ef217f8052d7bc4ca0d39a3e5d2d09662fdee8eee098029647dd6d"
+dependencies = [
+ "fancy-regex",
+ "libc",
+ "mimalloc",
+ "polylint-rbcop-ruby-prism",
+ "polylint-rbcop-rubydex",
+ "regex",
+ "ruby-prism-sys",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "polylint-rbcop-ruby-prism"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48384e8f4cf0791866fbd08c30874794caaa55dcf668d84961a4a9612d0149f3"
+dependencies = [
+ "ruby-prism-sys",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "polylint-rbcop-rubydex"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a518393a1cde6830f145dcce9891c53279fe902f8e80aef87d5d761e8dedb782"
+dependencies = [
+ "bitflags",
+ "bytecount",
+ "crossbeam-channel",
+ "crossbeam-deque",
+ "crossbeam-utils",
+ "glob",
+ "libc",
+ "line-index",
+ "polylint-rbcop-ruby-prism",
+ "ruby-rbs",
+ "serde",
+ "toml",
+ "url",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -1201,55 +1250,6 @@ name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
-
-[[package]]
-name = "rbcop"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4cc6d13c78a3ee83d1d41c999d48644bdcb8e784c78efb3a1251ca12ff6a4452"
-dependencies = [
- "fancy-regex",
- "libc",
- "mimalloc",
- "rbcop-ruby-prism",
- "rbcop-rubydex",
- "regex",
- "ruby-prism-sys",
- "xxhash-rust",
-]
-
-[[package]]
-name = "rbcop-ruby-prism"
-version = "1.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e5fb52eff03ae4070d639b5ed1200d3a6c8905f11fd25bcf524c6263e1c724f"
-dependencies = [
- "ruby-prism-sys",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "rbcop-rubydex"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b7164c8f11bdc7a1bd2b63e2a4563402b2004da062cc35c13bd1a98566a8424d"
-dependencies = [
- "bitflags",
- "bytecount",
- "crossbeam-channel",
- "crossbeam-deque",
- "crossbeam-utils",
- "glob",
- "libc",
- "line-index",
- "rbcop-ruby-prism",
- "ruby-rbs",
- "serde",
- "toml",
- "url",
- "xxhash-rust",
-]
 
 [[package]]
 name = "ref-cast"
@@ -1335,12 +1335,12 @@ dependencies = [
 
 [[package]]
 name = "ruby-prism-sys"
-version = "1.9.0"
+version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9f85fd9571455bdca2b3bf0b2f543cd13ac39d5de0026a8eb2deb94ffd264f00"
+checksum = "1fcfca28ae22c5f9ca3c93b7e0fd7c8d9e27efe0f845d703b335b18bde125752"
 dependencies = [
- "bindgen",
  "cc",
+ "shlex 2.0.1",
 ]
 
 [[package]]
@@ -1381,15 +1381,15 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.6"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
 dependencies = [
  "bitflags",
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2059,6 +2059,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "windows-sys"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
+dependencies = [
+ "windows-link 0.101.0",
 ]
 
 [[package]]
