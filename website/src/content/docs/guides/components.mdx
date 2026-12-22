@@ -40,9 +40,6 @@ Three components are not part of a bundled build, and `poly components list` say
   imports as `goimports` does, and with the tree-sitter tier otherwise. A core build downloads the `go` sidecar,
   which formats with gofumpt and goimports grouping and needs no Go toolchain (ADR 0050). It sorts and groups
   imports but never adds or removes one: that needs the `go` command, so an unused import stays.
-- **`pyrefly`**: it is built in a workspace of its own, so no bundled build links it, and a bundled build
-  embeds no lock to download it. `[engines.python-types] backend = "pyrefly"` therefore fails the run
-  (exit `2`) with that reason. Keep the default `backend = "ty"`, or use a core build.
 - **`r`**: air and jarl pin a biome revision of their own, so no bundled build links the component; every build
   downloads it when the run has R files, and a missing component is never replaced by the tree-sitter reindenter.
 - **`rbcop`**: rbcop pins its patched Prism 1.9 fork, which cannot link beside rubyfmt's Prism 2.x, so no bundled
@@ -51,7 +48,7 @@ Three components are not part of a bundled build, and `poly components list` say
   Ruby and reads the nearest `.rubocop.yml`; `rubyfmt` in the `ruby` component still formats.
 - **`tsrs`**: no bundled build links it (the compiler is large and the engine experimental), so
   `[engines.tsrs] enabled = true` needs a build that can download the component; elsewhere it fails the run with
-  the same reason as `pyrefly`.
+  the same reason as `r`.
 
 ## The components
 
@@ -59,7 +56,6 @@ Three components are not part of a bundled build, and `poly components list` say
 | --- | --- |
 | `web` | JavaScript, TypeScript, JSON (oxc), YAML, TOML, Markdown, CSS (malva), HTML and the other markup languages, adrlint, skif |
 | `python` | ruff, and `ty` for type checking |
-| `pyrefly` | pyrefly type checking (opt-in, fetched when `[engines.python-types] backend = "pyrefly"`) |
 | `r` | air R formatting and jarl R linting |
 | `tsrs` | tsrs TypeScript type checking (opt-in and experimental, fetched when `[engines.tsrs] enabled = true`) |
 | `sql` | sqruff |
@@ -79,7 +75,7 @@ Three components are not part of a bundled build, and `poly components list` say
 | `mcp` | the MCP server, a frontend component |
 
 `poly components list` prints the authoritative list from the index compiled into the binary.
-Presets name groups: `all` (every engine component except the opt-in `typos`, `uncomment`, `pyrefly`, `secrets` and `tsrs`, and `mcp`), and language names
+Presets name groups: `all` (every engine component except the opt-in `typos`, `uncomment`, `secrets` and `tsrs`, and `mcp`), and language names
 such as `python`, `ts`, `markdown` or `css`.
 
 ## Selecting components

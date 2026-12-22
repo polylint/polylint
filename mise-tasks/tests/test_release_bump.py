@@ -47,8 +47,6 @@ class ReleaseBumpTests(unittest.TestCase):
             shutil.copy2(source / filename, self.root / filename)
         (self.root / "components").mkdir()
         shutil.copy2(source / "components/Cargo.toml", self.root / "components/Cargo.toml")
-        (self.root / "components-pyrefly").mkdir()
-        shutil.copy2(source / "components-pyrefly/Cargo.toml", self.root / "components-pyrefly/Cargo.toml")
         (self.root / "components-secrets").mkdir()
         shutil.copy2(source / "components-secrets/Cargo.toml", self.root / "components-secrets/Cargo.toml")
         (self.root / "components-r").mkdir()
@@ -87,7 +85,6 @@ class ReleaseBumpTests(unittest.TestCase):
         self.assertEqual(package["version"], "0.29.1")
         for workspace in [
             "components",
-            "components-pyrefly",
             "components-r",
             "components-rbcop",
             "components-secrets",

@@ -1,6 +1,6 @@
 # 0042 — pyrefly Lives in Its Own Cargo Workspace
 
-- Status: Accepted
+- Status: Superseded by ADR 0116
 - Date: 2026-11-06
 - Amends: ADR 0040
 - Related: ADR 0038, ADR 0039

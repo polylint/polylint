@@ -65,25 +65,20 @@ const PLACEMENT: &[(&str, Placement)] = &[
 /// The family crates' own tests (`components/crates/poly-engines-ruby/tests/rubyfmt.rs`,
 /// `components/crates/poly-engines-biome/tests/index.rs`,
 /// `components/crates/poly-engines-web/tests/component_index.rs`, and
-/// `components-pyrefly/crates/poly-engines-pyrefly/tests/index.rs` for the pyrefly workspace and
 /// `components-secrets/crates/poly-engines-secrets/tests/index.rs` for the secrets one and
 /// `components-tsrs/crates/poly-engines-tsrs/tests/component_index.rs` for the tsrs one and
 /// `components-r/crates/poly-engines-r/tests/component_index.rs` for the R one and
 /// `components-rbcop/crates/poly-engines-rbcop/tests/component_index.rs` for the rbcop one) check the
 /// entries against the real engines.
-const EXTERNAL_COMPONENTS: &[&str] = &[
-    "biome", "pyrefly", "r", "rbcop", "ruby", "secrets", "tsrs", "web", "sh", "go",
-];
+const EXTERNAL_COMPONENTS: &[&str] = &["biome", "r", "rbcop", "ruby", "secrets", "tsrs", "web", "sh", "go"];
 
 /// Components built outside the `components/` workspace: no bundled build can link them.
-const DOWNLOAD_ONLY: &[&str] = &["pyrefly", "r", "rbcop", "secrets", "tsrs"];
+const DOWNLOAD_ONLY: &[&str] = &["r", "rbcop", "secrets", "tsrs"];
 
 /// Components in index order: name, kind, opt-in, cargo features.
 const COMPONENTS: &[(&str, ComponentKind, bool, &[&str])] = &[
     ("web", ComponentKind::Engines, false, &["engine-web"]),
     ("python", ComponentKind::Engines, false, &["engine-python"]),
-    // Opt-in: ty is the default type checker, and `[engines.python-types] backend = "pyrefly"` selects this one.
-    ("pyrefly", ComponentKind::Engines, true, &["engine-pyrefly"]),
     // Opt-in and cross-cutting: nothing scans for secrets until `[engines.secrets] enabled = true`.
     ("secrets", ComponentKind::Engines, true, &["engine-secrets"]),
     // Opt-in: `[engines.tsrs] enabled = true` selects this TypeScript type checker.

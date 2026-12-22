@@ -25,9 +25,6 @@ jobs:
           - workspace: components
             manifest: components/Cargo.toml
             config: components/deny.toml
-          - workspace: components-pyrefly
-            manifest: components-pyrefly/Cargo.toml
-            config: components-pyrefly/deny.toml
           - workspace: components-r
             manifest: components-r/Cargo.toml
             config: components-r/deny.toml

@@ -156,17 +156,6 @@ producer_dir = "components/crates/poly-engines-web-component"
 default_features = false
 targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 
-# pyrefly is a git-pinned dependency whose library crate links tikv-jemallocator 0.7, which cannot share a
-# lockfile with the rumdl in `components/` (one `links = "jemalloc"` crate per lockfile), so its family crate
-# lives in the separate `components-pyrefly/` workspace; alef generates and builds the producer there.
-[[crates.components]]
-name = "pyrefly"
-provides = [{ contract = "poly", implementation = "poly_engines_pyrefly::PyreflyComponent" }]
-source_manifest = "components-pyrefly/crates/poly-engines-pyrefly/Cargo.toml"
-producer_dir = "components-pyrefly/crates/poly-engines-pyrefly-component"
-default_features = false
-targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
-
 # R formatting with air and linting with jarl. Both pin a biome revision of their own (8c43bc0), which is not the one
 # `components/` pins for its biome engine, so the family crate lives in the separate `components-r/` workspace and alef
 # generates and builds the producer there (ADR 0070).

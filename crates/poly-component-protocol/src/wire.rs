@@ -329,8 +329,8 @@ pub struct WireEngineDesc {
 
 /// How one config table chooses between the engines that share it.
 ///
-/// `[engines.python-types] backend = "pyrefly"` is the engine table `python-types` with its key `backend`
-/// set to `pyrefly`: the engine declaring that value is the one that runs. Engines that declare the same
+/// `[engines.python-types] backend = "ty"` is the engine table `python-types` with its key `backend`
+/// set to `ty`: the engine declaring that value is the one that runs. Engines that declare the same
 /// `table` and `key` are alternatives; none runs until the key is set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]

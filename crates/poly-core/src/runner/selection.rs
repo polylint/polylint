@@ -51,7 +51,7 @@ impl<'a> EngineSelection<'a> {
     }
 
     /// Whether an engine survives the selection when `--only` / `--skip` may name it or the config table it
-    /// declares it shares with the alternative backends (`python-types` for both ty and pyrefly).
+    /// declares it shares with the alternative backends (`python-types`, shared by ty and any alternative backend).
     pub(crate) fn selects_declared(&self, name: &str, table: Option<&str>) -> bool {
         let names = |entry: &String| entry == name || table.is_some_and(|table| entry == table);
         if !self.only.is_empty() && !self.only.iter().any(names) {

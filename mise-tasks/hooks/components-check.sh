@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="Whole-workspace clippy, cargo-deny or rustdoc gate for the components/, components-pyrefly/, components-r/, components-rbcop/, components-secrets/ or components-tsrs/ cargo workspace"
+#MISE description="Whole-workspace clippy, cargo-deny or rustdoc gate for the components/, components-r/, components-rbcop/, components-secrets/ or components-tsrs/ cargo workspace"
 #USAGE arg "<check>" help="Which gate to run" { choices "clippy" "deny" "rustdoc"; }
-#USAGE arg "[workspace]" help="Which workspace (default: components)" default="components" { choices "components" "pyrefly" "r" "rbcop" "secrets" "tsrs"; }
-# Whole-workspace checks for the `components/`, `components-pyrefly/`, `components-r/`, `components-rbcop/`, `components-secrets/` and `components-tsrs/` cargo workspaces, which the root
+#USAGE arg "[workspace]" help="Which workspace (default: components)" default="components" { choices "components" "r" "rbcop" "secrets" "tsrs"; }
+# Whole-workspace checks for the `components/`, `components-r/`, `components-rbcop/`, `components-secrets/` and `components-tsrs/` cargo workspaces, which the root
 # workspace excludes so the root `cargo clippy` / `cargo deny` / `cargo doc` never see them.
 #
-# Usage: mise run hooks:components-check <clippy|deny|rustdoc> [components|pyrefly|r|rbcop|secrets|tsrs]
+# Usage: mise run hooks:components-check <clippy|deny|rustdoc> [components|r|rbcop|secrets|tsrs]
 set -euo pipefail
 
 if ! command -v cargo >/dev/null 2>&1; then
@@ -19,10 +19,6 @@ case "${2:-components}" in
 components)
   dir="components"
   generated=(poly-engines-web-component poly-engines-biome-component poly-engines-ruby-component)
-  ;;
-pyrefly)
-  dir="components-pyrefly"
-  generated=(poly-engines-pyrefly-component)
   ;;
 secrets)
   dir="components-secrets"
@@ -43,7 +39,7 @@ tsrs)
   generated=(poly-engines-tsrs-component)
   ;;
 *)
-  echo "usage: mise run hooks:components-check <clippy|deny|rustdoc> [components|pyrefly|r|rbcop|secrets|tsrs]" >&2
+  echo "usage: mise run hooks:components-check <clippy|deny|rustdoc> [components|r|rbcop|secrets|tsrs]" >&2
   exit 2
   ;;
 esac
@@ -64,7 +60,7 @@ rustdoc)
   exec cargo doc --manifest-path "$manifest" --workspace "${exclude[@]}" --no-deps --quiet "${doc_features[@]}"
   ;;
 *)
-  echo "usage: mise run hooks:components-check <clippy|deny|rustdoc> [components|pyrefly|r|rbcop|secrets|tsrs]" >&2
+  echo "usage: mise run hooks:components-check <clippy|deny|rustdoc> [components|r|rbcop|secrets|tsrs]" >&2
   exit 2
   ;;
 esac

@@ -187,6 +187,21 @@ fn unknown_backend_is_an_error() {
 }
 
 #[test]
+fn the_removed_pyrefly_backend_is_a_hard_error_pointing_at_ty() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = project(dir.path(), &[("app.py", "x = 1\n")]);
+    let cfg = config(&[("backend", toml::Value::String("pyrefly".into()))]);
+    let error = run(dir.path(), &files, &cfg, &ProjectEnvironment::default()).unwrap_err();
+    let text = format!("{error:#}");
+    assert_eq!(
+        text,
+        "the pyrefly backend was removed in 0.39.0; ty is the only type checker, so remove `backend = \"pyrefly\"` \
+         from `[python-types]` (or set `backend = \"ty\"`); rule codes differ, so re-map pyrefly codes in \
+         `per_file_ignores` and `poly: allow[...]` directives to ty's"
+    );
+}
+
+#[test]
 fn a_non_string_backend_is_an_error_that_prints_the_value() {
     let dir = tempfile::tempdir().unwrap();
     let files = project(dir.path(), &[("app.py", "x = 1\n")]);

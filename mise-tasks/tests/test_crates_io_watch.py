@@ -149,7 +149,6 @@ class GitDependencyTests(unittest.TestCase):
         for manifest in (
             ROOT / "Cargo.toml",
             ROOT / "components" / "Cargo.toml",
-            ROOT / "components-pyrefly" / "Cargo.toml",
             ROOT / "components-r" / "Cargo.toml",
             ROOT / "components-rbcop" / "Cargo.toml",
         ):

@@ -132,7 +132,7 @@ fn expand<'a>(index: &'a ComponentIndex, names: &[String]) -> impl Iterator<Item
 }
 
 /// The components hosting an engine whose declared selection (`WireSelection`) the table options `options_of`
-/// returns for its table pick: `backend = "pyrefly"` in `python-types` names the component declaring that value.
+/// returns for its table pick: `backend = "ty"` in `python-types` names the component declaring that value.
 fn selected_by_options<'a>(index: &'a ComponentIndex, options_of: &dyn Fn(&str) -> toml::Table) -> BTreeSet<&'a str> {
     index
         .components
@@ -212,7 +212,7 @@ pub(crate) fn selected_components<'a>(
     selected: Selected<'_>,
 ) -> Vec<&'a Component> {
     let mut named = explicit(index, config);
-    // An engine selected for this language (`backend = "pyrefly"` in a v1 `[lint.python.python-types]` table,
+    // An engine selected for this language (`backend = "ty"` in a v1 `[lint.python.python-types]` table,
     // or a v2 language layer) names its component, like an `[engines.X]` table does.
     named.extend(selected_by_options(index, &|table| {
         config.engine_config(language, table, Kind::Lint).options

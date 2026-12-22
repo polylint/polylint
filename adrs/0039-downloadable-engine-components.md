@@ -169,7 +169,7 @@ An engine may declare `capabilities.project`. The host sends
 site-packages and Python version resolved by the host, so no subprocess runs inside a component.
 It runs in a new runner phase after the per-file tier and is cached on (component sha, config,
 sorted file digests). Users are adrlint's tree-wide rules (ADR 0037's `MADR41`-`44`, `ADR50`/`51`,
-which a per-file engine cannot own), Python type checking (ty first, pyrefly second) and skif.
+which a per-file engine cannot own), Python type checking (ty; pyrefly was the second backend until ADR 0116) and skif.
 
 ### musl ships the full binary
 

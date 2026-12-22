@@ -45,7 +45,6 @@ jobs:
       - run: cargo fmt --all --check
       # components/ is excluded from the root workspace, so `--all` above never reaches it.
       - run: cargo fmt --manifest-path components/Cargo.toml --all --check
-      - run: cargo fmt --manifest-path components-pyrefly/Cargo.toml --all --check
       - run: cargo fmt --manifest-path components-r/Cargo.toml --all --check
       - run: cargo fmt --manifest-path components-rbcop/Cargo.toml --all --check
       - run: cargo fmt --manifest-path components-secrets/Cargo.toml --all --check
@@ -76,7 +75,6 @@ jobs:
           workspaces: |
             .
             components
-            components-pyrefly
             components-r
             components-rbcop
             components-secrets
@@ -97,11 +95,6 @@ jobs:
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run hooks:components-check clippy
-      - name: clippy (pyrefly workspace)
-        shell: bash
-        env:
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
-        run: mise run hooks:components-check clippy pyrefly
       - name: clippy (r workspace)
         shell: bash
         env:
@@ -128,11 +121,6 @@ jobs:
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run hooks:components-check rustdoc
-      - name: rustdoc lint (pyrefly workspace)
-        if: runner.os == 'Linux'
-        env:
-          MISE_TASK_RUN_AUTO_INSTALL: "false"
-        run: mise run hooks:components-check rustdoc pyrefly
       - name: rustdoc lint (r workspace)
         if: runner.os == 'Linux'
         env:
@@ -183,7 +171,6 @@ jobs:
           workspaces: |
             .
             components
-            components-pyrefly
       # The native-tool tests skip a tool that is absent; on Linux the four default-on tools must be
       # present, and POLY_REQUIRE_NATIVE_TOOLS (set on the test step) fails the run if one is missing.
       # shellcheck comes with the runner image. The others (zig, java, kotlin, R, swift, dart, gleam)
@@ -244,8 +231,6 @@ jobs:
           test "$count" -ge 9
       - name: test (components workspace)
         run: cargo test --locked --manifest-path components/Cargo.toml --workspace --no-fail-fast
-      - name: test (pyrefly workspace)
-        run: cargo test --locked --manifest-path components-pyrefly/Cargo.toml --workspace --no-fail-fast
 
   test-core:
     # The released flavour links only the quality, uncomment and ini engines; the workspace test run
@@ -956,12 +941,6 @@ jobs:
           command: check
           manifest-path: components/Cargo.toml
           arguments: --all-features --config components/deny.toml
-      - name: cargo-deny (pyrefly workspace)
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          command: check
-          manifest-path: components-pyrefly/Cargo.toml
-          arguments: --all-features --config components-pyrefly/deny.toml
       - name: cargo-deny (r workspace)
         uses: EmbarkStudios/cargo-deny-action@v2
         with:

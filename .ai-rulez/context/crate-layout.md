@@ -37,7 +37,7 @@ an installer (see release-versioning); the exception is the `components-tsrs/cra
 ## Workspace root
 
 - `Cargo.toml` — `[workspace]` (resolver 3, edition 2024, `rust-version = "1.100"`). Forty-four
-  members (plus five excluded workspaces: `components/`, `components-pyrefly/`, `components-r/`,
+  members (plus five excluded workspaces: `components/`, `components-r/`, `components-rbcop/`,
   `components-secrets/`, `components-tsrs/` — the last holds `poly-engines-tsrs`, its `-component` build and the
   published `polylint-*` libraries): `poly-core` (the engine library), `poly-cli` (builds the `poly` binary),
   `poly-config`, `poly-cache`, `poly-catalog`, `poly-hooks`, `poly-workspace`, `poly-mcp`,

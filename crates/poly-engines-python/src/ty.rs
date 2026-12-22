@@ -54,8 +54,8 @@ pub const ENGINE_NAME: &str = "python-types";
 /// The `backend` value that switches this engine on.
 const BACKEND: &str = "ty";
 
-/// The `backend` value served by the `pyrefly` component instead.
-const OTHER_BACKEND: &str = "pyrefly";
+/// The `backend` value of the pyrefly component, removed in favour of ty.
+const REMOVED_BACKEND: &str = "pyrefly";
 
 const OPTION_KEYS: &[(&str, OptionType)] = &[
     ("backend", OptionType::STRING),
@@ -130,9 +130,13 @@ impl ProjectAnalysis for TyEngine {
         match req.config.options.get("backend") {
             None => return Ok(Vec::new()),
             Some(value) if value.as_str() == Some(BACKEND) => {}
-            Some(other) => bail!(
-                "unknown `backend` {other} for `{ENGINE_NAME}`; the backends are \"{BACKEND}\" and \"{OTHER_BACKEND}\""
+            Some(value) if value.as_str() == Some(REMOVED_BACKEND) => bail!(
+                "the {REMOVED_BACKEND} backend was removed in 0.39.0; ty is the only type checker, so remove \
+                 `backend = \"{REMOVED_BACKEND}\"` from `[{ENGINE_NAME}]` (or set `backend = \"{BACKEND}\"`); rule \
+                 codes differ, so re-map {REMOVED_BACKEND} codes in `per_file_ignores` and `poly: allow[...]` \
+                 directives to ty's"
             ),
+            Some(other) => bail!("unknown `backend` {other} for `{ENGINE_NAME}`; the only backend is \"{BACKEND}\""),
         }
         let files: Vec<&ProjectFile> = req
             .files

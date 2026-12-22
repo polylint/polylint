@@ -99,25 +99,6 @@ files = "components/**/*.rs"
 workspace = true
 serial = "cargo"
 
-# The same gates for components-pyrefly/, the pyrefly workspace (jemalloc 0.7 cannot share components/'s lockfile).
-[hooks.pre-commit.commands.pyrefly-clippy]
-run = "mise run hooks:components-check clippy pyrefly"
-files = "components-pyrefly/**"
-workspace = true
-serial = "cargo"
-
-[hooks.pre-commit.commands.pyrefly-deny]
-run = "mise run hooks:components-check deny pyrefly"
-files = "components-pyrefly/**"
-workspace = true
-serial = "cargo"
-
-[hooks.pre-commit.commands.pyrefly-rustdoc]
-run = "mise run hooks:components-check rustdoc pyrefly"
-files = "components-pyrefly/**/*.rs"
-workspace = true
-serial = "cargo"
-
 # The same gates for components-r/, the R workspace (air and jarl pin a biome revision of their own).
 [hooks.pre-commit.commands.r-clippy]
 run = "mise run hooks:components-check clippy r"
@@ -177,7 +158,7 @@ files = "components-tsrs/**/*.rs"
 workspace = true
 serial = "cargo"
 
-# components/, components-pyrefly/, components-secrets/ and components-tsrs/ build the root crates by path, so a
+# components/, components-secrets/ and components-tsrs/ build the root crates by path, so a
 # dependency change in one of them stales their Cargo.lock without touching either directory; CI's --locked builds
 # then fail.
 [hooks.pre-commit.commands.components-lock]
@@ -187,8 +168,6 @@ files = [
   "Cargo.lock",
   "components/**/Cargo.toml",
   "components/Cargo.lock",
-  "components-pyrefly/**/Cargo.toml",
-  "components-pyrefly/Cargo.lock",
   "components-r/**/Cargo.toml",
   "components-r/Cargo.lock",
   "components-secrets/**/Cargo.toml",
