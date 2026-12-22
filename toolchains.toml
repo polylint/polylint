@@ -1,5 +1,11 @@
 baseline = "v1.27.14"
 
+# The component crates alef-component-abi/runtime are pinned at =1.0.0 in Cargo.toml, and the CLI
+# that builds and locks components must match that ABI; the baseline still carries 0.135.24.
+[overrides."github:xberg-io/alef"]
+version = "1.0.0"
+reason = "must match the alef-component-abi/runtime =1.0.0 crates the component ABI is built on"
+
 # The root, npm-package, website and .opencode package.json files all declare
 # `packageManager: pnpm@12.29.0`; the baseline still carries 12.21.0.
 [overrides.pnpm]
