@@ -230,7 +230,7 @@ curl -fsSL https://raw.githubusercontent.com/polylint/polylint/main/install.sh |
 brew install polylint/tap/polylint
 pnpm add --global @polylint/polylint
 pip install polylint
-cargo binstall --git https://github.com/polylint/polylint poly-cli
+cargo binstall polylint
 ```
 
 ```powershell

@@ -27,6 +27,8 @@
 #   components-tsrs/Cargo.toml            the same for the TypeScript type-checking workspace and its lock.
 #   components-r/Cargo.toml               the same for the R (air and jarl) workspace and its lock.
 #   components-rbcop/Cargo.toml           the same for the rbcop workspace and its lock.
+#   crates/polylint/Cargo.toml            [package] version of the `cargo binstall polylint` shim (standalone, so
+#                                         its `poly` binary does not collide with poly-cli's) and its lock.
 #                                         alef.toml reads the component version from Cargo.toml (version_from)
 
 set -euo pipefail
@@ -101,6 +103,14 @@ if ! grep -qxF "version = \"$VERSION\"" components-rbcop/Cargo.toml; then
   exit 1
 fi
 
+echo "→ crates/polylint/Cargo.toml [package] → $VERSION"
+sed -i.bak -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" crates/polylint/Cargo.toml
+rm crates/polylint/Cargo.toml.bak
+if ! grep -qxF "version = \"$VERSION\"" crates/polylint/Cargo.toml; then
+  echo "error: crates/polylint/Cargo.toml [package] version bump did not apply" >&2
+  exit 1
+fi
+
 echo "→ components-tsrs/Cargo.toml [workspace.package] → $VERSION"
 sed -i.bak -E "s/^version = \"[^\"]+\"$/version = \"$VERSION\"/" components-tsrs/Cargo.toml
 rm components-tsrs/Cargo.toml.bak
@@ -116,7 +126,7 @@ fi
 if [[ "${SKIP_CARGO_UPDATE:-0}" != "1" ]]; then
   echo "→ alef component crates → $VERSION"
   "${ALEF:-alef}" generate --skip-compile >/dev/null
-  echo "→ Cargo.lock, components/Cargo.lock, components-pyrefly/Cargo.lock, components-r/Cargo.lock, components-rbcop/Cargo.lock, components-secrets/Cargo.lock and components-tsrs/Cargo.lock"
+  echo "→ Cargo.lock, components/Cargo.lock, components-pyrefly/Cargo.lock, components-r/Cargo.lock, components-rbcop/Cargo.lock, components-secrets/Cargo.lock, components-tsrs/Cargo.lock and crates/polylint/Cargo.lock"
   cargo update --workspace --quiet
   cargo update --workspace --manifest-path components/Cargo.toml --quiet
   cargo update --workspace --manifest-path components-pyrefly/Cargo.toml --quiet
@@ -124,6 +134,7 @@ if [[ "${SKIP_CARGO_UPDATE:-0}" != "1" ]]; then
   cargo update --workspace --manifest-path components-r/Cargo.toml --quiet
   cargo update --workspace --manifest-path components-rbcop/Cargo.toml --quiet
   cargo update --workspace --manifest-path components-tsrs/Cargo.toml --quiet
+  cargo update --workspace --manifest-path crates/polylint/Cargo.toml --quiet
 fi
 
 echo "→ npm-package → $VERSION"

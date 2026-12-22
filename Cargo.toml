@@ -1,5 +1,6 @@
 [workspace]
 exclude = [
+  "crates/polylint",
   "components",
   "components-pyrefly",
   "components-r",

@@ -1,0 +1,35 @@
+[package]
+name = "polylint"
+# Kept in step with the root `[workspace.package]` version by `mise run release:bump`.
+version = "0.38.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+authors = ["Na'aman Hirschfeld <nhirschfeld@gmail.com>"]
+repository = "https://github.com/polylint/polylint"
+documentation = "https://github.com/polylint/polylint"
+readme = "README.md"
+description = "polylint: install the `poly` universal polyglot linter and formatter with `cargo binstall polylint`."
+keywords = ["linter", "formatter", "polyglot", "universal", "lint"]
+categories = ["development-tools", "command-line-utilities"]
+
+# This crate is the `cargo binstall polylint` entry point. Binstall reads the metadata below and
+# installs the released `poly` archive; the stub binary only runs when someone builds the crate
+# from source. The table must stay identical to `crates/poly-cli`'s, which `mise run verify:binstall`
+# checks against the release assets.
+# `{ archive-suffix }` carries its own leading dot, so it follows `{ target }` directly.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/poly-{ version }-{ target }{ archive-suffix }"
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
+disabled-strategies = ["quick-install", "compile"]
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[[bin]]
+name = "poly"
+path = "src/main.rs"
+
+# Standalone: its `poly` binary would collide with poly-cli's output file in the root workspace.
+[workspace]

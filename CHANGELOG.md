@@ -9,6 +9,9 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Added
 
+- **`cargo binstall polylint`.** The `polylint` crate on crates.io is now a binstall shim: its metadata
+  points at the release archives, so binstall installs the prebuilt `poly` binary. The release workflow
+  publishes it through crates.io trusted publishing, and `verify:binstall` checks its metadata too.
 - **In-process Ruby linting with rbcop.** Ruby files are linted by the `rbcop` crate behind a new
   `rbcop` engine component (`components-rbcop/`, on by default, download-only), replacing the
   catalog-tool recipe on `PATH`. It reads the nearest `.rubocop.yml` (including `inherit_from`) and
@@ -18,7 +21,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   diagnostics while linting continues. Autofix is not wired yet because the crate's public 0.4 API
   lacks per-offense safe/unsafe edits (costajohnt/rbcop#857); the Prism 1.9/2.x conflict that keeps
   rbcop in its own workspace is costajohnt/rbcop#858.
-
 - **An embedder of `polylint-sdk` can supply the component lock.** `LinterBuilder::component_lock(path)` (and
   `ComponentServices::with_lock_file`, re-exported) builds the run's component host from a
   `poly-components.lock.json` named at runtime, so a program that depends on the SDK as a source dependency can lint
