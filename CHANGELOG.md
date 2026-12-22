@@ -47,6 +47,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
+- **alef 1.0.0.** The component build tool and the `alef-component-abi`/`alef-component-runtime` pins move from 0.135.24 to 1.0.0 (`alef.toml`, every component crate, the mise pin and lock, the musl archive digests in `components:release`, and the seven Cargo.lock files). The release is a major bump with no change to the component ABI or the generated output: `alef generate` leaves the tree unchanged and `alef verify` passes. The 1.0.0 removals (`[workspace.format]`, `alef verify --exit-code`/`--compile`/`--lint`/`--lang`) do not apply to this repository's configuration.
 - **Dependency refresh.** Rust crates move to their latest compatible/incompatible releases
   (`ruff` 0.17.7 with `ruff_db`/`ty` 0.0.24, `mago` 1.66.3, `jsonschema` 0.66, `granit-parser` 3.1,
   `serde-saphyr` 3.1, `tree-sitter-language-pack` 2.2 with refreshed grammar digests, `stylua` 2.7,

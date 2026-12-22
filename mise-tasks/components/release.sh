@@ -97,7 +97,7 @@ pinned_alef_version() {
 }
 
 # Tool pins: version and per-architecture sha256 of every binary the release containers run.
-ALEF_PIN_VERSION="0.135.24"
+ALEF_PIN_VERSION="1.0.0"
 MISE_PIN_VERSION="2026.10.24"
 JQ_VERSION="1.8.2"
 RUSTUP_VERSION="1.29.3"
@@ -105,8 +105,8 @@ RUSTUP_VERSION="1.29.3"
 # The pinned sha256 of <tool> for <arch> (x86_64 or aarch64).
 pinned_sha256() {
   case "$1/$2" in
-  alef/x86_64) echo "afda7f73ab89556ac78b3e9ff501ec4d2a6fa87b791d3255881b23deaf9537ae" ;;
-  alef/aarch64) echo "f974982b91daa05860f0df75586cc292958f55ed6559007a7b969c66597c6b06" ;;
+  alef/x86_64) echo "787457f5bb59babb8d746f3ce36e89739cca6c708ae6792373278d5ebf1557bb" ;;
+  alef/aarch64) echo "8e8c57c45b23bc65b78f4852566dfe00ab7989e5c1bc28673dc3749a71674890" ;;
   mise/x86_64) echo "257bc6521a2401470fc38cf6be45bbf5783c0443c80298b61fb13f3354f7e06e" ;;
   mise/aarch64) echo "c1391f191cce6019ead500b6b22eb50f73bb0ba48f64619cc66bb27ff42840d0" ;;
   jq/x86_64) echo "b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f" ;;
