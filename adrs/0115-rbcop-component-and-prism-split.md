@@ -24,7 +24,7 @@ per-file warnings.
   The workspace stays separate from `components/` until the lockfile merge is done and verified.
 - **Config and cache.** The engine reads the nearest `.rubocop.yml` with local `inherit_from`
   entries; a new `HostHook::RubocopConfig` salts the cache key with the config chain digest.
-  `AllCops: Exclude` is honoured before linting. The only `poly.toml` option is `fail_level`: an offense at or above it is an error, a lower one a warning (default `refactor`, RuboCop's `--fail-level`, so `poly lint --fail-on error` exits as RuboCop does).
+  `AllCops: Exclude` is honoured before linting. The only `poly.toml` option is `fail_level`: an offense at or above it is an error, a lower one a warning (default `refactor`, RuboCop's `--fail-level`, so `poly lint --fail-on error` exits as RuboCop does). Because `poly fmt` formats Ruby with rubyfmt, rbcop turns off the cops rubyfmt decides (string quotes and a measured set of `Layout` cops) unless the project's `.rubocop.yml` names them.
 - **No catalog recipe.** The rbcop overlay entry is removed; `[tools.rbcop]` is no longer a recipe.
 - **Fixes and warnings.** Linting records each offense's correction (`Config::record_edits`) and the
   engine reports it as a fix: safe when `-a` applies it, unsafe when only `-A` does. A file whose

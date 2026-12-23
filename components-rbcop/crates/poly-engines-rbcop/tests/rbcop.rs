@@ -186,3 +186,86 @@ fn an_unknown_fail_level_is_reported_instead_of_ignored() {
     assert_eq!(diagnostics[0].code.as_deref(), Some("config"));
     assert!(diagnostics[0].title.contains("sometimes"), "{}", diagnostics[0].title);
 }
+
+/// The cop codes reported for `code` in a repository holding `config`, when there is one.
+fn codes_in_repo(config: Option<&str>, code: &str) -> Vec<String> {
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+    if let Some(config) = config {
+        std::fs::write(repo.path().join(".rubocop.yml"), config).unwrap();
+    }
+    let path = repo.path().join("a.rb");
+    std::fs::write(&path, code).unwrap();
+    RbcopEngine
+        .lint(&make_src(path, code), &engine_cfg())
+        .unwrap()
+        .into_iter()
+        .filter_map(|d| d.code)
+        .collect()
+}
+
+const FORMATTED_BY_RUBYFMT: &str =
+    "# frozen_string_literal: true\n\nputs \"hi\"\nHASH = {a: 1}.freeze\nputs \"#{\"x\"}\"\n";
+
+#[test]
+fn cops_rubyfmt_decides_are_not_reported_by_default() {
+    for config in [None, Some("AllCops:\n  NewCops: enable\n")] {
+        let codes = codes_in_repo(config, FORMATTED_BY_RUBYFMT);
+        for decided in [
+            "Style/StringLiterals",
+            "Style/StringLiteralsInInterpolation",
+            "Layout/SpaceInsideHashLiteralBraces",
+        ] {
+            assert!(!codes.iter().any(|c| c == decided), "{decided} reported: {codes:?}");
+        }
+    }
+}
+
+#[test]
+fn layout_cops_rubyfmt_does_not_decide_still_run() {
+    let long = format!(
+        "# frozen_string_literal: true\n\nputs \"{}\"\nx = [1,2]\nputs x\n",
+        "a".repeat(130)
+    );
+    let codes = codes_in_repo(None, &long);
+    for kept in ["Layout/LineLength", "Layout/SpaceAfterComma"] {
+        assert!(codes.iter().any(|c| c == kept), "{kept} missing: {codes:?}");
+    }
+}
+
+#[test]
+fn a_project_config_naming_a_cop_keeps_it_on() {
+    for config in [
+        "Style/StringLiterals:\n  Enabled: true\n",
+        "Style/StringLiterals:\n  EnforcedStyle: single_quotes\n",
+        "\"Style/StringLiterals\":\n  Enabled: true\n",
+    ] {
+        let codes = codes_in_repo(Some(config), FORMATTED_BY_RUBYFMT);
+        assert!(codes.iter().any(|c| c == "Style/StringLiterals"), "{config}: {codes:?}");
+        assert!(
+            !codes.iter().any(|c| c == "Layout/SpaceInsideHashLiteralBraces"),
+            "an unnamed decided cop stays off: {codes:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cop_named_in_an_inherited_config_keeps_it_on() {
+    let repo = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(repo.path().join(".git")).unwrap();
+    std::fs::write(repo.path().join(".rubocop.yml"), "inherit_from: .rubocop_style.yml\n").unwrap();
+    std::fs::write(
+        repo.path().join(".rubocop_style.yml"),
+        "Style/StringLiterals:\n  Enabled: true\n",
+    )
+    .unwrap();
+    let path = repo.path().join("a.rb");
+    std::fs::write(&path, FORMATTED_BY_RUBYFMT).unwrap();
+    let codes: Vec<_> = RbcopEngine
+        .lint(&make_src(path, FORMATTED_BY_RUBYFMT), &engine_cfg())
+        .unwrap()
+        .into_iter()
+        .filter_map(|d| d.code)
+        .collect();
+    assert!(codes.iter().any(|c| c == "Style/StringLiterals"), "{codes:?}");
+}

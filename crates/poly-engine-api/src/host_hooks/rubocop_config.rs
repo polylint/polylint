@@ -20,6 +20,8 @@ pub struct Found {
     pub path: PathBuf,
     /// A digest of the file and every local file it inherits from.
     pub digest: String,
+    /// The file and every local file it inherits from, in the order they were read.
+    pub files: Vec<PathBuf>,
 }
 
 type Memo = HashMap<PathBuf, Option<Arc<Found>>>;
@@ -50,12 +52,12 @@ pub fn governing(path: &Path) -> Option<Arc<Found>> {
         return hit.clone();
     }
     let found = find(start.as_path()).map(|config| {
-        let mut visited = HashSet::new();
-        let mut hasher = blake3::Hasher::new();
-        digest_config(&config, &mut visited, &mut hasher);
+        let mut chain = Chain::default();
+        digest_config(&config, &mut chain);
         Arc::new(Found {
             path: config,
-            digest: hasher.finalize().to_hex().to_string(),
+            digest: chain.hasher.finalize().to_hex().to_string(),
+            files: chain.files,
         })
     });
     memo()
@@ -88,16 +90,25 @@ fn find(start: &Path) -> Option<PathBuf> {
     None
 }
 
-fn digest_config(path: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake3::Hasher) {
+/// What reading a config and its local `inherit_from` files accumulates.
+#[derive(Default)]
+struct Chain {
+    visited: HashSet<PathBuf>,
+    hasher: blake3::Hasher,
+    files: Vec<PathBuf>,
+}
+
+fn digest_config(path: &Path, chain: &mut Chain) {
     let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    if !visited.insert(key) {
+    if !chain.visited.insert(key) {
         return;
     }
+    chain.files.push(path.to_path_buf());
     let bytes = fs::read(path).unwrap_or_default();
     if let Some(name) = path.file_name() {
-        hasher.update(name.as_encoded_bytes());
+        chain.hasher.update(name.as_encoded_bytes());
     }
-    hasher.update(&bytes);
+    chain.hasher.update(&bytes);
     let text = String::from_utf8_lossy(&bytes);
     let parent = path.parent().unwrap_or(Path::new("."));
     let mut in_block = false;
@@ -105,12 +116,12 @@ fn digest_config(path: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake
         let trimmed = line.trim();
         if let Some(rest) = trimmed.strip_prefix("inherit_from:") {
             in_block = rest.trim().is_empty();
-            inherit_values(rest.trim(), parent, visited, hasher);
+            inherit_values(rest.trim(), parent, chain);
             continue;
         }
         if in_block {
             if let Some(item) = trimmed.strip_prefix('-') {
-                inherit_values(item.trim(), parent, visited, hasher);
+                inherit_values(item.trim(), parent, chain);
             } else if !trimmed.is_empty() && !trimmed.starts_with('#') {
                 in_block = false;
             }
@@ -118,21 +129,21 @@ fn digest_config(path: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake
     }
 }
 
-fn inherit_values(value: &str, parent: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake3::Hasher) {
+fn inherit_values(value: &str, parent: &Path, chain: &mut Chain) {
     let value = value.split(" #").next().unwrap_or(value).trim();
     if value.is_empty() {
         return;
     }
     if let Some(inner) = value.strip_prefix('[').and_then(|value| value.strip_suffix(']')) {
         for item in inner.split(',') {
-            inherit_one(item.trim(), parent, visited, hasher);
+            inherit_one(item.trim(), parent, chain);
         }
     } else {
-        inherit_one(value, parent, visited, hasher);
+        inherit_one(value, parent, chain);
     }
 }
 
-fn inherit_one(raw: &str, parent: &Path, visited: &mut HashSet<PathBuf>, hasher: &mut blake3::Hasher) {
+fn inherit_one(raw: &str, parent: &Path, chain: &mut Chain) {
     let value = raw.trim_matches(|ch| ch == '\'' || ch == '"').trim();
     if value.is_empty() || value.starts_with("http://") || value.starts_with("https://") {
         return;
@@ -143,7 +154,7 @@ fn inherit_one(raw: &str, parent: &Path, visited: &mut HashSet<PathBuf>, hasher:
         parent.join(value)
     };
     if candidate.is_file() {
-        digest_config(&candidate, visited, hasher);
+        digest_config(&candidate, chain);
     }
 }
 
@@ -179,5 +190,9 @@ mod tests {
         let after = governing(&repo.path().join("a.rb")).expect("root config again");
         assert_ne!(before, after.digest, "editing an inherited config changes the salt");
         assert!(salt(&repo.path().join("src/a.rb")).unwrap().starts_with("rubocop:"));
+        assert_eq!(
+            root.files,
+            [repo.path().join(".rubocop.yml"), repo.path().join(".rubocop_todo.yml")]
+        );
     }
 }

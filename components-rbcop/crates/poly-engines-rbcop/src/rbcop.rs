@@ -22,6 +22,16 @@
 //! (`refactor` by default, `convention`, `warning`, `error`, `fatal`; `info` makes every offense
 //! fail); `fail_level = "warning"` keeps convention and refactor offenses non-fatal.
 //!
+//! # Cops rubyfmt decides
+//!
+//! `poly fmt` writes Ruby with rubyfmt, whose output disagrees with RuboCop's defaults on string
+//! quotes, hash-brace spacing, lambda literals, empty methods and how multi-line constructs are
+//! indented, so freshly formatted code would still be reported. rbcop disables the cops in
+//! [`RUBYFMT_COPS`] unless the project names one in its `.rubocop.yml` (or a file it inherits
+//! from), which keeps that cop on under the project's own settings. The list is the cops that
+//! fire on rubyfmt's output because rubyfmt chose the style; `Layout` as a whole, line length
+//! and blank-line cops rubyfmt leaves alone stay on.
+//!
 //! # Configuration
 //!
 //! The nearest `.rubocop.yml` above the linted file is honoured, with its local `inherit_from`
@@ -45,9 +55,30 @@ use poly_engine_api::options::OptionsExt;
 use rbcop::{Config, Mode, Offense, Severity as RbcopSeverity};
 
 /// Cache-key version: the rbcop crate version plus a marker for this backend's mapping.
-const VERSION: &str = "rbcop-0.4.2+lint4";
+const VERSION: &str = "rbcop-0.4.2+lint5";
 
 static LANGUAGES: &[Language] = &[Language::Ruby];
+
+/// The cops whose style rubyfmt fixes. Measured on rubyfmt's own output over a corpus of Ruby
+/// files: each fires there (a conflict with RuboCop's default that formatting cannot resolve) and
+/// is about spacing, indentation, string quotes or how rubyfmt lays out a construct.
+const RUBYFMT_COPS: &[&str] = &[
+    "Style/StringLiterals",
+    "Style/StringLiteralsInInterpolation",
+    "Style/EmptyMethod",
+    "Layout/SpaceInsideHashLiteralBraces",
+    "Layout/SpaceInLambdaLiteral",
+    "Layout/SpaceAroundOperators",
+    "Layout/MultilineMethodCallIndentation",
+    "Layout/MultilineOperationIndentation",
+    "Layout/FirstArgumentIndentation",
+    "Layout/ElseAlignment",
+    "Layout/EndAlignment",
+    "Layout/CaseIndentation",
+    "Layout/BlockAlignment",
+    "Layout/ArrayAlignment",
+    "Layout/EmptyLinesAroundExceptionHandlingKeywords",
+];
 
 #[derive(Clone)]
 struct LoadedConfig {
@@ -61,8 +92,50 @@ type ConfigCache = Mutex<HashMap<PathBuf, (Option<String>, Result<LoadedConfig, 
 /// is reread. Empty path is the no-config default.
 static CONFIGS: LazyLock<ConfigCache> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// Whether `yaml` has `cop` as a top-level key.
+fn names_cop(yaml: &str, cop: &str) -> bool {
+    let keys = [cop.to_owned(), format!("\"{cop}\""), format!("'{cop}'")];
+    yaml.lines().any(|line| {
+        keys.iter().any(|key| {
+            line.strip_prefix(key.as_str())
+                .is_some_and(|rest| rest.trim_start().starts_with(':'))
+        })
+    })
+}
+
+/// The config text of the project's `.rubocop.yml` (empty without one) with the [`RUBYFMT_COPS`]
+/// that neither it nor a file it inherits from names turned off.
+fn with_rubyfmt_cops_off(root: &str, chain: &[String]) -> String {
+    let mut yaml = root.to_owned();
+    if !yaml.is_empty() && !yaml.ends_with('\n') {
+        yaml.push('\n');
+    }
+    for cop in RUBYFMT_COPS {
+        if !chain.iter().any(|text| names_cop(text, cop)) {
+            yaml.push_str(&format!("{cop}:\n  Enabled: false\n"));
+        }
+    }
+    yaml
+}
+
+fn load_config(found: Option<&rubocop_config::Found>) -> Result<Config, String> {
+    let Some(found) = found else {
+        return Config::from_yaml(&with_rubyfmt_cops_off("", &[]), Path::new(".rubocop.yml"));
+    };
+    let texts: Vec<String> = found
+        .files
+        .iter()
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .collect();
+    match std::fs::read_to_string(&found.path) {
+        Ok(root) => Config::from_yaml(&with_rubyfmt_cops_off(&root, &texts), &found.path),
+        Err(_) => Config::from_file(&found.path),
+    }
+}
+
 fn config_for(path: &Path) -> Result<LoadedConfig, String> {
-    let (key, digest) = match rubocop_config::governing(path) {
+    let found = rubocop_config::governing(path);
+    let (key, digest) = match &found {
         Some(found) => (found.path.clone(), Some(found.digest.clone())),
         None => (PathBuf::new(), None),
     };
@@ -72,12 +145,7 @@ fn config_for(path: &Path) -> Result<LoadedConfig, String> {
     {
         return result.clone();
     }
-    let loaded = if digest.is_some() {
-        Config::from_file(&key)
-    } else {
-        Config::from_yaml("", Path::new(".rubocop.yml"))
-    }
-    .map(|config| LoadedConfig {
+    let loaded = load_config(found.as_deref()).map(|config| LoadedConfig {
         warnings: config.warnings().to_vec(),
         config: config.record_edits(true),
     });
