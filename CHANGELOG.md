@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING: rbcop offences fail the run as RuboCop's do.** RuboCop's default `--fail-level` is
+  `refactor`, so a `convention` or `refactor` offence exits 1; rbcop reported those as warnings, which
+  `poly lint`'s default `--fail-on error` ignored. rbcop now reports an offence at or above its new
+  `fail_level` option as an error (default `refactor`: every offence but `info`). Set
+  `[lint.ruby.rbcop] fail_level = "warning"` to restore the previous behaviour; other values are
+  `convention`, `error`, `fatal` and `info`. An unknown value is reported as a `config` error.
+
 ## [0.39.0] - 2026-12-22
 
 ### Added

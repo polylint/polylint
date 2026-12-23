@@ -114,9 +114,9 @@ fn the_rule_catalog_lists_every_cop_once_with_its_default_severity() {
     codes.dedup();
     assert_eq!(codes.len(), rules.len(), "codes are unique");
     for (cop, severity) in [
-        ("Layout/SpaceAfterComma", Severity::Warning),
+        ("Layout/SpaceAfterComma", Severity::Error),
         ("Lint/DuplicateMethods", Severity::Error),
-        ("Style/StringLiterals", Severity::Warning),
+        ("Style/StringLiterals", Severity::Error),
     ] {
         let rule = rules.iter().find(|r| r.code == cop).unwrap_or_else(|| panic!("{cop}"));
         assert_eq!(rule.default_severity, severity, "{cop}");

@@ -143,3 +143,46 @@ fn config_warnings_are_reported_and_linting_continues() {
         "linting continues after a config warning: {diagnostics:?}"
     );
 }
+
+fn cfg_with_fail_level(level: &str) -> EngineConfig {
+    let mut options = toml::Table::new();
+    options.insert("fail_level".to_owned(), toml::Value::String(level.to_owned()));
+    EngineConfig {
+        options,
+        ..engine_cfg()
+    }
+}
+
+fn severity_of(diagnostics: &[poly_engine_api::engine::Diagnostic], code: &str) -> Severity {
+    diagnostics
+        .iter()
+        .find(|d| d.code.as_deref() == Some(code))
+        .unwrap_or_else(|| panic!("{code} not reported: {diagnostics:?}"))
+        .severity
+}
+
+#[test]
+fn convention_offences_fail_by_default_like_rubocop() {
+    // RuboCop's default `--fail-level` is `refactor`: a convention offence exits 1.
+    let src = make_src(PathBuf::from("a.rb"), "x = [1,2]\n");
+    let diagnostics = RbcopEngine.lint(&src, &engine_cfg()).unwrap();
+    assert_eq!(severity_of(&diagnostics, "Layout/SpaceAfterComma"), Severity::Error);
+    assert_eq!(severity_of(&diagnostics, "Lint/UselessAssignment"), Severity::Error);
+}
+
+#[test]
+fn fail_level_warning_keeps_convention_offences_non_fatal() {
+    let src = make_src(PathBuf::from("a.rb"), "x = [1,2]\n");
+    let diagnostics = RbcopEngine.lint(&src, &cfg_with_fail_level("warning")).unwrap();
+    assert_eq!(severity_of(&diagnostics, "Layout/SpaceAfterComma"), Severity::Warning);
+    assert_eq!(severity_of(&diagnostics, "Lint/UselessAssignment"), Severity::Error);
+}
+
+#[test]
+fn an_unknown_fail_level_is_reported_instead_of_ignored() {
+    let src = make_src(PathBuf::from("a.rb"), "x = 1\n");
+    let diagnostics = RbcopEngine.lint(&src, &cfg_with_fail_level("sometimes")).unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(diagnostics[0].code.as_deref(), Some("config"));
+    assert!(diagnostics[0].title.contains("sometimes"), "{}", diagnostics[0].title);
+}

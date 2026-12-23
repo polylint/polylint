@@ -13,6 +13,15 @@
 //! `Config::warnings` (once per config, `config-warning`) and the per-file `Report::warnings`
 //! (`file-warning`) are reported as warning diagnostics beside the offenses.
 //!
+//! # Severity and the fail level
+//!
+//! RuboCop exits 1 for any offense at or above `--fail-level` (default `refactor`, so convention
+//! and refactor offenses fail). rbcop reports an offense at or above the `fail_level` option as
+//! an error and a lower one as a warning, so `poly lint`'s default `--fail-on error` matches
+//! RuboCop's exit status. `[lint.ruby.rbcop] fail_level` takes RuboCop's severity names
+//! (`refactor` by default, `convention`, `warning`, `error`, `fatal`; `info` makes every offense
+//! fail); `fail_level = "warning"` keeps convention and refactor offenses non-fatal.
+//!
 //! # Configuration
 //!
 //! The nearest `.rubocop.yml` above the linted file is honoured, with its local `inherit_from`
@@ -26,16 +35,17 @@ use std::sync::{LazyLock, Mutex};
 
 use poly_engine_api::config::EngineConfig;
 use poly_engine_api::engine::{
-    Applicability, Capabilities, Diagnostic, Edit, Engine, Fix, OptionKeys, OptionTable, RuleCatalog, RuleDescriptor,
-    Severity, SourceFile, Span,
+    Applicability, Capabilities, Diagnostic, Edit, Engine, Fix, OptionKeys, OptionTable, OptionType, RuleCatalog,
+    RuleDescriptor, Severity, SourceFile, Span,
 };
 use poly_engine_api::host_hooks::{HostHook, rubocop_config};
 use poly_engine_api::language::Language;
 use poly_engine_api::line_index::LineIndex;
+use poly_engine_api::options::OptionsExt;
 use rbcop::{Config, Mode, Offense, Severity as RbcopSeverity};
 
 /// Cache-key version: the rbcop crate version plus a marker for this backend's mapping.
-const VERSION: &str = "rbcop-0.4.2+lint3";
+const VERSION: &str = "rbcop-0.4.2+lint4";
 
 static LANGUAGES: &[Language] = &[Language::Ruby];
 
@@ -75,18 +85,33 @@ fn config_for(path: &Path) -> Result<LoadedConfig, String> {
     loaded
 }
 
-fn severity(severity: RbcopSeverity) -> Severity {
-    match severity {
-        RbcopSeverity::Fatal | RbcopSeverity::Error | RbcopSeverity::Warning => Severity::Error,
-        RbcopSeverity::Info => Severity::Info,
-        RbcopSeverity::Refactor | RbcopSeverity::Convention => Severity::Warning,
+/// RuboCop's default `--fail-level`.
+const DEFAULT_FAIL_LEVEL: RbcopSeverity = RbcopSeverity::Refactor;
+
+/// The `fail_level` option key.
+const FAIL_LEVEL_KEY: &str = "fail_level";
+
+/// The configured fail level, or a message naming the unusable value.
+fn fail_level(cfg: &EngineConfig) -> Result<RbcopSeverity, String> {
+    match cfg.options.opt_str(FAIL_LEVEL_KEY) {
+        None => Ok(DEFAULT_FAIL_LEVEL),
+        Some(name) => RbcopSeverity::parse(name).ok_or_else(|| {
+            format!("unknown {FAIL_LEVEL_KEY} `{name}`; use info, refactor, convention, warning, error or fatal")
+        }),
     }
 }
 
-/// The departments whose cops RuboCop reports at `warning`, which poly reports as errors.
-/// rbcop's `CopInfo` carries no severity, so the catalog's default severity is this department heuristic:
-/// these departments map to `Error`, every other cop to `Warning`.
-const WARNING_DEPARTMENTS: &[&str] = &["Lint", "Gemspec", "Bundler"];
+/// An offense is an error when it reaches the fail level, as RuboCop's exit status is; otherwise
+/// a warning, or info for RuboCop's `info`.
+fn severity(severity: RbcopSeverity, fail_level: RbcopSeverity) -> Severity {
+    if severity >= fail_level {
+        Severity::Error
+    } else if severity == RbcopSeverity::Info {
+        Severity::Info
+    } else {
+        Severity::Warning
+    }
+}
 
 fn applicability(mode: Mode) -> Applicability {
     match mode {
@@ -142,8 +167,12 @@ impl Engine for RbcopEngine {
         }
     }
 
-    fn option_keys(&self, _table: OptionTable) -> OptionKeys {
-        OptionKeys::declared(&[])
+    /// `fail_level` is read from the lint table; see the module docs.
+    fn option_keys(&self, table: OptionTable) -> OptionKeys {
+        match table {
+            OptionTable::Lint => OptionKeys::declared(&[(FAIL_LEVEL_KEY, OptionType::STRING)]),
+            OptionTable::Format | OptionTable::CrossCuttingLint => OptionKeys::declared(&[]),
+        }
     }
 
     fn version(&self) -> &str {
@@ -158,7 +187,15 @@ impl Engine for RbcopEngine {
         Some(self)
     }
 
-    fn lint(&self, src: &SourceFile, _cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
+    fn lint(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
+        let fail_level = match fail_level(cfg) {
+            Ok(level) => level,
+            Err(message) => {
+                return Ok(vec![
+                    Diagnostic::new("rbcop", Severity::Error, message).with_code("config".to_owned()),
+                ]);
+            }
+        };
         let loaded = match config_for(&src.path) {
             Ok(loaded) => loaded,
             Err(message) => {
@@ -199,7 +236,7 @@ impl Engine for RbcopEngine {
                 .into_iter()
                 .collect();
             diagnostics.push(
-                Diagnostic::new("rbcop", severity(offense.severity), offense.message)
+                Diagnostic::new("rbcop", severity(offense.severity, fail_level), offense.message)
                     .with_code(offense.cop.to_owned())
                     .with_span(location)
                     .with_fixes(fixes),
@@ -216,20 +253,12 @@ impl RuleCatalog for RbcopEngine {
     fn rules(&self) -> Vec<RuleDescriptor> {
         rbcop::cops()
             .into_iter()
-            .map(|cop| {
-                let department = cop.name.split_once('/').map_or("", |(department, _)| department);
-                let default_severity = if WARNING_DEPARTMENTS.contains(&department) {
-                    Severity::Error
-                } else {
-                    Severity::Warning
-                };
-                RuleDescriptor {
-                    code: cop.name.to_owned(),
-                    language: None,
-                    default_severity,
-                    description: None,
-                    url: None,
-                }
+            .map(|cop| RuleDescriptor {
+                code: cop.name.to_owned(),
+                language: None,
+                default_severity: severity(RbcopSeverity::Convention, DEFAULT_FAIL_LEVEL),
+                description: None,
+                url: None,
             })
             .collect()
     }
@@ -284,7 +313,7 @@ mod tests {
             .find(|d| d.code.as_deref() == Some("Layout/SpaceAfterComma"))
             .unwrap();
         assert_eq!(d.engine, "rbcop");
-        assert_eq!(d.severity, Severity::Warning);
+        assert_eq!(d.severity, Severity::Error);
         let span = d.span.expect("located offense");
         assert_eq!(span.start_line, 1);
     }
