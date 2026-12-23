@@ -622,7 +622,7 @@ jobs:
             "${{ matrix.image }}" bash -euo pipefail -c '
               git config --global --add safe.directory /work
               # The secrets component compiles vectorscan here: the prebuilt archive needs glibc 2.32 (#112).
-              yum install -y boost-devel cmake clang libclang-devel
+              yum install -y boost-devel cmake clang clang-devel
               "$RUSTUP_INIT_IN_CONTAINER" -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN" --target "$TARGET"
               export PATH="$CARGO_HOME/bin:/opt/go/bin:$(dirname "$MISE_IN_CONTAINER"):$(dirname "$JQ_IN_CONTAINER"):$PATH"
               mise run components:release plan "$TARGET"
