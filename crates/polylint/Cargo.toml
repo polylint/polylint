@@ -1,7 +1,7 @@
 [package]
 name = "polylint"
 # Kept in step with the root `[workspace.package]` version by `mise run release:bump`.
-version = "0.39.0"
+version = "0.40.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"

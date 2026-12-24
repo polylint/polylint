@@ -7,6 +7,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-24
+
 ### Added
 
 - **`poly fmt` can format Ruby with rbcop.** A new `formatter` option of the rbcop engine picks the Ruby
@@ -15,6 +17,10 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   with rubyfmt otherwise, so a project moving from RuboCop keeps its own style. Unsafe corrections (`-A`) and
   offences with no correction are left for `poly lint` to report. Set it in `[engines.rbcop]`, where both
   `poly fmt` and `poly lint` read it.
+
+- **`Steepfile` and `#!/usr/bin/env ruby` scripts are Ruby.** `Steepfile` and an extensionless file whose
+  first line is a Ruby shebang (`#!/usr/bin/env ruby`, `#!/usr/bin/ruby`, with arguments or `env -S`) were
+  reported as "not identified as any language", so rbcop skipped them although RuboCop checks both.
 
 ### Changed
 
@@ -33,12 +39,6 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   `fail_level` option as an error (default `refactor`: every offence but `info`). Set
   `[lint.ruby.rbcop] fail_level = "warning"` to restore the previous behaviour; other values are
   `convention`, `error`, `fatal` and `info`. An unknown value is reported as a `config` error.
-
-### Added
-
-- **`Steepfile` and `#!/usr/bin/env ruby` scripts are Ruby.** `Steepfile` and an extensionless file whose
-  first line is a Ruby shebang (`#!/usr/bin/env ruby`, `#!/usr/bin/ruby`, with arguments or `env -S`) were
-  reported as "not identified as any language", so rbcop skipped them although RuboCop checks both.
 
 ## [0.39.0] - 2026-12-22
 
