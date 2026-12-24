@@ -4,14 +4,75 @@
 //! rbcop loads the config from a path; the host only needs its path and contents digest so a cache
 //! lookup never loads the engine. The search starts at the linted file's directory and climbs to
 //! the repository root (the first directory holding `.git`), nearest file wins.
+//!
+//! It also answers which engine formats a Ruby file ([`Formatter`]): the planner and the `rbcop`
+//! engine both ask, so the two never disagree about who writes a file.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::options::OptionsExt;
+
 /// The config file names RuboCop accepts, tried in order within one directory.
 const FILE_NAMES: [&str; 2] = [".rubocop.yml", ".rubocop.yaml"];
+
+/// The option that picks the Ruby formatter, read from the `rbcop` engine's table.
+pub const FORMATTER_KEY: &str = "formatter";
+
+/// Which engine formats Ruby: `rubyfmt`, `rbcop`'s safe autocorrections, or whichever the project's
+/// `.rubocop.yml` calls for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Formatter {
+    /// `rbcop` for a file a `.rubocop.yml` governs, `rubyfmt` for any other.
+    #[default]
+    Auto,
+    /// `rubyfmt` formats every file.
+    Rubyfmt,
+    /// `rbcop` applies its safe autocorrections to every file.
+    Rbcop,
+}
+
+impl Formatter {
+    /// The values [`FORMATTER_KEY`] accepts, as the error message lists them.
+    pub const VALUES: &'static str = "auto, rubyfmt or rbcop";
+
+    /// The formatter named by `value`.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "auto" => Some(Self::Auto),
+            "rubyfmt" => Some(Self::Rubyfmt),
+            "rbcop" => Some(Self::Rbcop),
+            _ => None,
+        }
+    }
+
+    /// The formatter an options table selects: [`Formatter::Auto`] when it names none.
+    ///
+    /// # Errors
+    ///
+    /// A message naming the value that is not a formatter.
+    pub fn from_options(options: &toml::Table) -> Result<Self, String> {
+        match options.opt_str(FORMATTER_KEY) {
+            None => Ok(Self::default()),
+            Some(name) => {
+                Self::parse(name).ok_or_else(|| format!("unknown {FORMATTER_KEY} `{name}`; use {}", Self::VALUES))
+            }
+        }
+    }
+
+    /// Whether `rbcop` formats `path` (and `rubyfmt` does not).
+    #[must_use]
+    pub fn rbcop_formats(self, path: &Path) -> bool {
+        match self {
+            Self::Auto => governing(path).is_some(),
+            Self::Rubyfmt => false,
+            Self::Rbcop => true,
+        }
+    }
+}
 
 /// A RuboCop config file as found on disk.
 #[derive(Debug, Clone)]
@@ -161,6 +222,35 @@ fn inherit_one(raw: &str, parent: &Path, chain: &mut Chain) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_formats_with_rbcop_exactly_where_a_rubocop_config_governs() {
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".git")).unwrap();
+        fs::create_dir_all(repo.path().join("with")).unwrap();
+        fs::write(repo.path().join("with/.rubocop.yml"), "AllCops:\n  NewCops: enable\n").unwrap();
+        forget();
+        let governed = repo.path().join("with/a.rb");
+        let free = repo.path().join("a.rb");
+        assert!(Formatter::Auto.rbcop_formats(&governed));
+        assert!(!Formatter::Auto.rbcop_formats(&free));
+        assert!(Formatter::Rbcop.rbcop_formats(&free));
+        assert!(!Formatter::Rubyfmt.rbcop_formats(&governed));
+    }
+
+    #[test]
+    fn the_formatter_option_defaults_to_auto_and_rejects_an_unknown_name() {
+        let table = |text: &str| text.parse::<toml::Table>().unwrap();
+        assert_eq!(Formatter::from_options(&table("")), Ok(Formatter::Auto));
+        assert_eq!(
+            Formatter::from_options(&table("formatter = \"rbcop\"")),
+            Ok(Formatter::Rbcop)
+        );
+        assert_eq!(
+            Formatter::from_options(&table("formatter = \"rubocop\"")),
+            Err("unknown formatter `rubocop`; use auto, rubyfmt or rbcop".to_owned())
+        );
+    }
 
     #[test]
     fn the_nearest_config_governs_and_inherited_files_salt_the_key() {

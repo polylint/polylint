@@ -21,7 +21,7 @@ use crate::discover::DiscoveredFile;
 use crate::engine::{ENABLED_OPTION_KEY, Engine, EngineSourceError, EngineSources};
 use crate::engines::catalog_tool::{CatalogToolEngine, LintRefusal};
 use crate::engines::format_scope::{Claim, FormatScope};
-use crate::engines::rule_config::RuleSelection;
+use crate::engines::{ruby_formatter, rule_config::RuleSelection};
 use crate::filter::SeverityRemap;
 use crate::host_hooks::oxfmt_native::FormatIgnore;
 use crate::language::Language;
@@ -560,6 +560,7 @@ pub(super) fn plan_engines_with(
     }
     let merged = merge_catalog_engines(language, config, kind, engines, catalog);
     let (merged, selection_emptied) = selection::apply(selection, merged, language, config, kind);
+    let merged = ruby_formatter::scope(merged, language, config, kind);
     let sandbox_dropped = sandboxed && withheld_by_sandbox(language, config, kind);
     // Selection is reported ahead of config: it names this invocation, which is
     // the thing the reader is looking at.

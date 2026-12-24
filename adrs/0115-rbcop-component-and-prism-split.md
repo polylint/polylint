@@ -24,7 +24,7 @@ per-file warnings.
   The workspace stays separate from `components/` until the lockfile merge is done and verified.
 - **Config and cache.** The engine reads the nearest `.rubocop.yml` with local `inherit_from`
   entries; a new `HostHook::RubocopConfig` salts the cache key with the config chain digest.
-  `AllCops: Exclude` is honoured before linting. The only `poly.toml` option is `fail_level`: an offense at or above it is an error, a lower one a warning (default `refactor`, RuboCop's `--fail-level`, so `poly lint --fail-on error` exits as RuboCop does). Because `poly fmt` formats Ruby with rubyfmt, rbcop turns off the cops rubyfmt decides (string quotes and a measured set of `Layout` cops) unless the project's `.rubocop.yml` names them.
+  `AllCops: Exclude` is honoured before linting. The `poly.toml` options are `fail_level` (in `[lint.ruby.rbcop]`) and `formatter` (in `[engines.rbcop]`, so lint and fmt agree). With `fail_level`, an offense at or above it is an error, a lower one a warning (default `refactor`, RuboCop's `--fail-level`, so `poly lint --fail-on error` exits as RuboCop does). `formatter` (`auto`, `rubyfmt`, `rbcop`) picks who `poly fmt` runs for a Ruby file: `auto` is rbcop where a `.rubocop.yml` governs the file and rubyfmt elsewhere. Where rubyfmt formats, rbcop turns off the cops rubyfmt decides (string quotes and a measured set of `Layout` cops) unless the project's `.rubocop.yml` names them; where rbcop formats, it turns off none.
 - **No catalog recipe.** The rbcop overlay entry is removed; `[tools.rbcop]` is no longer a recipe.
 - **Fixes and warnings.** Linting records each offense's correction (`Config::record_edits`) and the
   engine reports it as a fix: safe when `-a` applies it, unsafe when only `-A` does. A file whose
@@ -35,7 +35,7 @@ per-file warnings.
 
 ## Consequences
 
-- Ruby linting needs no `rbcop` binary or Ruby runtime; `poly fmt` still uses rubyfmt in `ruby`.
+- Ruby linting needs no `rbcop` binary or Ruby runtime; `poly fmt` uses rubyfmt in `ruby` unless `formatter` selects rbcop's safe autocorrections (`rbcop::autocorrect` in safe mode). The host plans one formatter per file: the planner makes rubyfmt decline the files rbcop takes, and rbcop's `format` declines the rest, both through `Formatter::rbcop_formats`.
 - `rbcop` and `ruby` are both in the `ruby` preset and both default-on; a bundled binary links only
   `ruby` (rubyfmt) and embeds no component lock, so Ruby linting is unavailable in that build (missing
   `rbcop`) until the component is merged into `ruby`.

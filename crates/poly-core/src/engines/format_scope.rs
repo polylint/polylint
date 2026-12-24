@@ -10,6 +10,8 @@
 
 use globset::GlobSet;
 use std::borrow::Cow;
+use std::path::Path;
+use std::sync::Arc;
 
 use crate::config::EngineConfig;
 use crate::engine::{
@@ -19,20 +21,48 @@ use crate::engine::{
 };
 use crate::language::Language;
 
-/// The files one formatter claims: those `files` matches and `except` does not.
+/// A question about one file: does the specific formatter claim it?
+type Predicate = Arc<dyn Fn(&Path) -> bool + Send + Sync>;
+
+enum Matcher {
+    Globs { files: GlobSet, except: Option<GlobSet> },
+    Predicate(Predicate),
+}
+
+/// The files one formatter claims: those `files` matches and `except` does not, or those a predicate
+/// accepts.
 pub struct Claim {
-    files: GlobSet,
-    except: Option<GlobSet>,
+    matcher: Matcher,
 }
 
 impl Claim {
     /// Files matching `files`, less those matching `except`.
     pub fn new(files: GlobSet, except: Option<GlobSet>) -> Self {
-        Claim { files, except }
+        Claim {
+            matcher: Matcher::Globs { files, except },
+        }
     }
 
-    fn matches(&self, path: &std::path::Path) -> bool {
-        self.files.is_match(path) && !self.except.as_ref().is_some_and(|set| set.is_match(path))
+    /// Files `claimed` accepts, asked with the file's path as the run discovered it. The answer may
+    /// depend on the file's surroundings (a config file beside it), so [`FormatScope`] keys the
+    /// wrapped engine's cache entry on it.
+    pub fn when(claimed: impl Fn(&Path) -> bool + Send + Sync + 'static) -> Self {
+        Claim {
+            matcher: Matcher::Predicate(Arc::new(claimed)),
+        }
+    }
+
+    fn matches(&self, path: &Path, raw: &Path) -> bool {
+        match &self.matcher {
+            Matcher::Globs { files, except } => {
+                files.is_match(path) && !except.as_ref().is_some_and(|set| set.is_match(path))
+            }
+            Matcher::Predicate(claimed) => claimed(raw),
+        }
+    }
+
+    fn is_dynamic(&self) -> bool {
+        matches!(self.matcher, Matcher::Predicate(_))
     }
 }
 
@@ -53,9 +83,13 @@ impl FormatScope {
         FormatScope { inner, claims }
     }
 
+    fn claims_path(&self, raw: &Path) -> bool {
+        let path = poly_engine_api::run_root::relative(raw);
+        self.claims.iter().any(|claim| claim.matches(path, raw))
+    }
+
     fn claims(&self, src: &SourceFile) -> bool {
-        let path = poly_engine_api::run_root::relative(&src.path);
-        self.claims.iter().any(|claim| claim.matches(path))
+        self.claims_path(&src.path)
     }
 }
 
@@ -106,8 +140,18 @@ impl Engine for FormatScope {
         self.inner.format_config(src, cfg)
     }
 
+    /// The wrapped engine's salt, extended with whether a predicate claim takes the file: the answer
+    /// is not in the file's bytes or the options, so a cached result must not outlive it.
     fn format_input_salt(&self, path: &std::path::Path, cfg: &EngineConfig) -> Option<String> {
-        self.inner.format_input_salt(path, cfg)
+        let inner = self.inner.format_input_salt(path, cfg);
+        if !self.claims.iter().any(Claim::is_dynamic) {
+            return inner;
+        }
+        let claimed = format!("claimed={}", self.claims_path(path));
+        Some(match inner {
+            Some(salt) => format!("{salt}|{claimed}"),
+            None => claimed,
+        })
     }
 
     fn file_context(&self, path: &std::path::Path, cfg: &EngineConfig) -> Option<String> {

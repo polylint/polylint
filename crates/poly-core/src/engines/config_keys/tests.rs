@@ -348,6 +348,15 @@ fn the_rbcop_fail_level_key_is_declared_by_the_index() {
 }
 
 #[test]
+fn the_rbcop_formatter_key_is_declared_for_both_phases() {
+    assert!(warnings("[lint.ruby.rbcop]\nformatter = \"rbcop\"\n").is_empty());
+    assert!(warnings("[fmt.ruby.rbcop]\nformatter = \"rbcop\"\n").is_empty());
+    let found = warnings("[fmt.ruby.rbcop]\nformater = \"rbcop\"\n");
+    assert_eq!(found.len(), 1, "{:?}", titles(&found));
+    assert_eq!(found[0].code.as_deref(), Some("unknown-config-key"));
+}
+
+#[test]
 fn a_declared_key_given_an_unusable_value_is_reported_under_its_own_code() {
     // Issue #16: `as_integer` answers `None` and ruff keeps its default, so the
     // config looks enforced and is not.

@@ -7,17 +7,26 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`poly fmt` can format Ruby with rbcop.** A new `formatter` option of the rbcop engine picks the Ruby
+  formatter: `auto` (the default), `rubyfmt` or `rbcop`. `auto` formats a file with rbcop's safe
+  autocorrections (RuboCop's `-a`, under the project's `.rubocop.yml`) when a `.rubocop.yml` governs it, and
+  with rubyfmt otherwise, so a project moving from RuboCop keeps its own style. Unsafe corrections (`-A`) and
+  offences with no correction are left for `poly lint` to report. Set it in `[engines.rbcop]`, where both
+  `poly fmt` and `poly lint` read it.
+
 ### Changed
 
 - **rbcop no longer reports the style rubyfmt decides.** `poly fmt` writes Ruby with rubyfmt, whose output
-  contradicts RuboCop's defaults, so freshly formatted code still had findings. rbcop now turns off fifteen
-  cops by default: string quotes (`Style/StringLiterals`, `Style/StringLiteralsInInterpolation`),
+  contradicts RuboCop's defaults, so freshly formatted code still had findings. For a file rubyfmt formats
+  (no `.rubocop.yml`, or `formatter = "rubyfmt"`), rbcop now turns off fifteen cops by default: string quotes (`Style/StringLiterals`, `Style/StringLiteralsInInterpolation`),
   `Style/EmptyMethod`, and the `Layout` cops for hash-brace and lambda spacing, operator spacing, multi-line
   call, first-argument and operation indentation, blank lines around `rescue`/`ensure` keywords, and
   `if`/`case`/`end`/block/array alignment. On 651 files formatted by
   rubyfmt this removed 68% of the findings. A cop the project names in its `.rubocop.yml`, or in a file it
   inherits from, stays on under the project's own settings; `Layout/LineLength` and every other `Layout`
-  cop run as before.
+  cop run as before. A file rbcop formats keeps all of them.
 - **BREAKING: rbcop offences fail the run as RuboCop's do.** RuboCop's default `--fail-level` is
   `refactor`, so a `convention` or `refactor` offence exits 1; rbcop reported those as warnings, which
   `poly lint`'s default `--fail-on error` ignored. rbcop now reports an offence at or above its new
