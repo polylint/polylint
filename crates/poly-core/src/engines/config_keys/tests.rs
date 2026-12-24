@@ -340,6 +340,14 @@ fn an_engine_of_a_component_that_is_not_linked_is_checked_from_the_index() {
 }
 
 #[test]
+fn the_rbcop_fail_level_key_is_declared_by_the_index() {
+    assert!(warnings("[lint.ruby.rbcop]\nfail_level = \"warning\"\n").is_empty());
+    let found = warnings("[lint.ruby.rbcop]\nfail_levl = \"warning\"\n");
+    assert_eq!(found.len(), 1, "{:?}", titles(&found));
+    assert_eq!(found[0].code.as_deref(), Some("unknown-config-key"));
+}
+
+#[test]
 fn a_declared_key_given_an_unusable_value_is_reported_under_its_own_code() {
     // Issue #16: `as_integer` answers `None` and ruff keeps its default, so the
     // config looks enforced and is not.

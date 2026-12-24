@@ -3,5 +3,5 @@ source: crates/poly-engines-rbcop/tests/rbcop.rs
 expression: render(&diagnostics)
 ---
 error Lint/UselessAssignment 1:1-1:2 [Useless assignment to variable - `x`.]
-warning Style/FrozenStringLiteralComment 1:1-1:2 [Missing frozen string literal comment.]
-warning Layout/SpaceAfterComma 1:7-1:8 [Space missing after comma.]
+error Style/FrozenStringLiteralComment 1:1-1:2 [Missing frozen string literal comment.]
+error Layout/SpaceAfterComma 1:7-1:8 [Space missing after comma.]
