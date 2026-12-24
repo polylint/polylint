@@ -324,20 +324,19 @@ tables accept only the keys every language engine's table does — `enabled`, pl
 `rules`, which these two ignore — and anything else is reported as `unknown-config-key`.
 
 Ruby linting with `rbcop` reads the nearest `.rubocop.yml` above each file (and its local
-`inherit_from` chain), honours `AllCops: Exclude`, and takes one option from `poly.toml`, `fail_level`, besides `enabled`.
-Like RuboCop's `--fail-level` (default `refactor`), an offence at or above `fail_level` is reported as an
-error, so convention and refactor offences fail `poly lint` under its default `--fail-on error`. A lower
-offence is a warning. Set `fail_level` to `convention`, `warning`, `error`, `fatal` or `info` to move the
-threshold; `fail_level = "warning"` keeps convention and refactor offences non-fatal.
+`inherit_from` chain) and honours `AllCops: Exclude`. Its `[engines.rbcop]` table accepts only `enabled`;
+the one option it takes from `poly.toml`, `fail_level`, lives in `[lint.ruby.rbcop]`. Like RuboCop's
+`--fail-level` (default `refactor`), an offence at or above `fail_level` is reported as an error, so
+convention and refactor offences fail `poly lint` under its default `--fail-on error`; a lower offence is a
+warning. Set it to `convention`, `warning`, `error`, `fatal` or `info` to move the threshold:
 
 ```toml
-[engines.rbcop]
-fail_level = "warning"
+[lint.ruby.rbcop]
+fail_level = "warning" # convention and refactor offences stay non-fatal
 ```
 
- Config entries rbcop can only partially honour
-(such as `require:`-loaded cops, ERB, or remote `inherit_from`) are reported as `config-warning`
-diagnostics while linting continues. Editing the config invalidates the cached lint results through
+Config entries rbcop can only partially honour (such as `require:`-loaded cops, ERB, or remote
+`inherit_from`) are reported as `config-warning` diagnostics while linting continues. Editing the config invalidates the cached lint results through
 the `HostHook::RubocopConfig` cache salt.
 
 ## Turning one engine off
