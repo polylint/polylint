@@ -1049,7 +1049,8 @@ jobs:
           mkdir -p "$fixture"
           printf 'import os\n' > "$fixture/a.py"
           printf 'const a = 1;\n' > "$fixture/a.ts"
-          printf 'puts 1\n' > "$fixture/a.rb"
+          # No Ruby file: rbcop is download-only and this build embeds no component lock, so linting one is a
+          # blocking `component incompatible` error by design.
           printf 'a { color: red; }\n' > "$fixture/a.css"
           printf '[a]\nk = 1\n' > "$fixture/a.ini"
           files="$(find "$fixture" -type f | wc -l | tr -d ' ')"
