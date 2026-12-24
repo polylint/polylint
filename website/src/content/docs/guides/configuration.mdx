@@ -335,8 +335,17 @@ warning. Set it to `convention`, `warning`, `error`, `fatal` or `info` to move t
 fail_level = "warning" # convention and refactor offences stay non-fatal
 ```
 
-Config entries rbcop can only partially honour (such as `require:`-loaded cops, ERB, or remote
-`inherit_from`) are reported as `config-warning` diagnostics while linting continues. Editing the config invalidates the cached lint results through
+`poly fmt` writes Ruby with rubyfmt, which chooses a style RuboCop's defaults contradict, so rbcop turns off
+the cops rubyfmt decides: `Style/StringLiterals`, `Style/StringLiteralsInInterpolation`, `Style/EmptyMethod`,
+and the `Layout` cops `SpaceInsideHashLiteralBraces`, `SpaceInLambdaLiteral`, `SpaceAroundOperators`,
+`MultilineMethodCallIndentation`, `MultilineOperationIndentation`, `FirstArgumentIndentation`, `ElseAlignment`,
+`EndAlignment`, `CaseIndentation`, `BlockAlignment`, `ArrayAlignment` and
+`EmptyLinesAroundExceptionHandlingKeywords`. Naming one of them in `.rubocop.yml` (or a file it inherits
+from) turns it back on with your settings; the rest of `Layout`, including `Layout/LineLength`, always runs.
+
+Config entries rbcop can only partially honour
+(such as `require:`-loaded cops, ERB, or remote `inherit_from`) are reported as `config-warning`
+diagnostics while linting continues. Editing the config invalidates the cached lint results through
 the `HostHook::RubocopConfig` cache salt.
 
 ## Turning one engine off

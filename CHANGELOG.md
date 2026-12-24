@@ -9,6 +9,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Changed
 
+- **rbcop no longer reports the style rubyfmt decides.** `poly fmt` writes Ruby with rubyfmt, whose output
+  contradicts RuboCop's defaults, so freshly formatted code still had findings. rbcop now turns off fifteen
+  cops by default: string quotes (`Style/StringLiterals`, `Style/StringLiteralsInInterpolation`),
+  `Style/EmptyMethod`, and the `Layout` cops for hash-brace and lambda spacing, operator spacing, multi-line
+  call, first-argument and operation indentation, blank lines around `rescue`/`ensure` keywords, and
+  `if`/`case`/`end`/block/array alignment. On 651 files formatted by
+  rubyfmt this removed 68% of the findings. A cop the project names in its `.rubocop.yml`, or in a file it
+  inherits from, stays on under the project's own settings; `Layout/LineLength` and every other `Layout`
+  cop run as before.
 - **BREAKING: rbcop offences fail the run as RuboCop's do.** RuboCop's default `--fail-level` is
   `refactor`, so a `convention` or `refactor` offence exits 1; rbcop reported those as warnings, which
   `poly lint`'s default `--fail-on error` ignored. rbcop now reports an offence at or above its new
