@@ -699,3 +699,45 @@ fn txt_files_are_plain_text_and_cmake_lists_are_cmake() {
         ]
     );
 }
+
+#[test]
+fn a_walk_identifies_the_steepfile_and_extensionless_ruby_scripts() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_file(&root.join("Steepfile"), "target :app do\nend\n");
+    write_file(&root.join("bin/tool"), "#!/usr/bin/env ruby\nputs 1\n");
+    write_file(&root.join("bin/direct"), "#!/usr/bin/ruby -w\nputs 1\n");
+    write_file(&root.join("bin/shell-tool"), "#!/bin/sh\necho 1\n");
+    write_file(&root.join("bin/plain"), "no shebang\n");
+
+    let cfg = ConfigSet::single(Config::default());
+    let discovered = discover(&[root.to_path_buf()], &cfg, &[]);
+    let mut ruby: Vec<_> = discovered
+        .iter()
+        .filter(|file| file.language == poly_engine_api::language::Language::Ruby)
+        .map(|file| file.path.strip_prefix(root).unwrap().to_path_buf())
+        .collect();
+    ruby.sort();
+    assert_eq!(
+        ruby,
+        [Path::new("Steepfile"), Path::new("bin/direct"), Path::new("bin/tool")],
+        "{discovered:?}"
+    );
+}
+
+#[test]
+fn named_files_are_identified_as_ruby_by_name_or_shebang() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let steepfile = root.join("Steepfile");
+    let script = root.join("tool");
+    let shell = root.join("shell-tool");
+    write_file(&steepfile, "target :app do\nend\n");
+    write_file(&script, "#!/usr/bin/env ruby\nputs 1\n");
+    write_file(&shell, "#!/bin/sh\necho 1\n");
+
+    let cfg = ConfigSet::single(Config::default());
+    let discovered = discover(&[steepfile.clone(), script.clone(), shell], &cfg, &[]);
+    let paths: Vec<_> = discovered.iter().map(|file| file.path.clone()).collect();
+    assert_eq!(paths, [steepfile, script], "{discovered:?}");
+}
