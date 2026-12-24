@@ -137,6 +137,7 @@ const RUBY_FILENAMES: &[&str] = &[
     "capfile",
     "guardfile",
     "berksfile",
+    "steepfile",
 ];
 
 impl Language {
@@ -254,6 +255,19 @@ impl Language {
             }
         }
         None
+    }
+
+    /// Detect a language from the first line of a file whose name says nothing, such as an
+    /// executable script. Only Ruby is recognised: `#!/usr/bin/env ruby`, `#!/usr/bin/ruby`, and the
+    /// same with arguments or `env -S`.
+    pub fn from_shebang(first_line: &str) -> Option<Language> {
+        let command = first_line.strip_prefix("#!")?.trim();
+        let mut words = command.split_whitespace();
+        let mut interpreter = words.next()?;
+        if interpreter.rsplit('/').next() == Some("env") {
+            interpreter = words.find(|word| !word.starts_with('-'))?;
+        }
+        (interpreter.rsplit('/').next() == Some("ruby")).then_some(Language::Ruby)
     }
 
     /// Whether `path` ends in a well-known binary or data extension that no
@@ -667,6 +681,41 @@ mod tests {
             Some(Language::Other("starlark".to_string()))
         );
         assert_ne!(Language::from_path(Path::new("Gemfile.lock")), Some(Language::Ruby));
+    }
+
+    #[test]
+    fn from_path_detects_the_steepfile() {
+        assert_eq!(Language::from_path(Path::new("Steepfile")), Some(Language::Ruby));
+        assert_eq!(Language::from_path(Path::new("sig/Steepfile")), Some(Language::Ruby));
+    }
+
+    #[test]
+    fn from_shebang_detects_ruby_interpreters() {
+        for line in [
+            "#!/usr/bin/env ruby",
+            "#!/usr/bin/ruby",
+            "#!/usr/local/bin/ruby -w",
+            "#!/usr/bin/env -S ruby -w",
+            "#!/usr/bin/env ruby\r",
+            "#! /usr/bin/env ruby",
+        ] {
+            assert_eq!(Language::from_shebang(line), Some(Language::Ruby), "{line}");
+        }
+    }
+
+    #[test]
+    fn from_shebang_ignores_other_interpreters_and_non_shebangs() {
+        for line in [
+            "#!/bin/sh",
+            "#!/usr/bin/env python3",
+            "#!/usr/bin/env rubyish",
+            "#!/opt/ruby/bin/rubocop",
+            "# ruby",
+            "ruby",
+            "",
+        ] {
+            assert_eq!(Language::from_shebang(line), None, "{line}");
+        }
     }
 
     #[test]

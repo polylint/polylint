@@ -7,6 +7,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- **`Steepfile` and `#!/usr/bin/env ruby` scripts are Ruby.** `Steepfile` and an extensionless file whose
+  first line is a Ruby shebang (`#!/usr/bin/env ruby`, `#!/usr/bin/ruby`, with arguments or `env -S`) were
+  reported as "not identified as any language", so rbcop skipped them although RuboCop checks both.
+
 ## [0.39.0] - 2026-12-22
 
 ### Added

@@ -579,6 +579,31 @@ pub(crate) fn detect(path: &std::path::Path) -> Option<Language> {
     Some(Language::Other(name.to_string()))
 }
 
+/// The longest shebang line read: an interpreter path and its arguments fit well inside it.
+const SHEBANG_READ_LIMIT: u64 = 256;
+
+/// [`detect`] for a file on disk: an extensionless file the path leaves unidentified is read for
+/// a shebang that names a Ruby interpreter, as RuboCop's `ruby_interpreters` does.
+fn detect_file(path: &std::path::Path) -> Option<Language> {
+    detect(path).or_else(|| shebang_language(path))
+}
+
+fn shebang_language(path: &std::path::Path) -> Option<Language> {
+    use std::io::Read;
+
+    if path.extension().is_some() {
+        return None;
+    }
+    let mut head = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(SHEBANG_READ_LIMIT)
+        .read_to_end(&mut head)
+        .ok()?;
+    let line = head.split(|byte| *byte == b'\n').next()?;
+    Language::from_shebang(&String::from_utf8_lossy(line))
+}
+
 /// Recursively discover supported files under `paths`, tagging each with the
 /// nearest config in `configs` that governs it (ADR 0018).
 ///
@@ -651,7 +676,7 @@ pub fn discover_reporting(
             // exclude set rooted at the file itself cannot match it. Building a
             // walker per file re-reads the global gitconfig and every parent
             // `.gitignore`, once per staged file.
-            if let Some(language) = detect(root) {
+            if let Some(language) = detect_file(root) {
                 out.push(DiscoveredFile {
                     path: root.clone(),
                     language,
@@ -797,7 +822,7 @@ fn accept_file(
     out: &mut Vec<DiscoveredFile>,
     report: &mut DiscoveryReport,
 ) {
-    match detect(&path) {
+    match detect_file(&path) {
         Some(language) => {
             let config_id = memo.config_id_for(configs, &path);
             out.push(DiscoveredFile {
