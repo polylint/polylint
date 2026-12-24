@@ -239,12 +239,12 @@ pub fn format_input_salt(hook: HostHook, path: &Path, cfg: &EngineConfig) -> Opt
         }
         HostHook::GoMod => go_mod::salt(cfg, path),
         HostHook::StyluaConfig => stylua_config::salt(path),
+        HostHook::RubocopConfig => rubocop_config::salt(path),
         HostHook::None
         | HostHook::RuffContext
         | HostHook::JsonSchema
         | HostHook::GoModLint
-        | HostHook::SeleneConfig
-        | HostHook::RubocopConfig => None,
+        | HostHook::SeleneConfig => None,
     }
 }
 

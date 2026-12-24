@@ -22,13 +22,23 @@
 //! (`refactor` by default, `convention`, `warning`, `error`, `fatal`; `info` makes every offense
 //! fail); `fail_level = "warning"` keeps convention and refactor offenses non-fatal.
 //!
+//! # Formatting
+//!
+//! `poly fmt` formats a Ruby file with rbcop's safe autocorrections (RuboCop's `-a`: the
+//! corrections that are [`Applicability::Safe`] as fixes) when `formatter` picks rbcop, and with
+//! rubyfmt otherwise. `formatter` is `auto` (the default: rbcop for a file a `.rubocop.yml`
+//! governs, rubyfmt for any other), `rubyfmt` or `rbcop`; the decision is
+//! [`Formatter::rbcop_formats`], which the planner asks too so rubyfmt leaves the files rbcop
+//! takes. Offences with no autocorrection stay for `poly lint` to report.
+//!
 //! # Cops rubyfmt decides
 //!
 //! `poly fmt` writes Ruby with rubyfmt, whose output disagrees with RuboCop's defaults on string
 //! quotes, hash-brace spacing, lambda literals, empty methods and how multi-line constructs are
 //! indented, so freshly formatted code would still be reported. rbcop disables the cops in
 //! [`RUBYFMT_COPS`] unless the project names one in its `.rubocop.yml` (or a file it inherits
-//! from), which keeps that cop on under the project's own settings. The list is the cops that
+//! from), which keeps that cop on under the project's own settings. A file rbcop formats is not
+//! written by rubyfmt, so none of them is turned off there. The list is the cops that
 //! fire on rubyfmt's output because rubyfmt chose the style; `Layout` as a whole, line length
 //! and blank-line cops rubyfmt leaves alone stay on.
 //!
@@ -45,9 +55,10 @@ use std::sync::{LazyLock, Mutex};
 
 use poly_engine_api::config::EngineConfig;
 use poly_engine_api::engine::{
-    Applicability, Capabilities, Diagnostic, Edit, Engine, Fix, OptionKeys, OptionTable, OptionType, RuleCatalog,
-    RuleDescriptor, Severity, SourceFile, Span,
+    Applicability, Capabilities, Diagnostic, Edit, Engine, Fix, FormatOutput, OptionKeys, OptionTable, OptionType,
+    RuleCatalog, RuleDescriptor, Severity, SourceFile, Span,
 };
+use poly_engine_api::host_hooks::rubocop_config::{FORMATTER_KEY, Formatter};
 use poly_engine_api::host_hooks::{HostHook, rubocop_config};
 use poly_engine_api::language::Language;
 use poly_engine_api::line_index::LineIndex;
@@ -55,7 +66,7 @@ use poly_engine_api::options::OptionsExt;
 use rbcop::{Config, Mode, Offense, Severity as RbcopSeverity};
 
 /// Cache-key version: the rbcop crate version plus a marker for this backend's mapping.
-const VERSION: &str = "rbcop-0.4.2+lint5";
+const VERSION: &str = "rbcop-0.4.2+lint6";
 
 static LANGUAGES: &[Language] = &[Language::Ruby];
 
@@ -86,10 +97,10 @@ struct LoadedConfig {
     warnings: Vec<String>,
 }
 
-type ConfigCache = Mutex<HashMap<PathBuf, (Option<String>, Result<LoadedConfig, String>)>>;
+type ConfigCache = Mutex<HashMap<(PathBuf, bool), (Option<String>, Result<LoadedConfig, String>)>>;
 
-/// Loaded configs keyed by config path, with the digest they were loaded at so an edited config
-/// is reread. Empty path is the no-config default.
+/// Loaded configs keyed by config path and whether rubyfmt's cops are off, with the digest they were
+/// loaded at so an edited config is reread. Empty path is the no-config default.
 static CONFIGS: LazyLock<ConfigCache> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Whether `yaml` has `cop` as a top-level key.
@@ -103,10 +114,13 @@ fn names_cop(yaml: &str, cop: &str) -> bool {
     })
 }
 
-/// The config text of the project's `.rubocop.yml` (empty without one) with the [`RUBYFMT_COPS`]
-/// that neither it nor a file it inherits from names turned off.
-fn with_rubyfmt_cops_off(root: &str, chain: &[String]) -> String {
+/// The config text of the project's `.rubocop.yml` (empty without one), with the [`RUBYFMT_COPS`]
+/// that neither it nor a file it inherits from names turned off when `rubyfmt_formats`.
+fn with_rubyfmt_cops_off(root: &str, chain: &[String], rubyfmt_formats: bool) -> String {
     let mut yaml = root.to_owned();
+    if !rubyfmt_formats {
+        return yaml;
+    }
     if !yaml.is_empty() && !yaml.ends_with('\n') {
         yaml.push('\n');
     }
@@ -118,9 +132,12 @@ fn with_rubyfmt_cops_off(root: &str, chain: &[String]) -> String {
     yaml
 }
 
-fn load_config(found: Option<&rubocop_config::Found>) -> Result<Config, String> {
+fn load_config(found: Option<&rubocop_config::Found>, rubyfmt_formats: bool) -> Result<Config, String> {
     let Some(found) = found else {
-        return Config::from_yaml(&with_rubyfmt_cops_off("", &[]), Path::new(".rubocop.yml"));
+        return Config::from_yaml(
+            &with_rubyfmt_cops_off("", &[], rubyfmt_formats),
+            Path::new(".rubocop.yml"),
+        );
     };
     let texts: Vec<String> = found
         .files
@@ -128,24 +145,25 @@ fn load_config(found: Option<&rubocop_config::Found>) -> Result<Config, String> 
         .filter_map(|file| std::fs::read_to_string(file).ok())
         .collect();
     match std::fs::read_to_string(&found.path) {
-        Ok(root) => Config::from_yaml(&with_rubyfmt_cops_off(&root, &texts), &found.path),
+        Ok(root) => Config::from_yaml(&with_rubyfmt_cops_off(&root, &texts, rubyfmt_formats), &found.path),
         Err(_) => Config::from_file(&found.path),
     }
 }
 
-fn config_for(path: &Path) -> Result<LoadedConfig, String> {
+fn config_for(path: &Path, rubyfmt_formats: bool) -> Result<LoadedConfig, String> {
     let found = rubocop_config::governing(path);
     let (key, digest) = match &found {
         Some(found) => (found.path.clone(), Some(found.digest.clone())),
         None => (PathBuf::new(), None),
     };
+    let key = (key, rubyfmt_formats);
     let mut cache = CONFIGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((known, result)) = cache.get(&key)
         && *known == digest
     {
         return result.clone();
     }
-    let loaded = load_config(found.as_deref()).map(|config| LoadedConfig {
+    let loaded = load_config(found.as_deref(), rubyfmt_formats).map(|config| LoadedConfig {
         warnings: config.warnings().to_vec(),
         config: config.record_edits(true),
     });
@@ -158,6 +176,11 @@ const DEFAULT_FAIL_LEVEL: RbcopSeverity = RbcopSeverity::Refactor;
 
 /// The `fail_level` option key.
 const FAIL_LEVEL_KEY: &str = "fail_level";
+
+/// An error diagnostic for an option value that cannot be used.
+fn config_error(message: String) -> Vec<Diagnostic> {
+    vec![Diagnostic::new("rbcop", Severity::Error, message).with_code("config".to_owned())]
+}
 
 /// The configured fail level, or a message naming the unusable value.
 fn fail_level(cfg: &EngineConfig) -> Result<RbcopSeverity, String> {
@@ -229,17 +252,21 @@ impl Engine for RbcopEngine {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             lint: true,
-            format: false,
+            format: true,
             fix: true,
             project: false,
         }
     }
 
-    /// `fail_level` is read from the lint table; see the module docs.
+    /// `fail_level` is read from the lint table and `formatter` from both phases; see the module docs.
     fn option_keys(&self, table: OptionTable) -> OptionKeys {
         match table {
-            OptionTable::Lint => OptionKeys::declared(&[(FAIL_LEVEL_KEY, OptionType::STRING)]),
-            OptionTable::Format | OptionTable::CrossCuttingLint => OptionKeys::declared(&[]),
+            OptionTable::Lint => OptionKeys::declared(&[
+                (FAIL_LEVEL_KEY, OptionType::STRING),
+                (FORMATTER_KEY, OptionType::STRING),
+            ]),
+            OptionTable::Format => OptionKeys::declared(&[(FORMATTER_KEY, OptionType::STRING)]),
+            OptionTable::CrossCuttingLint => OptionKeys::declared(&[]),
         }
     }
 
@@ -258,19 +285,15 @@ impl Engine for RbcopEngine {
     fn lint(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
         let fail_level = match fail_level(cfg) {
             Ok(level) => level,
-            Err(message) => {
-                return Ok(vec![
-                    Diagnostic::new("rbcop", Severity::Error, message).with_code("config".to_owned()),
-                ]);
-            }
+            Err(message) => return Ok(config_error(message)),
         };
-        let loaded = match config_for(&src.path) {
+        let formatter = match Formatter::from_options(&cfg.options) {
+            Ok(formatter) => formatter,
+            Err(message) => return Ok(config_error(message)),
+        };
+        let loaded = match config_for(&src.path, !formatter.rbcop_formats(&src.path)) {
             Ok(loaded) => loaded,
-            Err(message) => {
-                return Ok(vec![
-                    Diagnostic::new("rbcop", Severity::Error, message).with_code("config".to_owned()),
-                ]);
-            }
+            Err(message) => return Ok(config_error(message)),
         };
         if loaded.config.excludes(&src.path) {
             return Ok(Vec::new());
@@ -314,6 +337,39 @@ impl Engine for RbcopEngine {
             diagnostics.push(Diagnostic::new("rbcop", Severity::Error, error).with_code("internal".to_owned()));
         }
         Ok(diagnostics)
+    }
+
+    /// Apply rbcop's safe autocorrections when `formatter` picks rbcop for `src`; see the module docs.
+    ///
+    /// A file with an inspection error (a cop that stopped, corrections that loop) is left as it is
+    /// rather than half corrected; `lint` reports the error.
+    fn format(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<FormatOutput> {
+        let formatter = Formatter::from_options(&cfg.options).map_err(anyhow::Error::msg)?;
+        if !formatter.rbcop_formats(&src.path) {
+            return Ok(FormatOutput::Unchanged);
+        }
+        let loaded = config_for(&src.path, false).map_err(anyhow::Error::msg)?;
+        if loaded.config.excludes(&src.path) {
+            return Ok(FormatOutput::Unchanged);
+        }
+        let fixed = rbcop::autocorrect(src.content.as_bytes(), &src.path, &loaded.config, Mode::Safe);
+        let crlf = src.content.contains("\r\n");
+        Ok(match fixed.source {
+            // rbcop corrects the LF-normalised text; a CRLF file gets its line ends back.
+            Some(text) if fixed.report.errors.is_empty() => {
+                let text = if crlf {
+                    text.replace("\r\n", "\n").replace('\n', "\r\n")
+                } else {
+                    text
+                };
+                if text == *src.content {
+                    FormatOutput::Unchanged
+                } else {
+                    FormatOutput::Formatted(text)
+                }
+            }
+            _ => FormatOutput::Unchanged,
+        })
     }
 }
 
@@ -360,7 +416,7 @@ mod tests {
         assert_eq!(engine.languages(), &[Language::Ruby]);
         let caps = engine.capabilities();
         assert!(caps.lint);
-        assert!(!caps.format);
+        assert!(caps.format);
         assert!(caps.fix);
         assert_eq!(engine.host_hook(), HostHook::RubocopConfig);
     }

@@ -48,6 +48,7 @@ pub mod quality;
 pub use poly_engines_python::ruff;
 #[cfg(feature = "engine-python")]
 pub use poly_engines_python::ty;
+pub(crate) mod ruby_formatter;
 pub mod rule_config;
 #[cfg(feature = "engine-sql")]
 pub use poly_engines_sql::sqruff;

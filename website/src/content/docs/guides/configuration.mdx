@@ -324,8 +324,9 @@ tables accept only the keys every language engine's table does — `enabled`, pl
 `rules`, which these two ignore — and anything else is reported as `unknown-config-key`.
 
 Ruby linting with `rbcop` reads the nearest `.rubocop.yml` above each file (and its local
-`inherit_from` chain) and honours `AllCops: Exclude`. Its `[engines.rbcop]` table accepts only `enabled`;
-the one option it takes from `poly.toml`, `fail_level`, lives in `[lint.ruby.rbcop]`. Like RuboCop's
+`inherit_from` chain) and honours `AllCops: Exclude`. Besides `enabled`, it takes two options from
+`poly.toml`: `fail_level` (in `[lint.ruby.rbcop]`) and `formatter` (in `[engines.rbcop]`, so lint and fmt
+both read it). Like RuboCop's
 `--fail-level` (default `refactor`), an offence at or above `fail_level` is reported as an error, so
 convention and refactor offences fail `poly lint` under its default `--fail-on error`; a lower offence is a
 warning. Set it to `convention`, `warning`, `error`, `fatal` or `info` to move the threshold:
@@ -335,13 +336,31 @@ warning. Set it to `convention`, `warning`, `error`, `fatal` or `info` to move t
 fail_level = "warning" # convention and refactor offences stay non-fatal
 ```
 
-`poly fmt` writes Ruby with rubyfmt, which chooses a style RuboCop's defaults contradict, so rbcop turns off
-the cops rubyfmt decides: `Style/StringLiterals`, `Style/StringLiteralsInInterpolation`, `Style/EmptyMethod`,
+`poly fmt` formats Ruby with either rubyfmt or rbcop's safe autocorrections (RuboCop's `-a`, applied under
+your `.rubocop.yml`). The `formatter` option of rbcop chooses, and `poly lint` reads the same option, so set it
+in the engine table where both phases see it:
+
+```toml
+[engines.rbcop]
+formatter = "auto"   # "auto" (default), "rubyfmt" or "rbcop"
+```
+
+- `auto`: a file a `.rubocop.yml` governs is formatted by rbcop, any other by rubyfmt.
+- `rubyfmt`: rubyfmt formats every file; rbcop only lints.
+- `rbcop`: rbcop formats every file, with RuboCop's defaults where no `.rubocop.yml` applies.
+
+Unsafe corrections (`-A`) and offences with no autocorrection are never applied by `poly fmt`; `poly lint`
+reports them, and `poly lint --fix` applies the corrections it can. An unknown value is reported as an error.
+Switching off the rbcop engine (`enabled = false`) leaves every file to rubyfmt.
+
+rubyfmt chooses a style RuboCop's defaults contradict, so for a file rubyfmt formats, rbcop turns off the
+cops rubyfmt decides: `Style/StringLiterals`, `Style/StringLiteralsInInterpolation`, `Style/EmptyMethod`,
 and the `Layout` cops `SpaceInsideHashLiteralBraces`, `SpaceInLambdaLiteral`, `SpaceAroundOperators`,
 `MultilineMethodCallIndentation`, `MultilineOperationIndentation`, `FirstArgumentIndentation`, `ElseAlignment`,
 `EndAlignment`, `CaseIndentation`, `BlockAlignment`, `ArrayAlignment` and
 `EmptyLinesAroundExceptionHandlingKeywords`. Naming one of them in `.rubocop.yml` (or a file it inherits
 from) turns it back on with your settings; the rest of `Layout`, including `Layout/LineLength`, always runs.
+For a file rbcop formats, none of them is turned off.
 
 Config entries rbcop can only partially honour
 (such as `require:`-loaded cops, ERB, or remote `inherit_from`) are reported as `config-warning`

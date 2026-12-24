@@ -187,7 +187,8 @@ fn an_unknown_fail_level_is_reported_instead_of_ignored() {
     assert!(diagnostics[0].title.contains("sometimes"), "{}", diagnostics[0].title);
 }
 
-/// The cop codes reported for `code` in a repository holding `config`, when there is one.
+/// The cop codes reported for `code` in a repository holding `config`, when there is one, with
+/// rubyfmt formatting the file: rbcop formats a file the config governs unless told otherwise.
 fn codes_in_repo(config: Option<&str>, code: &str) -> Vec<String> {
     let repo = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(repo.path().join(".git")).unwrap();
@@ -197,11 +198,20 @@ fn codes_in_repo(config: Option<&str>, code: &str) -> Vec<String> {
     let path = repo.path().join("a.rb");
     std::fs::write(&path, code).unwrap();
     RbcopEngine
-        .lint(&make_src(path, code), &engine_cfg())
+        .lint(&make_src(path, code), &rubyfmt_cfg())
         .unwrap()
         .into_iter()
         .filter_map(|d| d.code)
         .collect()
+}
+
+fn rubyfmt_cfg() -> EngineConfig {
+    let mut options = toml::Table::new();
+    options.insert("formatter".to_owned(), toml::Value::String("rubyfmt".to_owned()));
+    EngineConfig {
+        options,
+        ..engine_cfg()
+    }
 }
 
 const FORMATTED_BY_RUBYFMT: &str =
@@ -262,7 +272,7 @@ fn a_cop_named_in_an_inherited_config_keeps_it_on() {
     let path = repo.path().join("a.rb");
     std::fs::write(&path, FORMATTED_BY_RUBYFMT).unwrap();
     let codes: Vec<_> = RbcopEngine
-        .lint(&make_src(path, FORMATTED_BY_RUBYFMT), &engine_cfg())
+        .lint(&make_src(path, FORMATTED_BY_RUBYFMT), &rubyfmt_cfg())
         .unwrap()
         .into_iter()
         .filter_map(|d| d.code)

@@ -2109,11 +2109,11 @@
           "languages": ["ruby"],
           "capabilities": {
             "lint": true,
-            "format": false,
+            "format": true,
             "fix": true,
             "project": false
           },
-          "version": "rbcop-0.4.2+lint5",
+          "version": "rbcop-0.4.2+lint6",
           "option_keys": [
             {
               "table": "Lint",
@@ -2121,6 +2121,10 @@
               "declared": [
                 {
                   "name": "fail_level",
+                  "types": 8
+                },
+                {
+                  "name": "formatter",
                   "types": 8
                 }
               ],
@@ -2131,7 +2135,12 @@
             {
               "table": "Format",
               "checked": true,
-              "declared": [],
+              "declared": [
+                {
+                  "name": "formatter",
+                  "types": 8
+                }
+              ],
               "rule_selection": false,
               "has_derived": false,
               "note": null
