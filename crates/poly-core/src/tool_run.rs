@@ -369,6 +369,8 @@ pub(crate) fn run_for(
         stderr_done,
     }
     .collect(tool, status, cpu, budget.stdout_cap)
+    // The child is reaped, so it counts even though its output is refused; `run` notes only a success.
+    .inspect_err(|_| note_child(cpu))
 }
 
 /// How long the wait for a tool wakes to look at the run's [`RunControl`].
@@ -524,6 +526,16 @@ mod tests {
         let tool = script(dir.path(), "traceparent", "printf '%s' \"$TRACEPARENT\"");
         let out = run(&mut Command::new(&tool), "traceparent", None, Budget::PerFile).expect("run");
         assert_eq!(String::from_utf8_lossy(&out.stdout), TRACEPARENT);
+    }
+
+    #[test]
+    fn a_child_whose_output_is_refused_is_still_counted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let tool = script(dir.path(), "chatty", "printf '%064d' 0");
+        let budget = ToolBudget::new(Some(Duration::from_secs(10)), 16);
+        let before = thread_child_usage().spawns;
+        run_for(&mut Command::new(&tool), "chatty", None, budget).expect_err("stdout is over its cap");
+        assert_eq!(thread_child_usage().spawns, before + 1);
     }
 
     #[test]
