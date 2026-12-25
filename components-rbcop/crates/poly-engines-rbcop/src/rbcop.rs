@@ -40,7 +40,9 @@
 //! from), which keeps that cop on under the project's own settings. A file rbcop formats is not
 //! written by rubyfmt, so none of them is turned off there. The list is the cops that
 //! fire on rubyfmt's output because rubyfmt chose the style; `Layout` as a whole, line length
-//! and blank-line cops rubyfmt leaves alone stay on.
+//! and blank-line cops rubyfmt leaves alone stay on. The host fills the lint `formatter` from the
+//! format phase: rubyfmt when rbcop formatting is off, else the format table's value when the lint
+//! table names none.
 //!
 //! # Configuration
 //!

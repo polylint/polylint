@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub use poly_config::{GlobalDefaults, LineEnding};
 pub use poly_engine_api::config::EngineConfig;
+use poly_engine_api::host_hooks::rubocop_config::FORMATTER_KEY;
 use poly_engine_api::options::OptionsExt;
 
 mod engine_first;
@@ -256,10 +257,30 @@ impl Config {
         if let Some(enabled) = enabled {
             options.insert(ENABLED_OPTION_KEY.to_string(), toml::Value::Boolean(enabled));
         }
+        if kind == Kind::Lint && engine_name == "rbcop" {
+            self.follow_format_formatter(lang, &mut options);
+        }
         EngineConfig {
             globals: self.defaults.clone(),
             indent_width,
             options,
+        }
+    }
+
+    /// `rbcop` lint turns off the cops rubyfmt decides for the files rubyfmt writes, so it must
+    /// name the formatter the format phase uses: rubyfmt when `rbcop` formatting is off, else the
+    /// format table's `formatter` where the lint table names none.
+    fn follow_format_formatter(&self, lang: &Language, lint: &mut toml::Table) {
+        let format = self.engine_config(lang, "rbcop", Kind::Format).options;
+        let formatter = if format.opt_bool(ENABLED_OPTION_KEY) == Some(false) {
+            Some(toml::Value::String("rubyfmt".to_owned()))
+        } else if lint.contains_key(FORMATTER_KEY) {
+            None
+        } else {
+            format.get(FORMATTER_KEY).cloned()
+        };
+        if let Some(formatter) = formatter {
+            lint.insert(FORMATTER_KEY.to_owned(), formatter);
         }
     }
 
@@ -634,5 +655,50 @@ mod quality_options_tests {
                 .and_then(|v| v.as_integer()),
             Some(200),
         );
+    }
+}
+
+#[cfg(test)]
+mod rbcop_formatter_tests {
+    use std::path::Path;
+
+    use super::{Config, Kind};
+    use crate::language::Language;
+
+    fn lint_formatter(src: &str) -> Option<String> {
+        let config = Config::from_toml_str(src, Path::new("."), &poly_config::LocalPathResolver).expect("valid config");
+        let options = config.engine_config(&Language::Ruby, "rbcop", Kind::Lint).options;
+        options
+            .get("formatter")
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    }
+
+    #[test]
+    fn lint_is_told_rubyfmt_formats_when_rbcop_formatting_is_off() {
+        for src in [
+            "[fmt.ruby.rbcop]\nenabled = false\n",
+            "[engines.rbcop.format]\nenabled = false\n",
+            "[engines.rbcop.lint]\nformatter = \"rbcop\"\n[engines.rbcop.format]\nenabled = false\n",
+        ] {
+            assert_eq!(lint_formatter(src).as_deref(), Some("rubyfmt"), "{src}");
+        }
+    }
+
+    #[test]
+    fn lint_takes_the_format_tables_formatter_only_when_it_names_none() {
+        assert_eq!(
+            lint_formatter("[fmt.ruby.rbcop]\nformatter = \"rubyfmt\"\n").as_deref(),
+            Some("rubyfmt")
+        );
+        assert_eq!(
+            lint_formatter("[engines.rbcop.format]\nformatter = \"rubyfmt\"\n").as_deref(),
+            Some("rubyfmt")
+        );
+        assert_eq!(
+            lint_formatter("[lint.ruby.rbcop]\nformatter = \"rbcop\"\n").as_deref(),
+            Some("rbcop")
+        );
+        assert_eq!(lint_formatter(""), None);
     }
 }

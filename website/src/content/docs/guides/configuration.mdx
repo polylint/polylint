@@ -345,6 +345,9 @@ in the engine table where both phases see it:
 formatter = "auto"   # "auto" (default), "rubyfmt" or "rbcop"
 ```
 
+If only the format table names a formatter, `poly lint` uses that one; if formatting is off for rbcop alone
+(`[engines.rbcop.format] enabled = false`), `poly lint` treats rubyfmt as the formatter.
+
 - `auto`: a file a `.rubocop.yml` governs is formatted by rbcop, any other by rubyfmt.
 - `rubyfmt`: rubyfmt formats every file; rbcop only lints.
 - `rbcop`: rbcop formats every file, with RuboCop's defaults where no `.rubocop.yml` applies.
