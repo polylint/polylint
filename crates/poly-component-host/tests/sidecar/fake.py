@@ -62,7 +62,7 @@ hang_marker = os.path.join(here, "hung-once")
 config_marker = os.path.join(here, "config-failed-once")
 # Scenarios that crash the first child once and then make every later child exit when it is sent a
 # call before `Init`, so the replay's own request is the one that finds the child dead.
-CRASH_THEN_EXIT = SCENARIO in ("exit_before_init", "replay_resumes", "hang_on_config")
+CRASH_THEN_EXIT = SCENARIO in ("exit_before_init", "replay_resumes", "hang_on_config", "slow_replayed_init")
 initialised = False
 registered = False
 calls = 0
@@ -85,6 +85,10 @@ while True:
             continue
         if SCENARIO == "slow_init":
             time.sleep(0.3)
+        if SCENARIO == "slow_replayed_init" and os.path.exists(crash_marker):
+            # Tell the test the replayed `Init` is in flight, so it can stop the run during it.
+            open(os.path.join(here, "replaying-init"), "w").close()
+            time.sleep(1)
         initialised = True
         reply(INIT)
         continue

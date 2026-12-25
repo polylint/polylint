@@ -36,7 +36,7 @@ pub trait ComponentTransport: Send + Sync {
     /// `Response`).
     fn call(&self, header: &[u8], body: &[u8]) -> anyhow::Result<Vec<u8>>;
 
-    /// The session's first call: [`call`](Self::call) that a stopped run does not abandon.
+    /// A session's `Init`, first or replayed: [`call`](Self::call) that a stopped run does not abandon.
     ///
     /// A child that accepted `Init` refuses it a second time, so a delivery that cannot be
     /// repeated must not be interrupted by the caller's control. The payload is small and fixed,

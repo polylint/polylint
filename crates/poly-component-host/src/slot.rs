@@ -570,17 +570,23 @@ impl Connection {
     /// did not deliver.
     fn initialise(&self, request: &Request) -> anyhow::Result<Payload> {
         let header = encode_request(request).context("encoding the Init request")?;
-        let bytes = self
-            .transport
-            .initialise(&header, &[])
-            .context("component call Init failed")?;
-        let payload = self.decode(&bytes, "Init").map_err(failure_to_anyhow)?;
+        let payload = self.deliver_init(&header)?;
         if let Some(session) = &self.session {
             let mut state = session.state.lock().unwrap_or_else(PoisonError::into_inner);
             state.init = Some(header);
             state.generation = session.landed();
         }
         Ok(payload)
+    }
+
+    /// Deliver an encoded `Init`, the first one or a replayed one, on the path the run's stop does
+    /// not abandon.
+    fn deliver_init(&self, header: &[u8]) -> anyhow::Result<Payload> {
+        let bytes = self
+            .transport
+            .initialise(header, &[])
+            .context("component call Init failed")?;
+        self.decode(&bytes, "Init").map_err(failure_to_anyhow)
     }
 
     /// One request on the transport, with no session bookkeeping: the callers decide what a
@@ -670,7 +676,8 @@ impl Connection {
             }
             let mut partial = state.partial.clone().expect("a partial replay was just installed");
             if !partial.initialised {
-                let answer = self.exchange(&init, &[], "Init").map_err(failure_to_anyhow)?;
+                self.check_stopped()?;
+                let answer = self.deliver_init(&init)?;
                 anyhow::ensure!(
                     matches!(answer, Payload::Init { .. }),
                     "component answered a replayed Init with an unexpected payload"

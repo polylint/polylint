@@ -385,6 +385,54 @@ fn an_interrupted_replay_resumes_on_the_same_child() {
     }
 }
 
+/// Whether a file called `name` exists anywhere under `root`.
+fn contains_file(root: &Path, name: &str) -> bool {
+    std::fs::read_dir(root).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            let path = entry.path();
+            path.file_name().is_some_and(|file| file == name) || (path.is_dir() && contains_file(&path, name))
+        })
+    })
+}
+
+#[test]
+fn a_run_stopped_during_a_replayed_init_does_not_send_it_twice() {
+    // The replayed child refuses a second `Init`, like the producer does, so the stopped run must
+    // record that the first one was accepted.
+    let fixture = scripted(
+        "slow_replayed_init",
+        Isolation::Process,
+        vec![COMPONENT.to_owned()],
+        2,
+        Duration::from_secs(10),
+    );
+    assert!(
+        formatted(&fixture.engine, "echo  hi").is_err(),
+        "the first call crashes"
+    );
+    let engine = fixture.engine.clone();
+    let control = RunControl::default();
+    let cancel = control.clone();
+    let run = std::thread::spawn(move || {
+        let (_context, _pinned) = pin(control);
+        formatted(&engine, "echo  hi")
+    });
+    let limit = Instant::now() + Duration::from_secs(8);
+    while !contains_file(fixture._dir.path(), "replaying-init") {
+        assert!(Instant::now() < limit, "the replay never sent Init");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    cancel.cancel();
+    let error = run.join().unwrap().unwrap_err();
+    assert_eq!(error.downcast_ref::<Stopped>(), Some(&Stopped::Cancelled), "{error:#}");
+
+    assert_eq!(
+        formatted(&fixture.engine, "echo  hi").unwrap(),
+        "FORMATTED",
+        "the next run must resume the replay instead of sending Init again"
+    );
+}
+
 #[test]
 fn a_waiter_for_the_session_lock_answers_its_own_control() {
     // One run's replay hangs in the child's registration and holds the session lock. A run that
