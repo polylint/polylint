@@ -81,7 +81,7 @@ if want npx && have node && have npx; then
   log "running ${NPM_PACKAGE}@${PINNED_VERSION} via npx ..."
   export npm_config_update_notifier=false npm_config_fund=false npm_config_audit=false
   if npx_version="$(npx --yes "${NPM_PACKAGE}@${PINNED_VERSION}" --version 2>/dev/null)" &&
-    [[ "$npx_version" == *"$PINNED_VERSION"* ]]; then
+    [ "$(printf '%s\n' "$npx_version" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' | head -n 1)" = "$PINNED_VERSION" ]; then
     exec npx --yes "${NPM_PACKAGE}@${PINNED_VERSION}" "$@"
   fi
   log "npx could not run ${NPM_PACKAGE}@${PINNED_VERSION}; trying the next source"

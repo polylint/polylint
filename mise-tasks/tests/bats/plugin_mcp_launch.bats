@@ -368,6 +368,26 @@ make_failing_npx() {
 	xberg_assert_output_contains "npx could not run ${NPM_PACKAGE}@${PINNED_VERSION}"
 }
 
+@test "mcp-launch should_fall_through_when_npx_reports_a_version_that_only_contains_the_pin" {
+	local reported
+	for reported in "${PINNED_VERSION}-rc.1" "1${PINNED_VERSION}"; do
+		make_failing_npx "$reported"
+		launch
+
+		xberg_assert_status 1
+		[[ "$output" != *"NPX:ran"* ]]
+		xberg_assert_output_contains "npx could not run ${NPM_PACKAGE}@${PINNED_VERSION}"
+	done
+}
+
+@test "mcp-launch should_run_npx_when_it_reports_the_full_release_version_line" {
+	make_failing_npx "poly ${PINNED_VERSION} (release build v${PINNED_VERSION}, release)"
+	launch
+
+	xberg_assert_status 0
+	[[ "$output" == *"NPX:ran"* ]]
+}
+
 @test "mcp-launch should_not_fall_back_to_download_or_brew_when_npx_is_requested_but_unavailable" {
 	LAUNCH_MODE="npx"
 	xberg_stub_trace curl
