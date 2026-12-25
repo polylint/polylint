@@ -323,7 +323,6 @@ run = "touch {}"
     );
 }
 
-// poly: allow[function-too-long] one end-to-end scenario; the lock, the run and its assertions share state
 /// A cargo job held back before it is spawned must **say so**, naming the lock
 /// and saying that its budget has not started.
 ///
@@ -333,6 +332,7 @@ run = "touch {}"
 /// stderr, so this runs the real binary and reads the real stream rather than
 /// asserting on a formatter in isolation.
 #[test]
+// poly: allow[function-too-long] one end-to-end scenario; the lock, the run and its assertions share state
 fn a_cargo_job_held_back_by_an_external_lock_reports_the_wait() {
     use std::io::Write as _;
     use std::os::fd::AsRawFd as _;

@@ -45,9 +45,9 @@ fn ceiling_ms(root: &str) -> u128 {
     }
 }
 
-// poly: allow[function-too-long] linear harness script; its steps share local state
 #[test]
 #[ignore = "real-code hardening harness; invoke via mise run harden"]
+// poly: allow[function-too-long] linear harness script; its steps share local state
 fn harden_root() {
     let Some(root) = corpus::from_env() else {
         panic!("POLY_HARDEN_ROOT_PATH is unset; this test is driven by mise run harden");

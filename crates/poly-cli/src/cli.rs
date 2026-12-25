@@ -169,10 +169,10 @@ fn install_interrupt_cleanup() {
     });
 }
 
-// poly: allow[function-too-long] single top-level subcommand dispatch; splitting it would only scatter the match
 /// Parses the process arguments and runs the requested `poly` subcommand.
 ///
 /// Call after any `poly_core::register_engine_provider` registration.
+// poly: allow[function-too-long] single top-level subcommand dispatch; splitting it would only scatter the match
 pub fn main() -> ExitCode {
     exit_quietly_on_broken_pipe();
     install_interrupt_cleanup();

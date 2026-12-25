@@ -251,7 +251,7 @@ mod tests {
     /// This is the proof the metric is language-independent: all four must
     /// compute max depth 5 and exactly one finding at threshold 4.
     #[test]
-    // poly: allow[function-too-long] one iterative tree walk sharing traversal state
+    // poly: allow[function-too-long] one inline source fixture per language
     fn four_language_fixture_all_reach_depth_five() {
         let python = r#"
 def outer(items):

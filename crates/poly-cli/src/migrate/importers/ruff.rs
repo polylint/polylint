@@ -15,8 +15,8 @@ mod keys;
 
 use keys::{FORMAT_KEYS, Kind, LINT_KEYS, PLUGIN_KEYS, RECOGNIZED_LINT, RECOGNIZED_TOP, carry};
 
-// poly: allow[function-too-long, cyclomatic-complexity] flat key-by-key translation of one ruff config into shared entry lists
 /// Run the ruff importer against `dir`.
+// poly: allow[function-too-long, cyclomatic-complexity] flat key-by-key translation of one ruff config into shared entry lists
 pub fn import(dir: &Path) -> Option<ImportResult> {
     let (table, source) = load(dir)?;
     let mut notes = Vec::new();
