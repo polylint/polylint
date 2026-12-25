@@ -12,9 +12,9 @@ use serde::Serialize;
 
 use super::degraded::{DegradedTool, MISSING_TOOL_REASON};
 use super::skips::{
-    BINARY_SKIP, COMPONENT_MISSING_SKIP_PREFIX, COMPONENT_REASON_ESCAPE, DISABLED_SKIP_PREFIX, FILTERED_SKIP,
-    GENERATED_SKIP, LOCKFILE_SKIP, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX, ONLY_SELECTS_NOTHING_SKIP_PREFIX,
-    QUALITY_ONLY_SKIP_SUFFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX,
+    BINARY_SKIP, COMPONENT_MISSING_SKIP_PREFIX, COMPONENT_REASON_ESCAPE, DISABLED_SKIP_PREFIX, FILTERED_LINT_SKIP,
+    FILTERED_SKIP, GENERATED_SKIP, LOCKFILE_SKIP, NO_ENGINE_SKIP, NO_LINT_RULES_SKIP_PREFIX,
+    ONLY_SELECTS_NOTHING_SKIP_PREFIX, QUALITY_ONLY_SKIP_SUFFIX, SkippedFile, TOO_LARGE_SKIP_PREFIX,
 };
 use super::types::{FormatError, LintError};
 use crate::language::Language;
@@ -26,7 +26,8 @@ use crate::language::Language;
 pub enum SkipKind {
     /// A path the caller named that no engine covers ([`NO_ENGINE_SKIP`]).
     NoEngine,
-    /// `--only` / `--skip` deselected every engine for the file ([`FILTERED_SKIP`]).
+    /// `--only` / `--skip` deselected every engine for the file, or `--skip` removed its language lint
+    /// engines while other engines still ran; their findings are in `results`.
     Filtered,
     /// `enabled = false` switched off every engine for the file ([`DISABLED_SKIP_PREFIX`]).
     EnginesDisabled,
@@ -68,7 +69,12 @@ impl SkipKind {
             super::HASH_STAMPED_SKIP => Self::HashStamped,
             _ if starts(super::INVALID_UTF8_PREFIX) => Self::InvalidUtf8,
             _ if starts(DISABLED_SKIP_PREFIX) => Self::EnginesDisabled,
-            _ if starts(NO_LINT_RULES_SKIP_PREFIX) && reason.ends_with(QUALITY_ONLY_SKIP_SUFFIX) => Self::QualityOnly,
+            _ if (starts(NO_LINT_RULES_SKIP_PREFIX) || starts(FILTERED_LINT_SKIP))
+                && reason.ends_with(QUALITY_ONLY_SKIP_SUFFIX) =>
+            {
+                Self::QualityOnly
+            }
+            _ if starts(FILTERED_LINT_SKIP) => Self::Filtered,
             _ if starts(NO_LINT_RULES_SKIP_PREFIX) => Self::NoLintRules,
             _ if starts(TOO_LARGE_SKIP_PREFIX) => Self::FileTooLarge,
             _ if starts(ONLY_SELECTS_NOTHING_SKIP_PREFIX) => Self::Withdrawn,

@@ -213,7 +213,7 @@
           "const": "no_engine"
         },
         {
-          "description": "`--only` / `--skip` deselected every engine for the file ([`FILTERED_SKIP`]).",
+          "description": "`--only` / `--skip` deselected every engine for the file, or `--skip` removed its language lint\nengines while other engines still ran; their findings are in `results`.",
           "type": "string",
           "const": "filtered"
         },

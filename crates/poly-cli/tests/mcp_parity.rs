@@ -311,7 +311,12 @@ fn config_selection_and_run_options_reach_both_surfaces() {
         "check",
         json!({ "paths": ["bad.py"], "skip": ["ruff"], "jobs": 1, "on_missing": "skip" }),
     );
-    assert!(!reports(&skipped, "bad.py"), "ruff was skipped: {skipped}");
+    assert_eq!(
+        skipped["results"][0]["diagnostics"],
+        json!([]),
+        "ruff was skipped: {skipped}"
+    );
+    assert_eq!(skipped["skipped"][0]["kind"], "quality_only", "{skipped}");
 }
 
 /// Debug records carry timings, which differ between any two runs, so compare what they say

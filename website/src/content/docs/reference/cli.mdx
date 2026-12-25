@@ -286,6 +286,9 @@ and leaves the wording to people. The wording is unchanged.
 | `degraded` | `missing_native_tool` |
 | `errors` | `run_error` |
 
+`filtered` means `--only` / `--skip` deselected every engine for the file, or `--skip` removed its language lint
+engines while other engines still ran; their findings are in `results`.
+
 `other` is a reason an engine or a whole-project check wrote itself; read its `reason`. Adding a kind is an additive
 change.
 

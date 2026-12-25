@@ -559,18 +559,16 @@ pub(super) fn plan_engines_with(
         }
     }
     let merged = merge_catalog_engines(language, config, kind, engines, catalog);
-    let (merged, selection_emptied) = selection::apply(selection, merged, language, config, kind);
+    let (merged, selected_withdrawal) = selection::apply(selection, merged, language, config, kind);
     let merged = ruby_formatter::scope(merged, language, config, kind);
     let sandbox_dropped = sandboxed && withheld_by_sandbox(language, config, kind);
     // Selection is reported ahead of config: it names this invocation, which is
     // the thing the reader is looking at.
-    *withdrawal = if selection_emptied {
-        Some(Withdrawal::Selection)
-    } else {
+    *withdrawal = selected_withdrawal.or_else(|| {
         disabled
             .filter(|disabled| disabled.dropped_coverage || merged.is_empty())
             .map(|disabled| Withdrawal::Disabled(disabled.table))
-    };
+    });
     if withdrawal.is_none() && sandbox_dropped {
         *withdrawal = Some(Withdrawal::Sandbox);
     }

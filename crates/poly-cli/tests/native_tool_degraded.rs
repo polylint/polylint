@@ -141,6 +141,45 @@ fn a_missing_shellcheck_names_the_shell_files_linted_without_it() {
     );
 }
 
+/// `--skip` removing shell's only other linter skips the script, which still went without shellcheck.
+#[test]
+fn a_skip_withdrawn_shell_file_still_names_the_missing_shellcheck() {
+    let repo = repo(&[
+        ("run.sh", "#!/bin/sh\necho \"$1\"\n"),
+        (
+            ".poly/rules/no-echo.yml",
+            "id: no-echo\nlanguage: shell\nseverity: warning\nmessage: no echo\nrule:\n  kind: command\n",
+        ),
+    ]);
+
+    for pass in ["first", "cached"] {
+        let output = repo.without_tools(&[
+            "lint",
+            "--workspace",
+            "never",
+            "--format",
+            "json",
+            "--skip",
+            "astgrep",
+            "run.sh",
+        ]);
+        let json = document(&output);
+        assert_eq!(json["skipped"][0]["kind"], "filtered", "{pass}: {json:#}");
+        assert_eq!(json["summary"]["checked"], 0, "{pass}: {json:#}");
+        assert_eq!(
+            json["degraded"],
+            serde_json::json!([{
+                "tool": "shellcheck",
+                "language": "shell",
+                "reason": "not found on PATH",
+                "kind": "missing_native_tool",
+                "files": ["run.sh"],
+            }]),
+            "{pass}: {json:#}"
+        );
+    }
+}
+
 /// A run with no file for the missing tool has nothing degraded, and keeps the document it had.
 #[test]
 fn the_field_is_absent_when_no_file_needed_the_missing_tool() {

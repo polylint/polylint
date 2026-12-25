@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use poly_core::{Config, FILTERED_SKIP, LintRun, NO_ENGINE_SKIP, RunOptions, SkippedFile};
+use poly_core::{Config, FILTERED_SKIP, LintRun, NO_ENGINE_SKIP, RunOptions, SkipKind, SkippedFile};
 
 fn options() -> RunOptions {
     RunOptions {
@@ -132,6 +132,74 @@ fn skip_removes_only_the_named_engine() {
     assert!(!engines.contains(&"typos".to_string()), "{engines:?}");
 }
 
+#[test]
+fn explicit_only_keeps_checked_accounting_when_core_also_gets_skip() {
+    let dir = tempfile::tempdir().expect("tmp");
+    write(dir.path(), "main.rs", "fn main() {\n    println!(\"ready\");\n}\n");
+    let config = Config {
+        lint: toml::from_str("[rust.quality]\nfile_too_long_lines = 2\n").expect("valid lint config"),
+        ..Config::default()
+    };
+    let run = poly_core::lint_run(
+        &[dir.path().to_path_buf()],
+        &config,
+        &RunOptions {
+            only: vec!["astgrep".to_owned(), "quality".to_owned()],
+            skip: vec!["astgrep".to_owned()],
+            ..options()
+        },
+        false,
+        true,
+    )
+    .expect("lint run");
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(engines_for_file(&run, "main.rs"), ["quality"]);
+    assert_eq!(run.checked, 1, "the explicitly selected quality engine ran");
+    assert!(run.skipped.is_empty(), "{:?}", run.skipped);
+}
+
+#[test]
+fn skipping_language_lint_preserves_quality_findings_without_crediting_coverage() {
+    let dir = tempfile::tempdir().expect("tmp");
+    fixture(dir.path());
+    write(dir.path(), "main.rs", "fn main() {\n    println!(\"ready\");\n}\n");
+    let config = Config {
+        lint: toml::from_str("[rust.quality]\nfile_too_long_lines = 2\n").expect("valid lint config"),
+        ..Config::default()
+    };
+    let run = poly_core::lint_run(
+        &[dir.path().to_path_buf()],
+        &config,
+        &RunOptions {
+            skip: vec!["astgrep".to_owned()],
+            ..options()
+        },
+        false,
+        true,
+    )
+    .expect("lint run");
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(run.checked, 1, "only app.py has language lint coverage");
+    assert_eq!(run.skipped.len(), 1);
+    let reason = reason_for(&run, "main.rs").expect("Rust was only measured by quality");
+    assert_eq!(SkipKind::of(&reason), SkipKind::QualityOnly);
+    assert!(poly_core::is_withdrawal_reason(&reason));
+    for (name, rule) in [("main.rs", "file-too-long"), ("app.py", "F401")] {
+        assert!(
+            run.results.iter().any(|result| {
+                result.path.file_name().is_some_and(|file| file == name)
+                    && result
+                        .diagnostics
+                        .iter()
+                        .any(|diagnostic| diagnostic.code.as_deref() == Some(rule))
+            }),
+            "{rule} must be reported for {name}"
+        );
+    }
+}
+
 /// The accounting half: a file the selection emptied is reported as unselected,
 /// never as a file type poly does not handle.
 #[test]
@@ -206,5 +274,48 @@ fn only_does_not_enable_an_opt_in_engine() {
         run.results.iter().all(|result| result.diagnostics.is_empty()),
         "an opt-in engine must stay off: {:?}",
         run.results
+    );
+}
+
+#[test]
+fn a_skip_withdrawn_shell_file_is_filtered_and_keeps_sibling_findings() {
+    let dir = tempfile::tempdir().expect("tmp");
+    write(dir.path(), "run.sh", "#!/bin/sh\necho \"$1\"\n");
+    let rules = tempfile::tempdir().expect("rule dir");
+    write(
+        rules.path(),
+        "no-echo.yml",
+        "id: no-echo\nlanguage: shell\nseverity: warning\nmessage: no echo\nrule:\n  kind: command\n",
+    );
+    let config = Config {
+        lint: toml::from_str(&format!(
+            "[shell.quality]\nfile_too_long_lines = 1\n[rules]\ndirs = ['{}']\n",
+            rules.path().display()
+        ))
+        .expect("valid lint config"),
+        ..Config::default()
+    };
+    let run = poly_core::lint_run(
+        &[dir.path().to_path_buf()],
+        &config,
+        &RunOptions {
+            skip: vec!["astgrep".to_owned(), "shellcheck".to_owned()],
+            ..options()
+        },
+        false,
+        true,
+    )
+    .expect("lint run");
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(run.checked, 0);
+    let reason = reason_for(&run, "run.sh").expect("no language lint engine was kept");
+    assert_eq!(SkipKind::of(&reason), SkipKind::Filtered);
+    assert!(
+        run.results
+            .iter()
+            .flat_map(|result| &result.diagnostics)
+            .any(|diagnostic| diagnostic.code.as_deref() == Some("file-too-long")),
+        "the surviving quality engine must still report"
     );
 }

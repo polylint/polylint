@@ -16,6 +16,8 @@ use std::fmt;
 
 use poly_component_index::ComponentIndex;
 
+use super::skips::Withdrawal;
+
 use crate::config::{Config, Kind};
 use crate::engine::Engine;
 use crate::language::Language;
@@ -78,9 +80,8 @@ impl<'a> EngineSelection<'a> {
 
 /// Apply the selection to one language's merged engine list.
 ///
-/// Returns the surviving engines and whether the selection is the reason this
-/// plan can no longer account for the language — either it removed every engine,
-/// or it removed the only ones that held lint rules for it.
+/// Returns the surviving engines and the withdrawal if selection emptied the plan or
+/// removed lint coverage.
 ///
 /// That second case is why this is not a plain `retain`. `--only ruff,typos`
 /// over a Rust file leaves a non-empty plan, so nothing looks wrong, yet the
@@ -93,9 +94,9 @@ pub(super) fn apply(
     language: &Language,
     config: &Config,
     kind: Kind,
-) -> (Vec<Box<dyn Engine>>, bool) {
+) -> (Vec<Box<dyn Engine>>, Option<Withdrawal>) {
     if !selection.is_narrowed() {
-        return (engines, false);
+        return (engines, None);
     }
     let routed_anything = !engines.is_empty();
     let mut dropped_coverage = false;
@@ -115,7 +116,12 @@ pub(super) fn apply(
         })
         .collect();
     let narrowed_away = dropped_coverage || (routed_anything && kept.is_empty());
-    (kept, narrowed_away)
+    let withdrawal = narrowed_away.then_some(if selection.only().is_empty() {
+        Withdrawal::Skip
+    } else {
+        Withdrawal::Only
+    });
+    (kept, withdrawal)
 }
 
 /// A selection naming an engine nothing in this run answers to.
