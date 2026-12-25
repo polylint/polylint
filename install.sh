@@ -311,6 +311,7 @@ case "$target" in
 *) info "Engines download as signed components on first use; run 'poly components sync' in a repository to fetch them ahead (offline or CI)." ;;
 esac
 
+# poly: allow[SC2016] $PATH is written literally into the shell profile and expands there
 add_path_line='export PATH="'"${INSTALL_DIR}"':$PATH"'
 zdotdir="${ZDOTDIR:-$HOME}"
 case "${SHELL:-}" in

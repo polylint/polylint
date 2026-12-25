@@ -3,6 +3,7 @@
 set -euo pipefail
 
 if ! command -v cargo >/dev/null 2>&1; then
+  # poly: allow[SC2016] the backticks are literal message text
   printf 'rustdoc-lint: skipping — `cargo` not found on PATH.\n' >&2
   exit 0
 fi

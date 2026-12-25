@@ -2,6 +2,7 @@
 # MISE description="Verify product identity and exact runtime resources in a plugin npm archive or wheel"
 # USAGE arg "<kind>" help="Archive kind" { choices "npm" "wheel"; }
 # USAGE arg "<archive>" help="Path to the .tgz or .whl"
+# poly: allow-file[T201] a CI check script; stdout is its report
 """Verify product identity and exact runtime resources in registry archives."""
 
 import email

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # MISE description="Release-gating pass: run a poly binary over copies of every real local repository (never the trees themselves)"
+# poly: allow-file[T201] a command-line harness; stdout is its user interface
 """Run one poly binary over pristine copies of every local git repository.
 
 Usage (flags go after ``--`` so mise does not swallow them)::
@@ -167,6 +168,7 @@ def parse_rss(text: str) -> float | None:
     return int(gnu.group(1)) / 1024 if gnu else None
 
 
+# poly: allow[PLR0913, PLR0917] a private harness helper whose arguments are independent run inputs
 def execute(name: str, argv: list[str], cwd: Path, env: dict[str, str], timeout: int, scratch: Path) -> Run:
     run = Run(name=name, argv=argv)
     wrapper = time_wrapper()
@@ -205,7 +207,7 @@ def parse_json(text: str) -> dict | None:
     return None
 
 
-def normalize(value):
+def normalize(value: object) -> object:
     if isinstance(value, dict):
         return {k: normalize(v) for k, v in sorted(value.items()) if not VOLATILE.search(k)}
     if isinstance(value, list):
@@ -344,6 +346,16 @@ def after_drift(run: Run) -> list[str]:
     return [str(r.get("path")) for r in doc.get("results", []) if r.get("changed") and not r.get("error")]
 
 
+def check_fmt_dry_run(res: RepoResult, dry: Run) -> None:
+    doc = parse_json(dry.stdout)
+    if dry.rc == 2:
+        res.flag("poly-error-exit", "fmt: exit code 2")
+    if doc is None:
+        res.flag("bad-json", f"fmt: stdout holds no results/summary document (rc={dry.rc})")
+    elif doc.get("errors"):
+        res.flag("poly-errors", f"fmt: {len(doc['errors'])} errors, first: {json.dumps(doc['errors'][0])[:240]}")
+
+
 def fmt_phase(res: RepoResult, ctx: dict) -> None:
     copy = ctx["copy"]
 
@@ -354,13 +366,7 @@ def fmt_phase(res: RepoResult, ctx: dict) -> None:
         return run
 
     dry = go("fmt", "--format", "json", "--no-cache")
-    doc = parse_json(dry.stdout)
-    if dry.rc == 2:
-        res.flag("poly-error-exit", "fmt: exit code 2")
-    if doc is None:
-        res.flag("bad-json", f"fmt: stdout holds no results/summary document (rc={dry.rc})")
-    elif doc.get("errors"):
-        res.flag("poly-errors", f"fmt: {len(doc['errors'])} errors, first: {json.dumps(doc['errors'][0])[:240]}")
+    check_fmt_dry_run(res, dry)
     if dry.timed_out:
         return
     base = tree_hash(copy)
@@ -391,6 +397,7 @@ def fmt_phase(res: RepoResult, ctx: dict) -> None:
         res.flag("poly-error-exit", "fmt --fix: exit code 2")
 
 
+# poly: allow[PLR0913, PLR0917] a private harness helper whose arguments are independent run inputs
 def process_repo(
     label: str, source: Path, args: argparse.Namespace, out: Path, work: Path, timings: bool
 ) -> RepoResult:

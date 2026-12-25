@@ -125,6 +125,7 @@ function Install-Alias($Target, $AliasPath) {
 
 $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
     "AMD64" { "x86_64" }
+    # poly: allow[comment] the # is a URL fragment inside the string, not a comment
     "ARM64" { Die "No prebuilt binary for Windows arm64; build from source: https://github.com/$Repo#installation" }
     default { Die "Unsupported architecture: $env:PROCESSOR_ARCHITECTURE" }
 }

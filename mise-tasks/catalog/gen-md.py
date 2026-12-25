@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # MISE description="Regenerate the catalog table in the backend reference from crates/poly-catalog/data/catalog.json"
+# poly: allow-file[T201] a command-line script; stdout is its user interface
 """Generate the backend reference's catalog collapsible from the vendored catalog.
 
 Reads ``crates/poly-catalog/data/catalog.json`` (the embedded mdsf registry) and

@@ -165,7 +165,7 @@ a)
   ;;
 b | c)
   manifest="${DATA_DIR}/repos.${CORPUS}.tsv"
-  while IFS=$'\t' read -r name url ref licence languages tier; do
+  while IFS=$'\t' read -r name url ref licence _ tier; do
     case "${name}" in \#* | "") continue ;; esac
     wanted "${name}" || continue
     # The tier filter is a default, not an override: naming a root on the

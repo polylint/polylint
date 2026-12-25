@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # MISE description="Fail unless every plugin distribution job succeeded (reads the needs context as JSON from RESULTS_JSON)"
+# poly: allow-file[T201] a CI check script; stdout is its report
 """Reject incomplete plugin distribution independently of core release status."""
 
 import json

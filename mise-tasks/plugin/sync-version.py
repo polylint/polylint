@@ -2,6 +2,7 @@
 # MISE description="Pin the plugin version to the Cargo.toml version (--check verifies, --expect X.Y.Z pins to a release)"
 # USAGE flag "--check" help="Verify the plugin version tracks Cargo.toml without writing"
 # USAGE flag "--expect <version>" help="Verify core, plugin and launcher pin all equal this version"
+# poly: allow-file[T201] a command-line script; stdout is its user interface
 """Sync the coding-agent plugin version to the core ``Cargo.toml`` version.
 
 ``ai-rulez generate --plugin`` renders every per-runtime plugin manifest under

@@ -19,17 +19,17 @@ def run_with(rc: int, doc: dict) -> "repos.Run":
 
 
 class AfterDriftTest(unittest.TestCase):
-    def test_per_file_errors_are_not_drift(self):
+    def test_per_file_errors_are_not_drift(self) -> None:
         doc = {"results": [{"path": "a.ex", "changed": False, "error": "boom"}], "errors": [{"path": "a.ex"}]}
         self.assertEqual(repos.after_drift(run_with(2, doc)), [])
 
-    def test_would_change_files_are_drift(self):
+    def test_would_change_files_are_drift(self) -> None:
         doc = {"results": [{"path": "a.rs", "changed": True}, {"path": "b.rs", "changed": False}]}
         self.assertEqual(repos.after_drift(run_with(1, doc)), ["a.rs"])
 
 
 class PolyArgvTest(unittest.TestCase):
-    def test_every_phase_carries_the_on_missing_choice(self):
+    def test_every_phase_carries_the_on_missing_choice(self) -> None:
         for on_missing in ("fail", "skip"):
             ctx = {"poly": "/bin/poly", "on_missing": on_missing}
             with self.subTest(on_missing=on_missing):
