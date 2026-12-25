@@ -226,14 +226,80 @@ fn inherit_one(raw: &str, parent: &Path, chain: &mut Chain) {
     if value.is_empty() || value.starts_with("http://") || value.starts_with("https://") {
         return;
     }
-    let candidate = if Path::new(value).is_absolute() {
-        PathBuf::from(value)
+    let entries = if is_glob(value) {
+        expand_glob(value)
     } else {
-        parent.join(value)
+        vec![value.to_owned()]
     };
-    if candidate.is_file() {
-        digest_config(&candidate, chain);
+    for entry in entries {
+        let candidate = if Path::new(&entry).is_absolute() {
+            PathBuf::from(entry)
+        } else {
+            parent.join(entry)
+        };
+        if candidate.is_file() {
+            digest_config(&candidate, chain);
+        }
     }
+}
+
+fn is_glob(value: &str) -> bool {
+    value.contains(['*', '{', '[', '?'])
+}
+
+/// The files a glob `inherit_from` entry names, sorted, as `rbcop` expands it (`Dir.glob`): matched
+/// from the working directory (not the config's), and returned relative to it for a relative pattern.
+fn expand_glob(pattern: &str) -> Vec<String> {
+    let Ok(glob) = globset::GlobBuilder::new(pattern).literal_separator(true).build() else {
+        return Vec::new();
+    };
+    let matcher = glob.compile_matcher();
+    let segments: Vec<&str> = pattern.split('/').collect();
+    let literal = segments
+        .iter()
+        .take_while(|segment| !is_glob(segment))
+        .count()
+        .min(segments.len() - 1);
+    let prefix = segments[..literal].join("/");
+    let depth = if pattern.contains("**") {
+        usize::MAX
+    } else {
+        segments.len() - literal
+    };
+    // `Dir.glob` skips hidden entries unless the pattern asks for them.
+    let hidden = segments[literal..].iter().any(|segment| segment.starts_with('.'));
+    let cwd = crate::run_root::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let root = if prefix.is_empty() && pattern.starts_with('/') {
+        PathBuf::from("/")
+    } else {
+        cwd.join(&prefix)
+    };
+    let mut matches = Vec::new();
+    let mut stack = vec![(root, prefix, 0_usize)];
+    while let Some((dir, shown, level)) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !hidden && name.starts_with('.') {
+                continue;
+            }
+            let joined = if shown.is_empty() && !pattern.starts_with('/') {
+                name
+            } else {
+                format!("{shown}/{name}")
+            };
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() {
+                if level + 1 < depth {
+                    stack.push((entry.path(), joined, level + 1));
+                }
+            } else if matcher.is_match(&joined) {
+                matches.push(joined);
+            }
+        }
+    }
+    matches.sort();
+    matches
 }
 
 #[cfg(test)]
@@ -286,6 +352,25 @@ mod tests {
         let lib = format_salt(&first.path().join("lib/a.rb"));
         assert_ne!(lib, format_salt(&first.path().join("ignored/a.rb")));
         assert_eq!(lib, format_salt(&second.path().join("lib/a.rb")));
+    }
+
+    #[test]
+    fn a_glob_inherit_from_entry_is_part_of_the_chain() {
+        let repo = tempfile::tempdir().unwrap();
+        fs::create_dir_all(repo.path().join(".git")).unwrap();
+        fs::create_dir_all(repo.path().join("config")).unwrap();
+        // Absolute, so the test does not depend on the working directory the glob is matched from.
+        let pattern = format!("{}/config/*.yml", repo.path().display()).replace('\\', "/");
+        fs::write(repo.path().join(".rubocop.yml"), format!("inherit_from: {pattern}\n")).unwrap();
+        let style = repo.path().join("config/style.yml");
+        fs::write(&style, "Style/StringLiterals:\n  Enabled: false\n").unwrap();
+        forget();
+        let found = governing(&repo.path().join("a.rb")).expect("config");
+        assert_eq!(found.files, [repo.path().join(".rubocop.yml"), style.clone()]);
+        fs::write(&style, "Style/StringLiterals:\n  Enabled: true\n").unwrap();
+        forget();
+        let edited = governing(&repo.path().join("a.rb")).expect("config again");
+        assert_ne!(found.digest, edited.digest);
     }
 
     #[test]
