@@ -7608,11 +7608,11 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "poly-buildinfo"
-version = "0.40.0"
+version = "0.40.1"
 
 [[package]]
 name = "poly-bundled"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "adrlint",
  "poly-cli",
@@ -7626,7 +7626,7 @@ dependencies = [
 
 [[package]]
 name = "poly-cache"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -7641,7 +7641,7 @@ dependencies = [
 
 [[package]]
 name = "poly-catalog"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -7650,7 +7650,7 @@ dependencies = [
 
 [[package]]
 name = "poly-cli"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "aho-corasick",
  "alef-component-runtime",
@@ -7691,7 +7691,7 @@ dependencies = [
 
 [[package]]
 name = "poly-component-host"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "alef-component-abi",
  "alef-component-runtime",
@@ -7707,7 +7707,7 @@ dependencies = [
 
 [[package]]
 name = "poly-component-index"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "poly-component-protocol",
  "serde",
@@ -7717,7 +7717,7 @@ dependencies = [
 
 [[package]]
 name = "poly-component-protocol"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "rmp-serde",
  "serde",
@@ -7728,7 +7728,7 @@ dependencies = [
 
 [[package]]
 name = "poly-config"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -7746,7 +7746,7 @@ dependencies = [
 
 [[package]]
 name = "poly-core"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -7799,7 +7799,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engine-api"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -7819,7 +7819,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "poly-component-protocol",
@@ -7831,7 +7831,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-astgrep"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "ast-grep-config",
@@ -7849,7 +7849,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-biome"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "biome_analyze",
@@ -7876,7 +7876,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-biome-component"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "alef-component-abi",
  "poly-engines",
@@ -7885,7 +7885,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-jsonschema"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "granit-parser",
@@ -7897,7 +7897,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-lua"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "full_moon",
@@ -7911,7 +7911,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-misc"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "dockerfile-parser",
@@ -7930,7 +7930,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-nix"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "alejandra",
  "anyhow",
@@ -7940,7 +7940,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-php"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "mago-allocator",
@@ -7960,7 +7960,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-prose"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "harper-core",
@@ -7973,7 +7973,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-python"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "globset",
@@ -8002,7 +8002,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-ruby"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "insta",
@@ -8019,7 +8019,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-ruby-component"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "alef-component-abi",
  "poly-engines",
@@ -8028,7 +8028,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-sql"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "poly-engine-api",
@@ -8040,7 +8040,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-typos"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "globset",
@@ -8055,7 +8055,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-uncomment"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "poly-engine-api",
@@ -8068,7 +8068,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-web"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "adrlint",
  "anyhow",
@@ -8111,7 +8111,7 @@ dependencies = [
 
 [[package]]
 name = "poly-engines-web-component"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "alef-component-abi",
  "poly-engines",
@@ -8120,7 +8120,7 @@ dependencies = [
 
 [[package]]
 name = "poly-frontend-api"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "schemars 1.2.3",
@@ -8130,7 +8130,7 @@ dependencies = [
 
 [[package]]
 name = "poly-grammar"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "poly-cache",
@@ -8146,7 +8146,7 @@ dependencies = [
 
 [[package]]
 name = "poly-hooks"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anstyle-query",
  "anyhow",
@@ -8179,7 +8179,7 @@ dependencies = [
 
 [[package]]
 name = "poly-host-services"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "poly-cache",
@@ -8196,7 +8196,7 @@ dependencies = [
 
 [[package]]
 name = "poly-mcp"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "blake3",
@@ -8214,7 +8214,7 @@ dependencies = [
 
 [[package]]
 name = "poly-workspace"
-version = "0.40.0"
+version = "0.40.1"
 dependencies = [
  "anyhow",
  "blake3",

@@ -239,7 +239,7 @@ scoop bucket add polylint https://github.com/polylint/scoop-bucket
 scoop install poly
 ```
 
-The installers verify the archive against `sha256sums.txt`; set `POLY_VERSION=0.40.0` to pin a release. Homebrew is
+The installers verify the archive against `sha256sums.txt`; set `POLY_VERSION=0.40.1` to pin a release. Homebrew is
 a rolling get-latest formula. The tap is `polylint/tap`: the formula in the old personal tap
 (`goldziher/tap`) stopped at 0.35.0 when releases moved to the organization, so run
 `brew uninstall goldziher/tap/polylint && brew install polylint/tap/polylint` to get current releases (that tap

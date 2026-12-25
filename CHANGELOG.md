@@ -7,6 +7,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+## [0.40.1] - 2026-12-25
+
 ### Fixed
 
 - **rbcop and rubyfmt agree on who formats.** `poly lint` no longer reports the style rubyfmt decides on files it

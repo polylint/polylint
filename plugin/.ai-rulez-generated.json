@@ -1,13 +1,13 @@
 {
   "schema_version": "v1",
-  "source_hash": "blake3:2a7374f14aef18d6c8f85f47816dd933a65adfd8cd6bc6409c353403dc6d88c4",
+  "source_hash": "blake3:28f1976429aabf8248ce5fa74565161ca8625b7c6dba1ab5e2a60f3afa3dce02",
   "outputs": {
     ".claude-plugin/plugin.json": {
-      "content_hash": "blake3:568e0499cc153d6a45da4830b7d1c0f9e7d9f4b1097aff05c2b74940986b57ff",
+      "content_hash": "blake3:f0c69b18969b9fe2fcf9042edb363fee22b450dab98bf1bfea5e4aa9faa71a56",
       "mode": "0644"
     },
     ".codex-plugin/plugin.json": {
-      "content_hash": "blake3:a84f211399166c846721a6a47dd6543a758017816afdf3b609786ef689228654",
+      "content_hash": "blake3:c720c630eb5bd865090ca8b08c53be00a7444ea4f94ddb7869ae97f6231ade9e",
       "mode": "0644"
     },
     ".cursor-plugin/commands/poly-check.md": {
@@ -19,7 +19,7 @@
       "mode": "0644"
     },
     ".cursor-plugin/plugin.json": {
-      "content_hash": "blake3:48c18636e593684db010dda5144eceabc4c82c33d69fda709138478b45dff2ab",
+      "content_hash": "blake3:525084a577de5c10d4a336010b54c88afccc06028eeb0bfaa6e2610f1d8d2d68",
       "mode": "0644"
     },
     ".cursor-plugin/skills/poly-lint-and-format/SKILL.md": {
@@ -63,15 +63,15 @@
       "mode": "0644"
     },
     ".factory-plugin/plugin.json": {
-      "content_hash": "blake3:bfbf1730a3d7aa8534de54cbb8eba7366e2e022653b04600f4b09fd960090072",
+      "content_hash": "blake3:f6f4d7e0a8109ec202c371b40b61649359f997d838b030802a624442c427aa63",
       "mode": "0644"
     },
     ".hermes/package/pyproject.toml": {
-      "content_hash": "blake3:bf4b16b016a05a9c70486c3490813aae76b73e247faa1901e4f01da6191bfe6d",
+      "content_hash": "blake3:cb8c40074057c1067f4e14490b1af17127b66929808b3529a7983b8b0d51f9f0",
       "mode": "0644"
     },
     ".hermes/package/src/poly_hermes_plugin/__init__.py": {
-      "content_hash": "blake3:ec30a1070a4bdf93d317e9fb0c81b0e3d4ea4bd7d22228d60e847c30358817e3",
+      "content_hash": "blake3:312389f90f963a89c77039b423e097534798bd05ea74548bc2a434c7396a973b",
       "mode": "0644"
     },
     ".hermes/package/src/poly_hermes_plugin/commands/poly-check.md": {
@@ -87,7 +87,7 @@
       "mode": "0644"
     },
     ".hermes/package/src/poly_hermes_plugin/plugin.yaml": {
-      "content_hash": "blake3:46b23b03ca43ab08a32c76e7e73caad51aff9cddb926c4300a369cd775f5bdfe",
+      "content_hash": "blake3:6cf90d9a615980ca514db3561c66780416a22dbd5f8f60b576a81eff78b30794",
       "mode": "0644"
     },
     ".hermes/package/src/poly_hermes_plugin/skills/poly-lint-and-format/SKILL.md": {
@@ -131,7 +131,7 @@
       "mode": "0644"
     },
     ".hermes/plugins/poly/__init__.py": {
-      "content_hash": "blake3:ec30a1070a4bdf93d317e9fb0c81b0e3d4ea4bd7d22228d60e847c30358817e3",
+      "content_hash": "blake3:312389f90f963a89c77039b423e097534798bd05ea74548bc2a434c7396a973b",
       "mode": "0644"
     },
     ".hermes/plugins/poly/commands/poly-check.md": {
@@ -147,7 +147,7 @@
       "mode": "0644"
     },
     ".hermes/plugins/poly/plugin.yaml": {
-      "content_hash": "blake3:46b23b03ca43ab08a32c76e7e73caad51aff9cddb926c4300a369cd775f5bdfe",
+      "content_hash": "blake3:6cf90d9a615980ca514db3561c66780416a22dbd5f8f60b576a81eff78b30794",
       "mode": "0644"
     },
     ".hermes/plugins/poly/skills/poly-lint-and-format/SKILL.md": {
@@ -327,11 +327,11 @@
       "mode": "0644"
     },
     "gemini-extension.json": {
-      "content_hash": "blake3:00a6808bc119c76f1c308ba8738289f810fe62c20a233917b6ba758245eac5cf",
+      "content_hash": "blake3:64a60d26bb016bb56a8a584456b3577b5e7778f4daba9c4723934b9710289dc2",
       "mode": "0644"
     },
     "kimi.plugin.json": {
-      "content_hash": "blake3:ff1de67fe1dffc4a54daade47ae5a69ab22c604e050da63b0280cc5de172037a",
+      "content_hash": "blake3:a5d65eedfe9ba909a963922a14f6af0604efba5e24a7171827a774a039bfff42",
       "mode": "0644"
     },
     "mcp.json": {
@@ -339,15 +339,15 @@
       "mode": "0644"
     },
     "package.json": {
-      "content_hash": "blake3:574f26f5bd0277f31d45c66ab83279cc5bbf39e2bebdcf2945926a63f338840e",
+      "content_hash": "blake3:f5850c7b0f716c01c447402759a927bbafb0b34eed66d6d4e92c4aecabe8f905",
       "mode": "0644"
     },
     "plugin.json": {
-      "content_hash": "blake3:2a3380ec992e9c0e8360b666f9d4e01a64f5169c43311bf4cc1c431dff7013f1",
+      "content_hash": "blake3:b56fda9203893cc49c43de9df778ac36c70058d743cc20a2c0442277d4687de0",
       "mode": "0644"
     },
     "scripts/mcp-launch.sh": {
-      "content_hash": "blake3:df983f7b1aa9cc8509e7845d613030e6800cfd0293c6616da3c0e65d672de80c",
+      "content_hash": "blake3:a216f973dc21f40ae2ec2a82914345d2a47c16ff98f4e04ecc4f1cb541935a24",
       "mode": "0755"
     },
     "skills/poly-lint-and-format/SKILL.md": {
