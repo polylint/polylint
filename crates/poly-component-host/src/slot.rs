@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, RwLock, TryLockError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock, TryLockError};
 use std::time::Duration;
 
 use alef_component_runtime::ComponentManager;
@@ -17,9 +17,9 @@ use poly_engine_api::host_hooks::run_epoch;
 
 use crate::transport::ComponentTransport;
 
-/// How often a waiter for the session lock checks the run's control. The sidecar transport polls
-/// at the same interval (ADR 0100).
-const SESSION_POLL: Duration = Duration::from_millis(25);
+/// How often a waiter for a lock held across child calls checks the run's control. The sidecar
+/// transport polls at the same interval (ADR 0100).
+const LOCK_POLL: Duration = Duration::from_millis(25);
 
 /// Settings sent to the component with [`Request::Init`].
 #[derive(Debug, Clone)]
@@ -512,7 +512,7 @@ impl Connection {
         if self.announced_run.load(Ordering::Acquire) == current {
             return Ok(());
         }
-        let _serial = self.announcing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _serial = self.lock_while_running(|| self.announcing.try_lock())?;
         if self.announced_run.load(Ordering::Acquire) == current {
             return Ok(());
         }
@@ -616,19 +616,19 @@ impl Connection {
         self.session.as_ref().map_or(0, Session::landed)
     }
 
-    /// Wait for the session lock while the run can still make progress.
+    /// Take a lock that another worker may hold across calls to the child, giving up when the run
+    /// stops. `attempt` is the lock's `try_` method.
     ///
-    /// A replay holds the lock across its calls to the child, which can take as long as the sidecar
-    /// timeout; a waiter that belongs to a stopped run must answer its own control instead of
-    /// blocking on it.
-    fn lock_session<'a>(&self, session: &'a Session) -> anyhow::Result<MutexGuard<'a, SessionState>> {
+    /// Such a holder can keep it as long as the sidecar timeout; a waiter that belongs to a stopped
+    /// run must answer its own control instead of blocking on it.
+    fn lock_while_running<G>(&self, mut attempt: impl FnMut() -> Result<G, TryLockError<G>>) -> anyhow::Result<G> {
         loop {
-            match session.state.try_lock() {
-                Ok(state) => return Ok(state),
+            match attempt() {
+                Ok(guard) => return Ok(guard),
                 Err(TryLockError::Poisoned(poisoned)) => return Ok(poisoned.into_inner()),
                 Err(TryLockError::WouldBlock) => {
                     self.check_stopped()?;
-                    std::thread::sleep(SESSION_POLL);
+                    std::thread::sleep(LOCK_POLL);
                 }
             }
         }
@@ -650,7 +650,7 @@ impl Connection {
         };
         // The lock is held across the calls on purpose: a second worker that saw the same respawn
         // waits here and then finds the session already replayed.
-        let mut state = self.lock_session(session)?;
+        let mut state = self.lock_while_running(|| session.state.try_lock())?;
         let Some(init) = state.init.clone() else {
             // No session yet: the first `Init` of this connection is still to come.
             state.generation = session.landed();
@@ -731,21 +731,22 @@ impl Connection {
         let (Some(session), Request::RegisterConfig { id, .. }) = (&self.session, request) else {
             return Ok(());
         };
-        self.lock_session(session)?.configs.insert(*id, header.to_vec());
+        self.lock_while_running(|| session.state.try_lock())?
+            .configs
+            .insert(*id, header.to_vec());
         Ok(())
     }
 
     fn config_id(&self, fingerprint: [u8; 32], cfg: &EngineConfig) -> anyhow::Result<ConfigId> {
         if let Some(id) = self
-            .configs
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
+            .lock_while_running(|| self.configs.try_read())?
             .ids
             .get(&fingerprint)
         {
             return Ok(*id);
         }
-        let mut configs = self.configs.write().unwrap_or_else(PoisonError::into_inner);
+        // The write lock is held across the registration, which may replay a session first.
+        let mut configs = self.lock_while_running(|| self.configs.try_write())?;
         // Another worker may have registered it while this one waited for the write lock.
         if let Some(id) = configs.ids.get(&fingerprint) {
             return Ok(*id);
@@ -766,12 +767,12 @@ impl Connection {
     }
 
     fn forget_config(&self, fingerprint: [u8; 32], id: ConfigId) -> anyhow::Result<()> {
-        let mut configs = self.configs.write().unwrap_or_else(PoisonError::into_inner);
+        let mut configs = self.lock_while_running(|| self.configs.try_write())?;
         if configs.ids.get(&fingerprint) == Some(&id) {
             configs.ids.remove(&fingerprint);
             // The child rejected the id, so a replay must not send it again.
             if let Some(session) = &self.session {
-                let mut state = self.lock_session(session)?;
+                let mut state = self.lock_while_running(|| session.state.try_lock())?;
                 state.configs.remove(&id);
                 if let Some(partial) = state.partial.as_mut() {
                     partial.configs.remove(&id);
