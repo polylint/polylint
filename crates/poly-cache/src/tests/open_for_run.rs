@@ -148,3 +148,28 @@ fn a_configured_dir_takes_precedence_over_poly_cache_home() {
     assert!(default.root().starts_with(&home), "{}", default.root().display());
     std::fs::write(marker, b"ran").unwrap();
 }
+
+/// Runs opening one fresh directory at once must not see each other's half-written sentinel, which
+/// reads as a `VERSION` file poly did not write.
+#[test]
+fn concurrent_opens_of_a_fresh_dir_all_succeed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = checkout_in(&tmp);
+
+    for round in 0..50 {
+        let configured = tmp.path().join(format!("cache-{round}"));
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    start.wait();
+                    ResultCache::open_for_run(Some(&configured), &repo, true).expect("open");
+                });
+            }
+        });
+        assert_eq!(
+            std::fs::read_to_string(configured.join("VERSION")).unwrap(),
+            CACHE_FORMAT_VERSION
+        );
+    }
+}

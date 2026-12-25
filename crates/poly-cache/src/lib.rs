@@ -712,11 +712,8 @@ impl LocalDirStore {
             permissions::create_dir_all_private(&root.join(sub))
                 .map_err(|e| anyhow::anyhow!("failed to create cache dir {}: {e}", root.join(sub).display()))?;
         }
-        let version_path = root.join("VERSION");
-        if !version_path.exists() {
-            std::fs::write(&version_path, CACHE_FORMAT_VERSION).map_err(|e| {
-                anyhow::anyhow!("failed to write cache VERSION sentinel {}: {e}", version_path.display())
-            })?;
+        if !root.join("VERSION").exists() {
+            maintenance::write_sentinel(root)?;
         }
         Ok(())
     }

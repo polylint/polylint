@@ -11,6 +11,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- Runs opening the same cache at once no longer fail with `VERSION file poly did not write`: the sentinel is now
+  published atomically.
 - **rbcop and rubyfmt agree on who formats.** `poly lint` no longer reports the style rubyfmt decides on files it
   formats because rbcop formatting is off or `formatter` is set only in the format table; a governed file is still
   formatted by rubyfmt when the rbcop component is unavailable; the format cache key includes the file's path, so

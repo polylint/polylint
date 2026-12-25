@@ -7,12 +7,13 @@
 //!
 //! [`enabled`]: ResultCache::enabled
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result};
 
-use crate::{CACHE_FORMAT_VERSION, Namespace, ResultCache};
+use crate::{CACHE_FORMAT_VERSION, Namespace, ResultCache, TMP_COUNTER};
 
 /// Marker file in the cache root whose modification time records when the
 /// automatic sweep last ran.
@@ -66,6 +67,24 @@ struct Entry {
     path: PathBuf,
     size: u64,
     modified: SystemTime,
+}
+
+/// Publish the `VERSION` sentinel with a sibling-tmp + rename, so a concurrent open reads either no
+/// sentinel or a whole one, never the empty file a truncating write leaves behind for a moment.
+pub(crate) fn write_sentinel(root: &Path) -> Result<()> {
+    let path = root.join("VERSION");
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = root.join(format!(".VERSION.{}.{n}.tmp", std::process::id()));
+    std::fs::write(&tmp, CACHE_FORMAT_VERSION)
+        .with_context(|| format!("failed to write cache VERSION sentinel {}", tmp.display()))?;
+    if let Err(error) = std::fs::rename(&tmp, &path) {
+        // Windows can refuse to replace a sentinel another run holds open; theirs is as good as ours.
+        let _ = std::fs::remove_file(&tmp);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(CACHE_FORMAT_VERSION) {
+            return Err(error).with_context(|| format!("failed to publish cache VERSION sentinel {}", path.display()));
+        }
+    }
+    Ok(())
 }
 
 impl ResultCache {
@@ -153,13 +172,6 @@ impl ResultCache {
             }
             _ => Ok(()),
         }
-    }
-
-    /// Rewrite the `VERSION` sentinel to [`CACHE_FORMAT_VERSION`].
-    fn rewrite_version(&self) -> Result<()> {
-        let path = self.root().join("VERSION");
-        std::fs::write(&path, CACHE_FORMAT_VERSION)
-            .with_context(|| format!("failed to write cache VERSION sentinel {}", path.display()))
     }
 
     /// Collect the entries (real files, skipping `.`-prefixed temporaries) in a
@@ -277,7 +289,7 @@ impl ResultCache {
                 freed += remove_entry(&entry)?;
             }
         }
-        self.rewrite_version()?;
+        write_sentinel(self.root())?;
         Ok(freed)
     }
 

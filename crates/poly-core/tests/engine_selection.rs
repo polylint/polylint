@@ -288,11 +288,8 @@ fn a_skip_withdrawn_shell_file_is_filtered_and_keeps_sibling_findings() {
         "id: no-echo\nlanguage: shell\nseverity: warning\nmessage: no echo\nrule:\n  kind: command\n",
     );
     let config = Config {
-        lint: toml::from_str(&format!(
-            "[shell.quality]\nfile_too_long_lines = 1\n[rules]\ndirs = ['{}']\n",
-            rules.path().display()
-        ))
-        .expect("valid lint config"),
+        lint: toml::from_str("[shell.quality]\nfile_too_long_lines = 1\n").expect("valid lint config"),
+        rules_dirs: vec![rules.path().display().to_string()],
         ..Config::default()
     };
     let run = poly_core::lint_run(
