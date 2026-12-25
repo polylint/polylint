@@ -18,19 +18,25 @@ const RBCOP: &str = "rbcop";
 
 /// `engines` with `rubyfmt` declining the files `rbcop` formats, when the plan holds both.
 ///
-/// A plan without `rbcop` (switched off, deselected, its component absent) leaves `rubyfmt` formatting
-/// every file: a file is never left with no formatter because the other one is missing.
+/// A plan without a formatting `rbcop` (switched off, deselected, its component absent or standing in
+/// as unavailable) leaves `rubyfmt` formatting every file: a file is never left with no formatter because the other one is missing.
 pub(crate) fn scope(
     engines: Vec<Box<dyn Engine>>,
     language: &Language,
     config: &Config,
     kind: Kind,
 ) -> Vec<Box<dyn Engine>> {
-    let planned = |name: &str| engines.iter().any(|engine| engine.name() == name);
-    if kind != Kind::Format || *language != Language::Ruby || !planned(RUBYFMT) || !planned(RBCOP) {
+    if kind != Kind::Format || *language != Language::Ruby || !engines.iter().any(|engine| engine.name() == RUBYFMT) {
         return engines;
     }
-    let options = config.engine_config(language, RBCOP, kind).options;
+    let Some(rbcop) = engines.iter().find(|engine| engine.name() == RBCOP) else {
+        return engines;
+    };
+    let rbcop_config = config.engine_config(language, RBCOP, kind);
+    if !rbcop.provides_language_format(language, &rbcop_config) {
+        return engines;
+    }
+    let options = rbcop_config.options;
     // A name that is no formatter is reported by `rbcop` itself; `rubyfmt` keeps every file meanwhile.
     let Ok(formatter) = Formatter::from_options(&options) else {
         return engines;
@@ -56,7 +62,7 @@ mod tests {
 
     use super::*;
     use crate::config::EngineConfig;
-    use crate::engine::{Capabilities, FormatOutput, SourceFile};
+    use crate::engine::{Capabilities, FormatOutput, PlanPolicy, SourceFile};
 
     /// A formatter that rewrites every file to its own name.
     struct Named(&'static str);
@@ -85,6 +91,37 @@ mod tests {
 
         fn format(&self, _src: &SourceFile, _cfg: &EngineConfig) -> anyhow::Result<FormatOutput> {
             Ok(FormatOutput::Formatted(self.0.to_owned()))
+        }
+    }
+
+    /// An `rbcop` that formats nothing, like the stand-in for an unavailable component.
+    struct Unavailable;
+
+    impl Engine for Unavailable {
+        fn name(&self) -> &'static str {
+            RBCOP
+        }
+
+        fn languages(&self) -> &'static [Language] {
+            &[Language::Ruby]
+        }
+
+        fn capabilities(&self) -> Capabilities {
+            Named(RBCOP).capabilities()
+        }
+
+        fn version(&self) -> &str {
+            "0"
+        }
+
+        fn plan_policy(&self) -> Option<&dyn PlanPolicy> {
+            Some(self)
+        }
+    }
+
+    impl PlanPolicy for Unavailable {
+        fn provides_language_format(&self, _language: &Language, _cfg: &EngineConfig) -> bool {
+            false
         }
     }
 
@@ -153,6 +190,15 @@ mod tests {
     fn rubyfmt_keeps_every_file_when_rbcop_is_not_in_the_plan() {
         let (_dir, file) = repo(true);
         let engines = scope(plan(&["rubyfmt"]), &Language::Ruby, &config(""), Kind::Format);
+        assert_eq!(format(&engines, "rubyfmt", &file).as_deref(), Some("rubyfmt"));
+    }
+
+    #[test]
+    fn rubyfmt_keeps_every_file_when_the_planned_rbcop_cannot_format() {
+        let (_dir, file) = repo(true);
+        let mut engines = plan(&["rubyfmt"]);
+        engines.push(Box::new(Unavailable));
+        let engines = scope(engines, &Language::Ruby, &config(""), Kind::Format);
         assert_eq!(format(&engines, "rubyfmt", &file).as_deref(), Some("rubyfmt"));
     }
 
