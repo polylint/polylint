@@ -680,6 +680,7 @@ fn runs_from_root(root: &Path) -> bool {
     }
 }
 
+// poly: allow[too-many-parameters] private helper forwarding the stage inputs of its single caller
 /// Add the hooks of every nested `poly.toml` that has staged files under it.
 fn merge_nested(
     spec: &mut poly_hooks::StageSpec,

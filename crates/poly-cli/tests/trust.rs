@@ -398,6 +398,7 @@ fn fake_linter(dir: &Path, name: &str, who: &str) -> PathBuf {
     path
 }
 
+// poly: allow[function-too-long] one end-to-end trust scenario over a single fixture repository
 /// A Go repository whose `[tools.golangci-lint]` sets an absolute `bin`, an `env`
 /// and `extra_args`; a bare `golangci-lint` on `PATH` stands in for the user's own.
 // The Go recipe needs engine components a lockless core build cannot fetch.

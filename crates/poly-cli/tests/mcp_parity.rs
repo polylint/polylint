@@ -117,6 +117,7 @@ const DRIFT: &[u8] = b"{\"a\":1,\n  \"b\":   2}\n";
 /// orthogonal to what these tests compare.
 const ASTGREP_OFF: &[u8] = b"[engines.astgrep]\nbuiltin_pack = false\n";
 
+// poly: allow[function-too-long] one fixture compared case by case against the CLI
 #[test]
 fn lint_and_format_runs_return_the_cli_document_and_verdict() {
     let fixture = Fixture::new(&[

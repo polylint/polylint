@@ -203,11 +203,7 @@ fn expand(nodes: &[Node], prefixes: Vec<Vec<Node>>) -> Result<Vec<Vec<Node>>, St
                 let mut next = Vec::new();
                 for alternative in alternatives {
                     for expanded in expand(alternative, vec![Vec::new()])? {
-                        for prefix in &acc {
-                            let mut combined = prefix.clone();
-                            combined.extend(expanded.iter().cloned());
-                            next.push(combined);
-                        }
+                        append_to_each(&mut next, &acc, &expanded);
                     }
                 }
                 next
@@ -224,6 +220,15 @@ fn expand(nodes: &[Node], prefixes: Vec<Vec<Node>>) -> Result<Vec<Vec<Node>>, St
         }
     }
     Ok(acc)
+}
+
+/// Push onto `out` every prefix in `prefixes` followed by `suffix`.
+fn append_to_each(out: &mut Vec<Vec<Node>>, prefixes: &[Vec<Node>], suffix: &[Node]) {
+    for prefix in prefixes {
+        let mut combined = prefix.clone();
+        combined.extend(suffix.iter().cloned());
+        out.push(combined);
+    }
 }
 
 fn render(alternative: &[Node]) -> Result<String, String> {

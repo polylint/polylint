@@ -84,6 +84,7 @@ fn resource() -> Resource {
     Resource::builder().with_service_name(name).build()
 }
 
+// poly: allow[function-too-long] one-time provider setup whose runtime guards must stay in a single scope
 /// Build the providers once. A build failure leaves export off rather than failing the run.
 fn build() -> Option<Global> {
     if !requested() {

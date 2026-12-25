@@ -44,6 +44,7 @@ const LINT_CLAIMED_LANGUAGES: &[&str] = &[
     "Ruby",
 ];
 
+// poly: allow[function-too-long] flat list of independent assertions over one record
 /// Collect every failed assertion for this root.
 pub fn check(record: &RootRecord) -> Vec<String> {
     let mut failures = Vec::new();

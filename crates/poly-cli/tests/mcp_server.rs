@@ -168,6 +168,7 @@ fn hooks_repo(marker: &Path) -> tempfile::TempDir {
     dir
 }
 
+// poly: allow[function-too-long] one end-to-end trust scenario against a single server process
 /// The server always enforces trust. Asked for the whole-project phase in an untrusted
 /// repository it ran nothing, which is an error, not a pass with no tools; and `poly trust` run
 /// beside the server takes effect on its next call, without a restart.

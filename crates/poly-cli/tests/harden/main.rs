@@ -45,6 +45,7 @@ fn ceiling_ms(root: &str) -> u128 {
     }
 }
 
+// poly: allow[function-too-long] linear harness script; its steps share local state
 #[test]
 #[ignore = "real-code hardening harness; invoke via mise run harden"]
 fn harden_root() {

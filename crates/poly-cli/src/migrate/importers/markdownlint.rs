@@ -69,19 +69,7 @@ pub fn import(dir: &Path) -> Option<ImportResult> {
         }
     }
 
-    let mut fragments = Vec::new();
-    let mut top_entries: Vec<(String, Item)> = Vec::new();
-    if !disable.is_empty() {
-        disable.sort();
-        top_entries.push(("disable".to_string(), str_array(&disable)));
-    }
-    if !enable.is_empty() {
-        enable.sort();
-        top_entries.push(("enable".to_string(), str_array(&enable)));
-    }
-    if !top_entries.is_empty() {
-        fragments.push(Fragment::new(&["lint", "markdown", "rumdl"], top_entries));
-    }
+    let mut fragments: Vec<Fragment> = toggle_fragment(disable, enable).into_iter().collect();
     rule_fragments.sort_by(|a, b| a.path.cmp(&b.path));
     fragments.extend(rule_fragments);
 
@@ -102,6 +90,20 @@ pub fn import(dir: &Path) -> Option<ImportResult> {
         notes,
         absorb,
     })
+}
+
+/// The rumdl table holding the sorted `disable` / `enable` lists, if either has a rule.
+fn toggle_fragment(mut disable: Vec<String>, mut enable: Vec<String>) -> Option<Fragment> {
+    let mut entries: Vec<(String, Item)> = Vec::new();
+    if !disable.is_empty() {
+        disable.sort();
+        entries.push(("disable".to_string(), str_array(&disable)));
+    }
+    if !enable.is_empty() {
+        enable.sort();
+        entries.push(("enable".to_string(), str_array(&enable)));
+    }
+    (!entries.is_empty()).then(|| Fragment::new(&["lint", "markdown", "rumdl"], entries))
 }
 
 /// Whether `key` is an `MD###` rule code.

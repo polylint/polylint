@@ -411,6 +411,7 @@ pub struct FmtArgs {
     pub common: CommonArgs,
 }
 
+// poly: allow[function-too-long, cyclomatic-complexity] sequential pipeline orchestration with early exits sharing local state
 /// Run the lint pipeline and map the outcome to a process exit code.
 pub fn run_lint(args: LintArgs) -> ExitCode {
     let no_workspace = args.workspace == WorkspaceMode::Never;
@@ -802,6 +803,7 @@ fn animations_enabled(_common: &CommonArgs) -> bool {
     global().color != ColorChoice::Never && std::env::var_os("NO_COLOR").is_none()
 }
 
+// poly: allow[function-too-long] sequential pipeline orchestration with early exits sharing local state
 /// Run the format pipeline and map the outcome to a process exit code.
 pub fn run_fmt(args: FmtArgs) -> ExitCode {
     if args.check {

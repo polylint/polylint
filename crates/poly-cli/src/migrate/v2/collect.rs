@@ -146,6 +146,7 @@ impl Collector {
         Ok(())
     }
 
+    // poly: allow[too-many-parameters] one call site shape; a parameter struct would only rename them
     #[allow(clippy::too_many_arguments)] // one call site shape; a parameter struct would only rename them
     fn read_cell(
         &mut self,

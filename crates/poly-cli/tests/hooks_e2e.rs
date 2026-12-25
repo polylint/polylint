@@ -9,6 +9,8 @@
 //! which the runner feeds to `sh -c`; they would not run under `cmd /C`, so the
 //! whole suite is gated to Unix. A Windows equivalent would need `cmd`-syntax
 //! commands.
+
+// poly: allow-file[file-too-long] one end-to-end suite sharing its repository fixtures; splitting is not worth the churn
 #![cfg(unix)]
 
 use std::path::Path;
@@ -321,6 +323,7 @@ run = "touch {}"
     );
 }
 
+// poly: allow[function-too-long] one end-to-end scenario; the lock, the run and its assertions share state
 /// A cargo job held back before it is spawned must **say so**, naming the lock
 /// and saying that its budget has not started.
 ///

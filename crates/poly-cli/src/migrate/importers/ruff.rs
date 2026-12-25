@@ -15,6 +15,7 @@ mod keys;
 
 use keys::{FORMAT_KEYS, Kind, LINT_KEYS, PLUGIN_KEYS, RECOGNIZED_LINT, RECOGNIZED_TOP, carry};
 
+// poly: allow[function-too-long, cyclomatic-complexity] flat key-by-key translation of one ruff config into shared entry lists
 /// Run the ruff importer against `dir`.
 pub fn import(dir: &Path) -> Option<ImportResult> {
     let (table, source) = load(dir)?;
@@ -296,13 +297,7 @@ fn collect_per_file(value: Option<&toml::Value>, extra: Option<&toml::Value>) ->
         for (glob, codes) in map {
             let codes = toml_string_list(Some(codes));
             match merged.iter_mut().find(|(existing, _)| existing == glob) {
-                Some((_, existing)) => {
-                    for code in codes {
-                        if !existing.contains(&code) {
-                            existing.push(code);
-                        }
-                    }
-                }
+                Some((_, existing)) => append_unique(existing, codes),
                 None => merged.push((glob.clone(), codes)),
             }
         }
@@ -311,6 +306,15 @@ fn collect_per_file(value: Option<&toml::Value>, extra: Option<&toml::Value>) ->
         .into_iter()
         .map(|(glob, codes)| (anchor_free(glob), str_array(&codes)))
         .collect()
+}
+
+/// Append each of `codes` that `existing` does not already hold.
+fn append_unique(existing: &mut Vec<String>, codes: Vec<String>) {
+    for code in codes {
+        if !existing.contains(&code) {
+            existing.push(code);
+        }
+    }
 }
 
 /// The target version ruff infers from `project.requires-python` in the
@@ -394,20 +398,25 @@ fn leftover_keys(table: &toml::Table, lint: Option<&toml::Table>) -> Vec<String>
             if !RECOGNIZED_LINT.contains(&key.as_str()) {
                 leftovers.push(format!("lint.{key}"));
             } else if let Some(plugin) = value.as_table().filter(|_| is_plugin(key)) {
-                for sub in plugin.keys() {
-                    if !PLUGIN_KEYS
-                        .iter()
-                        .any(|(table, name, _, _)| table == key && name == sub)
-                    {
-                        leftovers.push(format!("lint.{key}.{sub}"));
-                    }
-                }
+                leftovers.extend(unknown_plugin_keys(key, plugin));
             }
         }
     }
     leftovers.sort();
     leftovers.dedup();
     leftovers
+}
+
+/// The keys of one plugin table that the importer does not carry, as `lint.<plugin>.<key>`.
+fn unknown_plugin_keys<'a>(key: &'a str, plugin: &'a toml::Table) -> impl Iterator<Item = String> + 'a {
+    plugin
+        .keys()
+        .filter(move |sub| {
+            !PLUGIN_KEYS
+                .iter()
+                .any(|(table, name, _, _)| *table == key && *name == sub.as_str())
+        })
+        .map(move |sub| format!("lint.{key}.{sub}"))
 }
 
 fn is_plugin(key: &str) -> bool {

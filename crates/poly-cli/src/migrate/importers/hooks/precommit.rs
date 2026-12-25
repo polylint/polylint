@@ -411,6 +411,7 @@ fn scope(acc: &mut HookAcc, context: &Context, label: &str, hook: &Value) -> (Ve
     (files, exclude)
 }
 
+// poly: allow[function-too-long] ordered mapping steps over one hook sharing its accumulator and args
 fn remote_hook(acc: &mut HookAcc, context: &Context, repo: &str, rev: Option<&str>, hook: &Value) {
     let Some(id) = hook.get("id").and_then(Value::as_str) else {
         return;

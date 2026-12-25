@@ -196,6 +196,7 @@ impl<E: SpanExporter> SpanExporter for RuntimeExporter<E> {
     async fn export(&self, batch: Vec<SpanData>) -> OTelSdkResult {
         let future = self.inner.export(batch);
         match &self.runtime {
+            // poly: allow[blocking-call-in-async-fn] the SDK batch thread has no Tokio reactor, so block_on there parks no executor
             Some(runtime) => runtime.block_on(future),
             None => future.await,
         }
@@ -218,6 +219,7 @@ impl<E: PushMetricExporter> PushMetricExporter for RuntimeExporter<E> {
     async fn export(&self, metrics: &ResourceMetrics) -> OTelSdkResult {
         let future = self.inner.export(metrics);
         match &self.runtime {
+            // poly: allow[blocking-call-in-async-fn] the SDK batch thread has no Tokio reactor, so block_on there parks no executor
             Some(runtime) => runtime.block_on(future),
             None => future.await,
         }

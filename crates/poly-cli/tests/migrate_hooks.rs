@@ -2,6 +2,8 @@
 //! (extends, nested groups, glob, stage_fixed, `{staged_files}`) plus focused
 //! throwaway repos for each mapping rule.
 
+// poly: allow-file[file-too-long] one migration suite sharing its fixtures and helpers; splitting is not worth the churn
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
