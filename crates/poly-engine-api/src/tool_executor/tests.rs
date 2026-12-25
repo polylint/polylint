@@ -164,3 +164,10 @@ fn the_probe_memo_remembers_present_and_absent_answers() {
     }
     assert_eq!(calls, 2);
 }
+
+#[test]
+fn a_timeout_names_both_ways_to_raise_the_limit() {
+    let message = TimedOut::new("x", Duration::from_secs(5)).to_string();
+    assert!(message.contains("tool budget"), "{message}");
+    assert!(message.contains("POLY_TOOL_TIMEOUT_SECS"), "{message}");
+}

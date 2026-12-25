@@ -141,7 +141,8 @@ impl std::fmt::Display for TimedOut {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "'{}' timed out after {}s and was killed (set POLY_TOOL_TIMEOUT_SECS to raise the limit, 0 for none)",
+            "'{}' timed out after {}s and was killed (raise the run's tool budget if it sets one, otherwise \
+             POLY_TOOL_TIMEOUT_SECS; 0 for none)",
             self.tool,
             self.after.as_secs()
         )
@@ -333,6 +334,9 @@ pub trait ToolExecutor: std::fmt::Debug + Send + Sync {
 ///
 /// The process-wide probe memos are shared by every run in the process, so a run whose tools go
 /// through its own executor (which may see other binaries, or none) cannot read or fill them.
+///
+/// The answers, "not available" included, live as long as the [`RunContext`] that carries this memo,
+/// so every run reusing that context shares them.
 #[derive(Debug, Default)]
 pub struct ProbeMemo(Mutex<HashMap<String, Option<String>>>);
 
@@ -393,6 +397,9 @@ impl ToolRunConfig {
 /// Builder methods that set a run's tool-running settings on a [`RunContextBuilder`].
 pub trait RunContextToolsExt: Sized {
     /// Start every tool of the run through `executor`, probes included.
+    ///
+    /// Probe answers, "not available" included, are kept for the life of the built context: build a
+    /// new one when the tools the executor can see change.
     #[must_use]
     fn tool_executor(self, executor: Arc<dyn ToolExecutor>) -> Self;
 

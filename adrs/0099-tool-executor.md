@@ -31,7 +31,8 @@ process-wide `POLY_TOOL_TIMEOUT_SECS`.
   `POLY_TOOL_TIMEOUT_SECS`, which remains the CLI default. The environment is not touched.
 - **Probes go through the executor.** A run whose context sets tool settings uses its own probe memo, and a tool is
   present if its executor can start it: the host `PATH` is not consulted. A run without such settings uses the
-  process-wide memos as before.
+  process-wide memos as before. The run's memo belongs to its context, so its answers, "not available" included, last
+  as long as that context and are shared by every run reusing it.
 - **Only per-file lint and format tools, recipe tools and the probes go through the executor.** Batch mirror files
   and `$OUTPUT` report files are written on the local filesystem, so a remote executor must share it.
 
