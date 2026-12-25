@@ -200,6 +200,7 @@ pub(crate) fn ancestor_pairs(
 /// (by id) it serves in that config scope, which is the same table the per-file planner reads.
 /// A whole-tree engine is also planned for the configs above the named `paths`, whether or not they
 /// own a file of the run.
+// poly: allow[too-many-parameters, function-too-long] one planning pass over shared accumulators
 fn plan_project_engines(
     files: &[DiscoveredFile],
     configs: &ConfigSet,
@@ -758,6 +759,7 @@ impl<'a> Governing<'a> {
 /// A whole-tree engine (`covered` is set) reports across config scopes; each finding then takes the
 /// config governing its own file, so a nested `[per-file-ignores]`, rule level or `enabled = false`
 /// applies to its own subtree.
+// poly: allow[too-many-parameters] independent borrowed inputs; a struct would only rename them
 fn collect_findings(
     plan: &ProjectPlan,
     configs: &ConfigSet,
@@ -886,6 +888,7 @@ pub(super) fn skipped_without_filesystem(
 /// file runs again even with no finding in it, since a whole-tree verdict may depend on a file it never
 /// reports on. Every other engine's first-pass findings stand: its input did not change, so running it
 /// again would repeat the walk, the read and the hash for the same answer. It is the last pass, never a loop.
+// poly: allow[too-many-parameters] independent borrowed inputs; a struct would only rename them
 pub(super) fn run_and_merge(
     linted: &mut Vec<LintResult>,
     files: &[DiscoveredFile],

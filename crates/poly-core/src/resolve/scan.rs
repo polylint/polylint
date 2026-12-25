@@ -76,6 +76,7 @@ impl Drop for Collector<'_> {
 /// A `poly.toml` inside a still-pruned directory remains undiscoverable, which
 /// is why `no_prune` is read from the run's root config rather than from a
 /// config nested inside the directory it would un-prune.
+// poly: allow[function-too-long] parallel walk closures borrow the per-root state
 pub(super) fn scan_config_dirs(
     roots: &[PathBuf],
     no_prune: &[String],

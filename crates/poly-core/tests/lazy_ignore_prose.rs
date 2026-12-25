@@ -1,3 +1,4 @@
+// poly: allow-file[lazy-ignore] documents and tests the directives the rule scans for
 //! `lazy-ignore` must not fire on prose that *documents* a suppression marker.
 //!
 //! The rule is a line scan for `# noqa`, `// eslint-disable`, `// oxlint-disable`

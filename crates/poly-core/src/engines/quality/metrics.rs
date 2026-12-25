@@ -217,6 +217,7 @@ pub(super) fn span_of(index: &LineIndex<'_>, start: usize, end: usize) -> crate:
     index.span(start, end)
 }
 
+// poly: allow[too-many-parameters] independent inputs of one metric; a struct would only rename them
 fn diagnostic(
     code: &str,
     title: String,

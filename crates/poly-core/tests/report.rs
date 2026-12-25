@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] one test module sharing its fixtures and helpers
 //! Snapshot tests for the three output renderers (pretty / json / toon) over a
 //! synthetic result set that includes a diagnostic with populated `metadata`
 //! and one without. Color is forced off so the `pretty` snapshot is stable.

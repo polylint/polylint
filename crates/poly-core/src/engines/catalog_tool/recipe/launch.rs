@@ -281,6 +281,7 @@ pub(super) struct Pinned {
 /// exact version); the tool's release source (the resolution cache, then
 /// upstream). With no `version`, a tool poly can download and `install = "auto"`
 /// mean `latest`.
+// poly: allow[function-too-long] linear launch sequence sharing resolved state
 fn pinned_release(
     resolver: &Resolver,
     tool: &Tool,

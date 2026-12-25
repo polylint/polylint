@@ -274,6 +274,7 @@ fn expected(prefix: &Path, records: Records<'_>) -> Vec<(PathBuf, String)> {
 }
 
 #[test]
+// poly: allow[function-too-long] one test whose length is the path-spelling tables
 fn the_verdict_is_the_same_however_the_run_spells_its_paths() {
     let project = tempfile::tempdir().unwrap();
     let cache = tempfile::tempdir().unwrap();

@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] one test module sharing its fixtures and helpers
 //! End-to-end behaviour of a recipe tool, driven by a fake tool script so the
 //! assertions are about poly (spawn counts, attribution, isolation) and not about
 //! any real tool.

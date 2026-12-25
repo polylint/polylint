@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] one test module sharing its fixtures and helpers
 use std::path::PathBuf;
 
 use super::*;

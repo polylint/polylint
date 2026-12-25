@@ -1,3 +1,4 @@
+// poly: allow-file[lazy-ignore] documents and tests the directives the rule scans for
 //! `lazy-ignore`: a suppression directive written with no adjacent
 //! justification, for tools **other than poly itself**.
 //!

@@ -1,3 +1,4 @@
+// poly: allow-file[function-too-long, too-many-parameters] run pipelines sharing state; file is at the line cap
 //! Parallel orchestration (rayon): discover files, route to backends, run with
 //! content-hash caching, collect results. Defaults to all logical cores.
 
@@ -87,8 +88,7 @@ const MIN_CACHE_DURATION: std::time::Duration = std::time::Duration::from_millis
 /// clang-format on `.h`, csharpier on `.cs`, google-java-format on `.java`) —
 /// so we re-run the whole engine chain until the content stops changing. Capped
 /// to guarantee termination when a backend genuinely oscillates. Without this,
-/// a single `poly fmt --fix` could leave a file that a subsequent `poly fmt
-/// --check` still reports as unformatted.
+/// a single `poly fmt --fix` could leave a file that a subsequent `poly fmt --check` still reports as unformatted.
 const MAX_FORMAT_PASSES: usize = 5;
 
 /// Reason reported when a phase declines to rewrite a file whose header stamps

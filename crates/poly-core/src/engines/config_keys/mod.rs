@@ -298,6 +298,7 @@ pub fn check_source(source: &str) -> Vec<Diagnostic> {
 
 /// Walk one `[lint]` / `[fmt]` section: cross-cutting engine tables at the top
 /// level, `<lang>.<engine>` tables below it.
+// poly: allow[function-too-long] single validation walk over one config table
 fn collect_section(section: &str, kind: Kind, table: &toml::Table, findings: &mut Vec<Finding>) {
     let cross_cutting = cross_cutting_engines();
     for (name, value) in table {

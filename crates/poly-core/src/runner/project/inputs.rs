@@ -351,6 +351,7 @@ pub(super) fn load(
 ///
 /// For a host operation that must act on exactly the files a run's project check judges (`poly adr
 /// lock`, ADR 0061).
+// poly: allow[too-many-parameters] independent borrowed inputs; a struct would only rename them
 pub(crate) fn served_files(
     declared: &ProjectDirs,
     options: &toml::Table,

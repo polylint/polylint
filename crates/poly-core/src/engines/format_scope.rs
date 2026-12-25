@@ -638,6 +638,7 @@ mod tests {
 
     /// Calls the named trait or facet method on `engine`; a name `ENGINE_METHODS` gains without an arm here
     /// fails the test below, so a new method cannot be left unchecked.
+    // poly: allow[function-too-long] flat dispatch with one arm per Engine method
     fn call(engine: &dyn Engine, method: &str) {
         let path = std::path::Path::new("a.toml");
         let src = source("a.toml");

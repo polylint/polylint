@@ -161,6 +161,7 @@ impl RecipeTool {
     /// `Err` carries the message to show when the tool cannot be run (not
     /// installed, a pin poly cannot satisfy). The engine stays registered but
     /// inert, and says so once.
+    // poly: allow[function-too-long] linear construction of one engine from its recipe
     pub(super) fn build(
         tool: &'static Tool,
         recipe: &'static Recipe,

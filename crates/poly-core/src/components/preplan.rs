@@ -335,6 +335,7 @@ pub(crate) fn needed<'a>(
 
 /// [`resolve`] past its pure half: ensure every `needed` component through one host and record
 /// its engines, or why it is unusable.
+// poly: allow[function-too-long, cyclomatic-complexity] one pass sharing the host and report across all phases
 fn hosted_components(
     needed: Needed<'_>,
     configs: &ConfigSet,
@@ -383,10 +384,12 @@ fn hosted_components(
                 if let Hosted::Host(host, _) = &hosted {
                     let mut first_error = None;
                     for desc in &component.engines {
+                        // poly: allow[nesting-too-deep] per-engine error handling accumulates into shared state
                         match host.engine(name, desc, Some(expected_describe(component))) {
                             Ok(engine) => built.push(engine),
                             Err(error) => {
                                 let reason = format!("incompatible: {name}: {error:#}");
+                                // poly: allow[nesting-too-deep] stub fallback sits inside the engine error arm
                                 if let Ok(stub) = ComponentEngine::unavailable_failing(name, desc, &sha, reason.clone())
                                 {
                                     built.push(stub);

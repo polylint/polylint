@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] one test module sharing its fixtures and helpers
 //! The project-check phase end to end: a synthetic whole-project engine is supplied to each run
 //! through a per-run [`poly_engine_api::EngineSource`] on its `RunContext` (ADR 0104) and driven by
 //! `lint_run`, proving that findings land on the right files, a second identical run is served from

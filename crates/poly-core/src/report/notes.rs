@@ -88,6 +88,7 @@ const MAX_LISTED_EXCLUDE_RULES: usize = 5;
 /// and `None` under [`Verbosity::Quiet`], which asks for the summary without the
 /// itemisation beneath it. The counts themselves are in the summary at every
 /// level, so nothing is hidden either way.
+// poly: allow[function-too-long] ordered note rendering, one block per note kind
 pub fn render_discovery_note(discovery: &DiscoveryReport, verbosity: Verbosity) -> Option<String> {
     if !discovery.has_notes() || !verbosity.shows_notes() {
         return None;

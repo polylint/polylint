@@ -198,6 +198,7 @@ impl RecipeTool {
     }
 
     /// Lint the members at `indices`, whose files live under `base`.
+    // poly: allow[function-too-long] linear per-unit run and parse sequence
     fn lint_tree(
         &self,
         base: &Path,

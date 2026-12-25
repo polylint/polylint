@@ -35,7 +35,7 @@ fn thread_count() -> usize {
 /// in-memory source. An entry raised above `0` must name the file and line that spawns the thread.
 fn allowed_growth(engine: &str) -> usize {
     match engine {
-        // `lint_string` is single-threaded; rayon is only in `Linter::lint_files` (core.rs:257).
+        // `lint_string` is single-threaded; rayon is only in `Linter::lint_files` (core.rs:257). ~keep
         "sqruff" => 0,
         // `File::ephemeral` + `Linter::lint` with no external linter; `mago-database` rayon and
         // `mago-extension` worker threads are not reached.

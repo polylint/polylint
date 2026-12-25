@@ -1,3 +1,4 @@
+// poly: allow-file[lazy-ignore] documents and tests the directives the rule scans for
 //! End-to-end [`Engine::lint`] tests for [`QualityEngine`]: deferral applied
 //! through the real dispatch path, the lazy-ignore double-report guard
 //! against `filter::suppress` (ADR 0028), and the C `function-too-long`

@@ -281,6 +281,7 @@ fn anchor_at_run_root(command: &mut Command) {
 /// stdin is written concurrently with draining so a tool that emits while it is
 /// still reading cannot wedge both sides on full pipes. The child is reaped on its
 /// own thread so the caller blocks on a channel, not a polling sleep.
+// poly: allow[function-too-long] child lifecycle must stay in one scope so every exit path reaps it
 pub(crate) fn run_for(
     command: &mut Command,
     tool: &str,

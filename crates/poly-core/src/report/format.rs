@@ -95,6 +95,7 @@ pub fn render_format_errors(errors: &[FormatError]) -> String {
 /// [`FormatResult::skipped`] reasons: an explicitly named path that no engine
 /// covers never produces a [`FormatResult`] at all, so it can only be counted
 /// from here.
+// poly: allow[too-many-parameters] independent report inputs on an existing call surface
 fn render_format_core(
     results: &[FormatResult],
     skipped: &[SkippedFile],

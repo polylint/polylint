@@ -244,6 +244,7 @@ struct Member<'a> {
 /// those files to the per-file path. That is the whole error story: a batch is
 /// an optimisation, and an optimisation that cannot prove its answer declines to
 /// give one.
+// poly: allow[function-too-long] linear batch run sharing per-shard state
 fn run_shard<'a>((engine_plan, shard): (&'a EnginePlan, &'a [Candidate])) -> Vec<(PathBuf, PrefillEntry)> {
     let mut members: Vec<Member<'_>> = shard
         .iter()

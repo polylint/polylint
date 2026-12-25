@@ -41,6 +41,7 @@ pub fn render_lint_pretty_run(run: &LintRun, verbosity: Verbosity) -> (String, u
 
 /// Shared body of the lint renderers. `checked` is `None` when the caller has no
 /// run-level count to report (the legacy results-only entry point).
+// poly: allow[too-many-parameters, function-too-long, cyclomatic-complexity] one ordered renderer; output order is the contract
 fn render_lint_core(
     results: &[LintResult],
     checked: Option<usize>,

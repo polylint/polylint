@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] one test module sharing its fixtures and helpers
 //! Parsers, against reports captured from the real tools.
 
 use poly_catalog::Output;

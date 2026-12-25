@@ -25,6 +25,7 @@ struct Pending {
 /// A finding for a file the per-file tier never produced a result for (it was skipped, or lies
 /// outside the discovered set) gets a result of its own. Findings of one file from several engines
 /// are fixed together, so the edits of all of them are applied against the same content.
+// poly: allow[function-too-long] one merge pass over shared result maps
 pub(super) fn merge_findings(
     linted: &mut Vec<LintResult>,
     outcome: ProjectOutcome,

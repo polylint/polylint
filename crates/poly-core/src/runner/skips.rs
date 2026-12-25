@@ -349,6 +349,7 @@ const EXPLICIT_PATHS_INDEX_THRESHOLD: usize = 8;
 /// dropped it, which the discovery note already reports. The two are told apart
 /// by re-walking that single path with excludes off — an O(1) walk of one file,
 /// paid only for a path that is already known to be missing from the run.
+// poly: allow[too-many-parameters] independent borrowed inputs; a struct would only rename them
 pub(super) fn unmatched_explicit_paths(
     paths: &[PathBuf],
     files: &[DiscoveredFile],

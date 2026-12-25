@@ -162,7 +162,7 @@ mod tests {
 
     #[test]
     fn each_branch_and_bool_operator_adds_one() {
-        // 1 (base) + if + else-if + && + || = 5.
+        // 1 (base) + if + else-if + && + || = 5. ~keep
         let source = "fn f(a: i32, b: i32) -> i32 {\n    if a > 0 && b > 0 {\n        1\n    } else if a < 0 || b < 0 {\n        2\n    } else {\n        3\n    }\n}\n";
         let tree = parse("rust", source);
         let findings = analyze("rust", tree.root_node(), 4);

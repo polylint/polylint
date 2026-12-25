@@ -648,6 +648,7 @@ pub fn discover_with(
 /// globset pass per entry that `overrides` performed internally, and pruning
 /// still happens at the directory boundary, so an excluded tree is no more
 /// walked than before.
+// poly: allow[function-too-long] per-root walk shares the output, report and exclude caches
 pub fn discover_reporting(
     paths: &[PathBuf],
     configs: &ConfigSet,

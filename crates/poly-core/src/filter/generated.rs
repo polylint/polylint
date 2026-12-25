@@ -515,6 +515,7 @@ mod tests {
     /// explaining the stamp format was therefore skipped in its entirety — the
     /// exact false-skip the terminator rule exists to prevent.
     #[test]
+    // poly: allow[function-too-long] ordered sequence of independent detection checks
     fn a_hash_token_inside_a_fenced_code_block_is_documentation_not_a_stamp() {
         let digest = "a1b2c3d4".repeat(8);
 

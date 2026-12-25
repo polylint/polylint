@@ -38,6 +38,7 @@ type Case<'a> = (
 );
 
 #[test]
+// poly: allow[function-too-long] table-driven test; the length is the case table
 fn every_run_condition_maps_to_one_status_and_one_exit_code() {
     use VerdictReasonKind::{ComponentMissing, RunErrors, SkipsOverBudget};
     use VerdictStatus::{Clean, Findings, NotVerified};

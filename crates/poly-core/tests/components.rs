@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] one test module sharing its fixtures and helpers
 //! The pre-plan pass end to end: a fake component serving `.scala`, served to a run through the
 //! component host and index its `RunContext` carries.
 //!

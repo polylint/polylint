@@ -165,6 +165,7 @@ fn index_path() -> PathBuf {
     ))
 }
 
+// poly: allow[function-too-long] regenerates the whole index in one pass
 fn regenerate(committed: &ComponentIndex) -> ComponentIndex {
     let placement: BTreeMap<&str, &Placement> = PLACEMENT.iter().map(|(name, p)| (*name, p)).collect();
     let mut by_component: BTreeMap<&str, Vec<poly_component_protocol::WireEngineDesc>> = BTreeMap::new();

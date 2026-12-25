@@ -259,6 +259,7 @@ fn native_tools(sandboxed: bool, make: impl FnOnce() -> Vec<Box<dyn Engine>>) ->
     if sandboxed { Vec::new() } else { make() }
 }
 
+// poly: allow[function-too-long] flat language-to-engine match table
 fn engines_for_mode(lang: &Language, sandboxed: bool) -> Vec<Box<dyn Engine>> {
     if matches!(lang, Language::Other(name) if name == crate::language::HELM_TEMPLATE) {
         return Vec::new();

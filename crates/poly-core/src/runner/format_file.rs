@@ -26,6 +26,7 @@ use crate::engine::{FormatOutput, SourceFile};
 use crate::engine_guard::guard_engine_panic;
 use crate::filter::{is_binary, is_format_ignored, is_generated_source, is_hash_stamped_source};
 
+// poly: allow[function-too-long] linear per-file pipeline on the hot path
 pub(super) fn format_one<'f>(
     ctx: &FormatCtx<'_, 'f>,
     f: &DiscoveredFile,

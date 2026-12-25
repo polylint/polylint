@@ -464,6 +464,7 @@ fn with_source_engines(
 /// # Errors
 ///
 /// [`EngineSourceError::Collision`] when a source supplied a name the language already plans.
+// poly: allow[too-many-parameters, function-too-long] one planning pass over shared accumulators
 pub(super) fn plan_engines_with(
     language: &Language,
     config: &Config,
@@ -899,6 +900,7 @@ pub(super) fn prefetch_tier2_grammars(plans: &RunPlan) {
 ///
 /// [`EngineSourceError::Collision`] when a source supplied an engine name the language already
 /// plans, so a run never silently replaces a built-in engine.
+// poly: allow[too-many-parameters] independent borrowed planning inputs
 pub(super) fn plan_by_config_language(
     files: &[DiscoveredFile],
     configs: &ConfigSet,
