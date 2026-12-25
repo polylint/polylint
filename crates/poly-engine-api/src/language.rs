@@ -265,7 +265,7 @@ impl Language {
         let mut words = command.split_whitespace();
         let mut interpreter = words.next()?;
         if interpreter.rsplit('/').next() == Some("env") {
-            interpreter = words.find(|word| !word.starts_with('-'))?;
+            interpreter = env_command(words)?;
         }
         (interpreter.rsplit('/').next() == Some("ruby")).then_some(Language::Ruby)
     }
@@ -451,6 +451,26 @@ impl Language {
             _ => 4,
         }
     }
+}
+
+/// The command `env` runs, given the words after `env` in a shebang line: its options, their
+/// operands and `NAME=value` assignments are passed over.
+fn env_command<'a>(mut words: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    while let Some(word) = words.next() {
+        if let Some(long) = word.strip_prefix("--") {
+            if long == "unset" || long == "chdir" {
+                words.next()?;
+            }
+        } else if let Some(cluster) = word.strip_prefix('-') {
+            // `-u`, `-C` and `-P` take the next word unless the operand is attached.
+            if cluster.find(['u', 'C', 'P']).is_some_and(|at| at + 1 == cluster.len()) {
+                words.next()?;
+            }
+        } else if !word.contains('=') {
+            return Some(word);
+        }
+    }
+    None
 }
 
 /// Template suffixes that wrap a Dockerfile (`Dockerfile.tpl`, `base.Dockerfile.tmpl`).
@@ -696,6 +716,9 @@ mod tests {
             "#!/usr/bin/ruby",
             "#!/usr/local/bin/ruby -w",
             "#!/usr/bin/env -S ruby -w",
+            "#!/usr/bin/env -S -u FOO ruby -w",
+            "#!/usr/bin/env -S -iu FOO ruby",
+            "#!/usr/bin/env -S --unset=FOO LANG=C ruby",
             "#!/usr/bin/env ruby\r",
             "#! /usr/bin/env ruby",
         ] {
@@ -709,6 +732,10 @@ mod tests {
             "#!/bin/sh",
             "#!/usr/bin/env python3",
             "#!/usr/bin/env rubyish",
+            "#!/usr/bin/env -S -u ruby python3",
+            "#!/usr/bin/env -S -C ruby python3",
+            "#!/usr/bin/env -S --chdir ruby python3",
+            "#!/usr/bin/env -S -u",
             "#!/opt/ruby/bin/rubocop",
             "# ruby",
             "ruby",
