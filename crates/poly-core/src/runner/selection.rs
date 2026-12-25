@@ -116,10 +116,10 @@ pub(super) fn apply(
         })
         .collect();
     let narrowed_away = dropped_coverage || (routed_anything && kept.is_empty());
-    let withdrawal = narrowed_away.then_some(if selection.skip().is_empty() {
-        Withdrawal::Only
-    } else {
+    let withdrawal = narrowed_away.then_some(if selection.only().is_empty() {
         Withdrawal::Skip
+    } else {
+        Withdrawal::Only
     });
     (kept, withdrawal)
 }

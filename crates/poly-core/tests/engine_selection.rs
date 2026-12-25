@@ -133,6 +133,33 @@ fn skip_removes_only_the_named_engine() {
 }
 
 #[test]
+fn explicit_only_keeps_checked_accounting_when_core_also_gets_skip() {
+    let dir = tempfile::tempdir().expect("tmp");
+    write(dir.path(), "main.rs", "fn main() {\n    println!(\"ready\");\n}\n");
+    let config = Config {
+        lint: toml::from_str("[rust.quality]\nfile_too_long_lines = 2\n").expect("valid lint config"),
+        ..Config::default()
+    };
+    let run = poly_core::lint_run(
+        &[dir.path().to_path_buf()],
+        &config,
+        &RunOptions {
+            only: vec!["astgrep".to_owned(), "quality".to_owned()],
+            skip: vec!["astgrep".to_owned()],
+            ..options()
+        },
+        false,
+        true,
+    )
+    .expect("lint run");
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(engines_for_file(&run, "main.rs"), ["quality"]);
+    assert_eq!(run.checked, 1, "the explicitly selected quality engine ran");
+    assert!(run.skipped.is_empty(), "{:?}", run.skipped);
+}
+
+#[test]
 fn skipping_language_lint_preserves_quality_findings_without_crediting_coverage() {
     let dir = tempfile::tempdir().expect("tmp");
     fixture(dir.path());
