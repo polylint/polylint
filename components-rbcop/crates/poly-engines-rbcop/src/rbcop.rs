@@ -17,8 +17,8 @@
 //!
 //! RuboCop exits 1 for any offense at or above `--fail-level` (default `refactor`, so convention
 //! and refactor offenses fail). rbcop reports an offense at or above the `fail_level` option as
-//! an error and a lower one as a warning, so `poly lint`'s default `--fail-on error` matches
-//! RuboCop's exit status. `[lint.ruby.rbcop] fail_level` takes RuboCop's severity names
+//! an error and a lower one as a warning (RuboCop's `info` stays info), so `poly lint`'s default
+//! `--fail-on error` matches RuboCop's exit status. `[lint.ruby.rbcop] fail_level` takes RuboCop's severity names
 //! (`refactor` by default, `convention`, `warning`, `error`, `fatal`; `info` makes every offense
 //! fail); `fail_level = "warning"` keeps convention and refactor offenses non-fatal.
 //!
@@ -409,6 +409,15 @@ mod tests {
             indent_width: 2,
             options: toml::Table::new(),
         }
+    }
+
+    #[test]
+    fn an_offense_below_the_fail_level_keeps_info_as_info() {
+        assert_eq!(severity(RbcopSeverity::Info, RbcopSeverity::Refactor), Severity::Info);
+        assert_eq!(
+            severity(RbcopSeverity::Convention, RbcopSeverity::Warning),
+            Severity::Warning
+        );
     }
 
     #[test]

@@ -329,7 +329,7 @@ Ruby linting with `rbcop` reads the nearest `.rubocop.yml` above each file (and 
 both read it). Like RuboCop's
 `--fail-level` (default `refactor`), an offence at or above `fail_level` is reported as an error, so
 convention and refactor offences fail `poly lint` under its default `--fail-on error`; a lower offence is a
-warning. Set it to `convention`, `warning`, `error`, `fatal` or `info` to move the threshold:
+warning, except RuboCop's `info`, which stays info. Set it to `convention`, `warning`, `error`, `fatal` or `info` to move the threshold:
 
 ```toml
 [lint.ruby.rbcop]
