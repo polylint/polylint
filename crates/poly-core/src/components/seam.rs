@@ -75,10 +75,16 @@ pub struct ComponentServices {
 }
 
 impl ComponentServices {
-    /// Neither part set: a run with these services behaves as one with no services at all.
+    /// No part set: a run with these services behaves as one with no services at all.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Whether no part is set, which a caller treats as no services at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.host.is_none() && self.index.is_none() && self.lock_file.is_none()
     }
 
     /// Use `host` as the run's component host.

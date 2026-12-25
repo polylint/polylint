@@ -49,6 +49,25 @@ fn assert_same(left: &poly_frontend_api::dto::RulesReport, right: &poly_frontend
     );
 }
 
+#[cfg(feature = "engine-astgrep")]
+#[test]
+fn empty_component_services_use_the_linked_engine() {
+    use poly_config::v2::{ComponentInstallPolicy, ComponentsConfig};
+    use poly_core::components::ComponentServices;
+
+    let dir = rules_dir();
+    let dirs = dirs(dir.path());
+    let config = Config {
+        components: ComponentsConfig {
+            install: ComponentInstallPolicy::Never,
+            ..ComponentsConfig::default()
+        },
+        ..Config::default()
+    };
+    let report = rules_report_for(&config, &dirs, false, Some(&ComponentServices::new())).unwrap();
+    assert_same(&report, &in_process(&config, &dirs, false));
+}
+
 #[cfg(feature = "dev-lock")]
 mod installed {
     use super::*;

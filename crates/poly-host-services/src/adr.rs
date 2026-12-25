@@ -454,7 +454,7 @@ impl AdrLog {
     /// Asks the engine to plan `op` over `files`: in-process when this build links it, otherwise through
     /// the component that hosts it.
     fn call(&self, op: WireAdrOp, files: Vec<ProjectFile>, config: &Config, opts: &RunOptions) -> Result<WireAdrPlan> {
-        let services = ComponentServices::of_run(opts);
+        let services = ComponentServices::of_run(opts).filter(|services| !services.is_empty());
         if services.is_none()
             && let Some(planner) = LINKED.get()
         {

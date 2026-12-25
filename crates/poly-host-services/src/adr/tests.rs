@@ -248,3 +248,32 @@ fn wire_paths_use_forward_slashes() {
     );
     assert_eq!(wire_path(Path::new("./adrlint.lock")), "adrlint.lock");
 }
+
+#[test]
+fn empty_component_services_leave_the_linked_planner_in_charge() {
+    register_linked_planner(|_, _, _| {
+        Ok(WireAdrPlan {
+            writes: Vec::new(),
+            changes: Vec::new(),
+            summary: "linked".to_owned(),
+        })
+    });
+    let (_dir, log) = log();
+    let mut config = Config::default();
+    config.components.install = poly_config::v2::ComponentInstallPolicy::Never;
+    let context = poly_config::RunContext::builder(poly_config::trust::TrustMode::Unenforced)
+        .extension_with::<ComponentServices>(|_| {})
+        .build();
+    let options = RunOptions {
+        context: Some(Arc::new(context)),
+        ..RunOptions::default()
+    };
+    let op = WireAdrOp::Lock {
+        all: false,
+        check: true,
+    };
+    let plan = log
+        .call(op, Vec::new(), &config, &options)
+        .expect("the linked planner answers");
+    assert_eq!(plan.summary, "linked");
+}

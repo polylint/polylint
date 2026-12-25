@@ -338,7 +338,7 @@ fn rules_wire(
     test: bool,
     services: Option<&poly_core::components::ComponentServices>,
 ) -> anyhow::Result<poly_component_protocol::WireRulesReport> {
-    if services.is_some() {
+    if services.is_some_and(|services| !services.is_empty()) {
         return rules_wire_via_component(resolved, dirs, engine_config, test, services);
     }
     poly_core::engines::astgrep::report::rules_report(dirs, engine_config, test)
