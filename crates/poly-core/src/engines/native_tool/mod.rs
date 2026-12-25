@@ -183,8 +183,12 @@ impl NativeToolEngine {
     /// The cache-key version string, with the tool's config fingerprinted from
     /// `root` (the process directory when `None`); see [`Engine::version`].
     ///
+    /// A `run_scoped` key (a run with tool settings) omits the probed tool version and probes nothing:
+    /// that answer belongs to the run alone, and [`Engine::run_context`] already keys it.
+    ///
     /// [`Engine::version`]: crate::engine::Engine::version
-    fn version_key(&self, root: Option<&std::path::Path>) -> String {
+    /// [`Engine::run_context`]: crate::engine::Engine::run_context
+    fn version_key(&self, root: Option<&std::path::Path>, run_scoped: bool) -> String {
         let ts = TreeSitterEngine.version();
         let edition_marker = if self.role.spec().edition_flag {
             " | edition-aware"
@@ -216,6 +220,9 @@ impl NativeToolEngine {
             _ => "",
         };
         let markers = format!("{edition_marker}{config_path_marker}{default_marker}{config_marker}{post_marker}");
+        if run_scoped {
+            return format!("native-tool:run-scoped | ts:{ts}{markers}");
+        }
         match self.probed_version() {
             Some(tool) => format!("{tool} | ts:{ts}{markers}"),
             None => format!("native-tool:absent | ts:{ts}{markers}"),
@@ -512,17 +519,27 @@ impl Engine for NativeToolEngine {
     /// root instead ([`tool_config::rooted_version`]), so it never reads another
     /// root's fingerprint.
     ///
+    /// A run whose context sets tool settings memoises apart from local runs and leaves the probed
+    /// version out, so what its executor answers never reaches a later local run's key.
+    ///
     /// [`Engine::version`]: crate::engine::Engine::version
     fn version(&self) -> &str {
         let spec = self.role.spec();
+        let run_scoped = ToolRunConfig::current().is_some();
         if !spec.config_files.is_empty()
             && let Some(rooted) = poly_engine_api::run_root::with(|root| {
-                root.map(|root| tool_config::rooted_version(spec.engine_name, root, || self.version_key(Some(root))))
+                root.map(|root| {
+                    tool_config::rooted_version(spec.engine_name, run_scoped, root, || {
+                        self.version_key(Some(root), run_scoped)
+                    })
+                })
             })
         {
             return rooted;
         }
-        self.role.key_lock().get_or_init(|| self.version_key(None))
+        self.role
+            .key_lock(run_scoped)
+            .get_or_init(|| self.version_key(None, run_scoped))
     }
 
     /// Lint dispatch:

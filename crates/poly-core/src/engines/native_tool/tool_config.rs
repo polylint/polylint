@@ -204,33 +204,39 @@ pub(crate) fn fingerprint(names: &[&str], root: Option<&Path>) -> String {
 }
 
 /// The version keys of the roles that fingerprint a config file, by run root and
-/// then by tool, for runs rooted somewhere other than the process directory (ADR 0073).
-type RootedKeys = RwLock<HashMap<PathBuf, HashMap<&'static str, &'static str>>>;
+/// then by tool and run scope, for runs rooted somewhere other than the process directory (ADR 0073).
+type RootedKeys = RwLock<HashMap<PathBuf, HashMap<(&'static str, bool), &'static str>>>;
 
 /// The version key of `tool` for a run rooted at `root`, built by `build` the
-/// first time this process sees that pair.
+/// first time this process sees that pair. `run_scoped` keys a run with tool settings apart from a
+/// local one.
 ///
 /// The process-wide `OnceLock` an unrooted run uses would hand a staged-snapshot
 /// run the fingerprint of whichever root asked first, so a rooted run keys its own.
 /// The lookup borrows `root` and allocates nothing once the key exists; each key
-/// is leaked once per distinct (root, tool), which a process sees a handful of.
-pub(crate) fn rooted_version(tool: &'static str, root: &Path, build: impl FnOnce() -> String) -> &'static str {
+/// is leaked once per distinct (root, tool, scope), which a process sees a handful of.
+pub(crate) fn rooted_version(
+    tool: &'static str,
+    run_scoped: bool,
+    root: &Path,
+    build: impl FnOnce() -> String,
+) -> &'static str {
     static KEYS: OnceLock<RootedKeys> = OnceLock::new();
     let keys = KEYS.get_or_init(RootedKeys::default);
     let known = keys
         .read()
         .unwrap_or_else(PoisonError::into_inner)
         .get(root)
-        .and_then(|by_tool| by_tool.get(tool).copied());
+        .and_then(|by_tool| by_tool.get(&(tool, run_scoped)).copied());
     if let Some(key) = known {
         return key;
     }
     let mut keys = keys.write().unwrap_or_else(PoisonError::into_inner);
     let by_tool = keys.entry(root.to_path_buf()).or_default();
     by_tool
-        .entry(tool)
+        .entry((tool, run_scoped))
         .or_insert_with(|| Box::leak(build().into_boxed_str()));
-    by_tool[tool]
+    by_tool[&(tool, run_scoped)]
 }
 
 /// [`fingerprint`] with an explicit anchor directory, so the search is testable

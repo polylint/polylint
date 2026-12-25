@@ -510,8 +510,14 @@ impl NativeRole {
         }
     }
 
-    /// The memoised cache-key-version lock for this role.
-    pub(super) fn key_lock(self) -> &'static OnceLock<String> {
+    /// The memoised cache-key-version lock for this role. Runs with tool settings (`run_scoped`)
+    /// have their own, so neither kind of run reads the other's key.
+    pub(super) fn key_lock(self, run_scoped: bool) -> &'static OnceLock<String> {
+        const ROLES: usize = NativeRole::GleamFmt as usize + 1;
+        static RUN_SCOPED_KEYS: [OnceLock<String>; ROLES] = [const { OnceLock::new() }; ROLES];
+        if run_scoped {
+            return &RUN_SCOPED_KEYS[self as usize];
+        }
         match self {
             NativeRole::GoFmt => &GOFMT_KEY,
             NativeRole::Rustfmt => &RUSTFMT_KEY,
