@@ -177,6 +177,7 @@ fn rules_report(with_tests: bool) -> WireRulesReport {
     }
 }
 
+// poly: allow[function-too-long] flat fixture list with one literal per request variant
 fn sample_requests() -> Vec<Request> {
     let cfg = WireValue::Table(vec![("indent_width".into(), WireValue::Integer(4))]);
     vec![

@@ -111,6 +111,7 @@ impl FakeComponent {
         self.state.lock().unwrap().registered.clear();
     }
 
+    // poly: allow[function-too-long] one match arm per protocol request of the fake component
     fn answer(&self, request: &Request, body: &[u8]) -> Response {
         let mut state = self.state.lock().unwrap();
         state.calls.push(request.variant_name());

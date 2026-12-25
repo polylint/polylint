@@ -358,6 +358,7 @@ impl ComponentHost {
         self.shared.record(component_id, availability)
     }
 
+    // poly: allow[function-too-long, cyclomatic-complexity] one ordered ladder of availability checks with early returns
     fn ensure_now(&self, component_id: &str, allow_install: bool, install: Install) -> Availability {
         let entry = match self.manager.lock_entry(component_id) {
             Ok(entry) => entry,
