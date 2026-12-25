@@ -404,7 +404,7 @@ mod narrowed_lint {
             self.narrowed(quiet, finder, false, fix).result
         }
 
-        /// [`lint`](Self::lint), as a run whose `--only`/`--skip` withdrew engines from the plan
+        /// [`lint`](Self::lint), as a run whose `--only` withdrew engines from the plan
         /// when `selected`.
         fn narrowed(&self, quiet: bool, finder: bool, selected: bool, fix: bool) -> Ran {
             let cache = ResultCache::open(self.tree.cache_root.clone(), true).expect("open the cache");
@@ -424,7 +424,7 @@ mod narrowed_lint {
             }
             let mut plan = RunPlan::serving(0, Language::Python, engines);
             if selected {
-                plan = plan.withdrawn(0, Language::Python, Withdrawal::Selection);
+                plan = plan.withdrawn(0, Language::Python, Withdrawal::Only);
             }
             let setup = LintSetup {
                 ignores: vec![PerFileIgnores::compile(&BTreeMap::new())],

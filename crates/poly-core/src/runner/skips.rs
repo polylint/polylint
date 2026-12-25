@@ -48,6 +48,9 @@ pub const NO_ENGINE_SKIP: &str = "no matching engine for this file type";
 /// caller made in the invocation they are reading the output of.
 pub const FILTERED_SKIP: &str = "no engine selected by --only/--skip for this file";
 
+/// A `--skip` withdrawal that leaves cross-cutting engines in the plan.
+pub(super) const FILTERED_LINT_SKIP: &str = "no language lint engine kept by --skip";
+
 /// Opening words of the reason recorded for a file whose engine a downloadable component provides
 /// when that component is not installed by policy (`--offline`, `install = "never"`), completed
 /// with the component and the policy. The words come from `poly-component-host`'s
@@ -77,19 +80,19 @@ pub const DISABLED_SKIP_PREFIX: &str = "every engine disabled by config:";
 /// Kept apart from the plain skip reasons because of the rule the whole
 /// reporting surface follows: **a limit of poly is charged to the coverage
 /// budget and names the limit; an instruction from the caller is never charged,
-/// and names itself.** Both variants here are instructions, so neither is
-/// charged — but each has to say which instruction, or the reader is left
-/// looking for a poly bug that is not there.
+/// and names itself.**
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Withdrawal {
-    /// `--only` / `--skip` removed every engine that covered the language.
-    Selection,
+    /// `--only` removed the engines that covered the language.
+    Only,
+    /// `--skip` removed the engines that covered the language.
+    Skip,
     /// `enabled = false` did, in the named table (e.g. `[lint.python.ruff]`).
     Disabled(String),
     /// A downloadable component the language needs is not installed, or failed to install; the
     /// payload is the full reason (`component not installed: python (offline)`).
     ///
-    /// Unlike the other two this is a limit of the environment, not an instruction, so
+    /// This is a limit of the environment, not an instruction, so
     /// [`is_withdrawal_reason`] does not match it and the skip is charged to `--deny-skips`.
     ComponentMissing(String),
     /// Sandbox mode left out the engines that start a subprocess, and nothing else covers the
@@ -115,7 +118,7 @@ impl Withdrawal {
     /// The reason string a reader sees, naming the instruction responsible.
     pub(super) fn reason(&self) -> String {
         match self {
-            Self::Selection => FILTERED_SKIP.to_owned(),
+            Self::Only | Self::Skip => FILTERED_SKIP.to_owned(),
             Self::Disabled(table) => format!("{DISABLED_SKIP_PREFIX} {table}"),
             Self::ComponentMissing(reason) => reason.clone(),
             Self::Sandbox => poly_config::sandbox::SANDBOX_SKIP.to_owned(),
@@ -132,7 +135,7 @@ impl Withdrawal {
 /// the flag unusable under the very gate that most wants it, and would fail a
 /// user's own gate for a line in their own `poly.toml`.
 pub fn is_withdrawal_reason(reason: &str) -> bool {
-    reason == FILTERED_SKIP || reason.starts_with(DISABLED_SKIP_PREFIX)
+    reason == FILTERED_SKIP || reason.starts_with(FILTERED_LINT_SKIP) || reason.starts_with(DISABLED_SKIP_PREFIX)
 }
 
 /// Opening words of the reason recorded for a file whose language nothing in the
@@ -443,6 +446,7 @@ mod tests {
     fn a_component_reason_cannot_pose_as_a_caller_instruction() {
         for spoof in [
             FILTERED_SKIP.to_owned(),
+            FILTERED_LINT_SKIP.to_owned(),
             format!("{DISABLED_SKIP_PREFIX} [lint.python.ruff]"),
         ] {
             let withdrawal = Withdrawal::component_missing(&spoof);
@@ -453,7 +457,7 @@ mod tests {
         }
         let ordinary = Withdrawal::component_missing("component not installed: python (offline)");
         assert_eq!(ordinary.reason(), "component not installed: python (offline)");
-        assert!(is_withdrawal_reason(&Withdrawal::Selection.reason()));
+        assert!(is_withdrawal_reason(&Withdrawal::Only.reason()));
     }
 
     #[test]

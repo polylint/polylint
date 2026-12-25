@@ -43,7 +43,9 @@ use crate::engine::{Diagnostic, SourceFile};
 use crate::language::Language;
 
 use super::plan::{EnginePlan, RunPlan, provides_language_lint};
-use super::skips::{NEEDS_FILESYSTEM_SKIP, SizeLimits, SkippedFile, Withdrawal};
+use super::skips::{
+    FILTERED_LINT_SKIP, NEEDS_FILESYSTEM_SKIP, QUALITY_ONLY_SKIP_SUFFIX, SizeLimits, SkippedFile, Withdrawal,
+};
 use super::types::LintResult;
 use crate::filter::suppressed::SuppressedDiagnostic;
 
@@ -645,20 +647,25 @@ pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_li
     // A component that is absent by policy is different: its files are skipped whatever else
     // covers the language, since the linked `quality` and ast-grep tiers cover most of what a
     // component would have handled and would otherwise hide the missing coverage.
-    if let Some(Withdrawal::ComponentMissing(reason)) = plan.withdrawal(f.config_id, &f.language) {
+    let withdrawal = plan.withdrawal(f.config_id, &f.language);
+    if let Some(Withdrawal::ComponentMissing(reason)) = withdrawal {
         return Some(reason.clone());
     }
-    // Whatever the selection kept did run over the file and may have reported on it, so calling
-    // the file skipped would contradict its own findings: the caller asked for exactly those engines.
-    if matches!(plan.withdrawal(f.config_id, &f.language), Some(Withdrawal::Selection)) && !engine_plans.is_empty() {
+    // An explicit `--only` asks whether the named engines ran, even if they only measure quality.
+    if matches!(withdrawal, Some(Withdrawal::Only)) && !engine_plans.is_empty() {
         return None;
     }
-    (!provides_language_lint(engine_plans) && !externally_linted.contains(&f.language)).then(|| {
-        match plan.withdrawal(f.config_id, &f.language) {
-            Some(withdrawal) => withdrawal.reason(),
-            None if quality_models(engine_plans, &f.language) => SkippedFile::quality_only_reason(&f.language),
-            None => SkippedFile::no_lint_rules_reason(&f.language),
+    (!provides_language_lint(engine_plans) && !externally_linted.contains(&f.language)).then(|| match withdrawal {
+        Some(Withdrawal::Skip) if !engine_plans.is_empty() => {
+            if quality_models(engine_plans, &f.language) {
+                format!("{FILTERED_LINT_SKIP} {QUALITY_ONLY_SKIP_SUFFIX}")
+            } else {
+                FILTERED_LINT_SKIP.to_owned()
+            }
         }
+        Some(withdrawal) => withdrawal.reason(),
+        None if quality_models(engine_plans, &f.language) => SkippedFile::quality_only_reason(&f.language),
+        None => SkippedFile::no_lint_rules_reason(&f.language),
     })
 }
 

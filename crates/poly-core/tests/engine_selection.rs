@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use poly_core::{Config, FILTERED_SKIP, LintRun, NO_ENGINE_SKIP, RunOptions, SkippedFile};
+use poly_core::{Config, FILTERED_SKIP, LintRun, NO_ENGINE_SKIP, RunOptions, SkipKind, SkippedFile};
 
 fn options() -> RunOptions {
     RunOptions {
@@ -130,6 +130,47 @@ fn skip_removes_only_the_named_engine() {
     let engines = engines_for_file(&run, "app.py");
     assert!(engines.contains(&"ruff".to_string()), "{engines:?}");
     assert!(!engines.contains(&"typos".to_string()), "{engines:?}");
+}
+
+#[test]
+fn skipping_language_lint_preserves_quality_findings_without_crediting_coverage() {
+    let dir = tempfile::tempdir().expect("tmp");
+    fixture(dir.path());
+    write(dir.path(), "main.rs", "fn main() {\n    println!(\"ready\");\n}\n");
+    let config = Config {
+        lint: toml::from_str("[rust.quality]\nfile_too_long_lines = 2\n").expect("valid lint config"),
+        ..Config::default()
+    };
+    let run = poly_core::lint_run(
+        &[dir.path().to_path_buf()],
+        &config,
+        &RunOptions {
+            skip: vec!["astgrep".to_owned()],
+            ..options()
+        },
+        false,
+        true,
+    )
+    .expect("lint run");
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(run.checked, 1, "only app.py has language lint coverage");
+    assert_eq!(run.skipped.len(), 1);
+    let reason = reason_for(&run, "main.rs").expect("Rust was only measured by quality");
+    assert_eq!(SkipKind::of(&reason), SkipKind::QualityOnly);
+    assert!(poly_core::is_withdrawal_reason(&reason));
+    for (name, rule) in [("main.rs", "file-too-long"), ("app.py", "F401")] {
+        assert!(
+            run.results.iter().any(|result| {
+                result.path.file_name().is_some_and(|file| file == name)
+                    && result
+                        .diagnostics
+                        .iter()
+                        .any(|diagnostic| diagnostic.code.as_deref() == Some(rule))
+            }),
+            "{rule} must be reported for {name}"
+        );
+    }
 }
 
 /// The accounting half: a file the selection emptied is reported as unselected,
