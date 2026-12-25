@@ -9,6 +9,20 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ### Fixed
 
+- **rbcop and rubyfmt agree on who formats.** `poly lint` no longer reports the style rubyfmt decides on files it
+  formats because rbcop formatting is off or `formatter` is set only in the format table; a governed file is still
+  formatted by rubyfmt when the rbcop component is unavailable; the format cache key includes the file's path, so
+  an excluded file no longer receives another file's correction; and glob `inherit_from` entries are part of the
+  config chain.
+- **Tool runs through a `ToolExecutor`.** A probed version no longer reaches the cache key of a later local run, a
+  child whose output is refused is counted in the run's spawns and CPU time, the timeout message names the run's
+  tool budget, and probe answers are documented to live as long as their `RunContext`.
+- **A cancelled component run stops at once** while another run on the same host is stuck announcing or registering
+  a config, and cancelling during a replayed `Init` no longer sends `Init` to the restarted sidecar twice.
+- An empty `ComponentServices` extension now behaves like none, so the linked ADR planner and ast-grep rules
+  listing are used (`ComponentServices::is_empty` is new).
+- The plugin launcher requires the exact pinned version from `npx`, the `polylint` stub advises
+  `cargo binstall --force polylint`, and shebang detection skips `env` option operands such as `-u NAME`.
 - **`--skip` no longer counts a file as linted once its language lint engines are gone.** When `--skip`
   removed every engine with lint rules for a file but left cross-cutting engines in the plan, the file counted
   as `checked`. It is now reported as skipped, with kind `filtered` (`quality_only` where only the quality
