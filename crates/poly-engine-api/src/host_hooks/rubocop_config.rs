@@ -135,6 +135,23 @@ pub fn salt(path: &Path) -> Option<String> {
     governing(path).map(|found| format!("rubocop:{}", found.digest))
 }
 
+/// The cache-key salt for formatting `path`: the governing config's digest (`-` without one) and the
+/// file's path, since `Exclude` and per-cop path rules decide the output by path and the format cache
+/// key otherwise holds only the base name and content. The path is relative to the config's directory,
+/// so two checkouts of a repository key alike.
+#[must_use]
+pub fn format_salt(path: &Path) -> String {
+    let Some(found) = governing(path) else {
+        return format!("rubocop:-\0{}", crate::run_root::relative(path).display());
+    };
+    let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let file = absolute(path);
+    let base = found.path.parent().filter(|dir| !dir.as_os_str().is_empty());
+    let base = absolute(base.unwrap_or(Path::new(".")));
+    let relative = file.strip_prefix(&base).unwrap_or(&file);
+    format!("rubocop:{}\0{}", found.digest, relative.display())
+}
+
 fn find(start: &Path) -> Option<PathBuf> {
     for dir in start.ancestors() {
         if let Some(candidate) = FILE_NAMES
@@ -250,6 +267,25 @@ mod tests {
             Formatter::from_options(&table("formatter = \"rubocop\"")),
             Err("unknown formatter `rubocop`; use auto, rubyfmt or rbcop".to_owned())
         );
+    }
+
+    #[test]
+    fn the_format_salt_tells_paths_apart_and_checkouts_alike() {
+        let checkout = || {
+            let repo = tempfile::tempdir().unwrap();
+            fs::create_dir_all(repo.path().join(".git")).unwrap();
+            fs::write(
+                repo.path().join(".rubocop.yml"),
+                "AllCops:\n  Exclude:\n    - ignored/**\n",
+            )
+            .unwrap();
+            repo
+        };
+        let (first, second) = (checkout(), checkout());
+        forget();
+        let lib = format_salt(&first.path().join("lib/a.rb"));
+        assert_ne!(lib, format_salt(&first.path().join("ignored/a.rb")));
+        assert_eq!(lib, format_salt(&second.path().join("lib/a.rb")));
     }
 
     #[test]
