@@ -128,6 +128,7 @@ fn parse_multiline_exec() -> Result<(), dockerfile_parser::Error> {
 }
 
 #[test]
+// poly: allow[function-too-long] literal expected instruction tree for one input
 fn parse_label() -> Result<(), dockerfile_parser::Error> {
     let dockerfile = Dockerfile::parse(
         r#"
@@ -245,6 +246,7 @@ fn parse_label() -> Result<(), dockerfile_parser::Error> {
 }
 
 #[test]
+// poly: allow[function-too-long] literal expected instruction tree for one input
 fn parse_comment() -> Result<(), dockerfile_parser::Error> {
     let dockerfile = Dockerfile::parse(
         r#"

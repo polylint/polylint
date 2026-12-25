@@ -225,6 +225,7 @@ fn run_all(request: &HookRunRequest, ui: Option<&ProgressUi>) -> anyhow::Result<
     Ok(HookRunOutcome { stages })
 }
 
+// poly: allow[function-too-long] sequential stage lifecycle sharing run state
 fn run_stage(request: &HookRunRequest, spec: &StageSpec, ui: Option<&ProgressUi>) -> anyhow::Result<StageOutcome> {
     let (_, tree) = execution_root(request);
     if let Some(precondition) = &spec.precondition {
@@ -390,10 +391,11 @@ fn run_hooks(
             }
 
             if let (Some(cache), Some(key)) = (request.cache.as_ref(), &store_key) {
-                if matches!(outcome.status, HookStatus::Passed) && modified.is_empty() {
-                    if let Err(error) = cache.put(Namespace::Hook, key, &outcome.output) {
-                        warn!(hook = %hook.id, "failed to store hook result cache entry: {error:#}");
-                    }
+                if matches!(outcome.status, HookStatus::Passed)
+                    && modified.is_empty()
+                    && let Err(error) = cache.put(Namespace::Hook, key, &outcome.output)
+                {
+                    warn!(hook = %hook.id, "failed to store hook result cache entry: {error:#}");
                 }
             }
 
@@ -451,6 +453,7 @@ fn exclusion_chains(hooks: &[Hook], group: &[usize]) -> Vec<Vec<usize>> {
 }
 
 /// Run one priority group, returning each hook's [`HookRun`] in group order.
+// poly: allow[function-too-long] group run and result collection share borrowed state
 fn run_group(
     request: &HookRunRequest,
     spec: &StageSpec,

@@ -192,6 +192,7 @@ fn is_helm_template(content: &str) -> bool {
 /// scalar, a block scalar or a comment, directly after a `$` (GitHub Actions), or inside a plain scalar that
 /// starts with other text (`- echo {{.FOO}}`). Line-based and deliberately conservative: a `{{` at the start
 /// of a line or of a value (after `:`, `-`, `?`, `[`, `{` or `,`) is not inert.
+// poly: allow[cyclomatic-complexity] single-pass scanner whose quote and block-scalar state is shared by every branch
 fn only_inert_braces(content: &str) -> bool {
     let mut quote: Option<u8> = None;
     let mut block_parent: Option<usize> = None;
@@ -215,11 +216,11 @@ fn only_inert_braces(content: &str) -> bool {
                     i += 2;
                     continue;
                 }
+                if byte == open && open == b'\'' && bytes.get(i + 1) == Some(&open) {
+                    i += 2;
+                    continue;
+                }
                 if byte == open {
-                    if open == b'\'' && bytes.get(i + 1) == Some(&open) {
-                        i += 2;
-                        continue;
-                    }
                     quote = None;
                 }
             } else if byte == b'#' && (i == 0 || bytes[i - 1].is_ascii_whitespace()) {

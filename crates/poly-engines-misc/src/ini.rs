@@ -145,6 +145,7 @@ fn parse_error_diagnostics(content: &str) -> Vec<Diagnostic> {
 
 /// The five style rules computed by a plain line-by-line scan (see module
 /// docs). Runs once per file, single pass over `content.lines()`.
+// poly: allow[function-too-long] single pass over the lines computing all style rules
 fn scan_diagnostics(content: &str) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let mut current_section: Option<String> = None;

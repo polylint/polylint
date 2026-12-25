@@ -126,6 +126,7 @@ impl Services {
     ///
     /// When the service is unknown, the request does not decode, or the operation fails. The
     /// message is what the frontend shows its client.
+    // poly: allow[function-too-long] one match arm per service name
     pub fn dispatch(&self, service_name: &str, request: &[u8]) -> anyhow::Result<Vec<u8>> {
         match service_name {
             service::LINT => {

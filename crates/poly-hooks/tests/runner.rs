@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] runner integration tests share helpers in one test binary
 //! End-to-end tests for the native rayon hook runner (B1).
 //!
 //! Every test runs real subprocesses (`sh -c …`) inside a temporary git repo,

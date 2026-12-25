@@ -161,6 +161,7 @@ mod tests {
     use crate::test_util::*;
 
     #[test]
+    // poly: allow[function-too-long] table of parser cases with literal expected trees
     fn env() -> Result<()> {
         assert_eq!(
             parse_single(r#"env foo=bar"#, Rule::env)?.into_env().unwrap(),
@@ -347,6 +348,7 @@ mod tests {
     }
 
     #[test]
+    // poly: allow[function-too-long] table of parser cases with literal expected trees
     fn test_multiline_single_env() -> Result<()> {
         assert_eq!(
             parse_single(

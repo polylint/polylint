@@ -66,6 +66,7 @@ pub(super) struct WalkedFile {
 }
 
 /// Joins the outcomes of every program into the facts.
+// poly: allow[function-too-long] one ordered join of program outcomes into the facts
 pub(super) fn assemble(
     input: &TypeInput<'_>,
     plan: &ProgramPlan,

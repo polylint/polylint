@@ -439,6 +439,7 @@ mod tests {
     }
 
     #[test]
+    // poly: allow[function-too-long] table of substitution cases in one test
     fn test_substitute() {
         let mut vars = HashMap::new();
         vars.insert("foo", "bar");

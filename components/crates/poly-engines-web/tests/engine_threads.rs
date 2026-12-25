@@ -47,6 +47,7 @@ fn plain_cfg(indent_width: usize) -> EngineConfig {
 }
 
 #[test]
+// poly: allow[function-too-long] one linear scenario; thread counts are compared across its steps
 fn oxc_lint_does_not_grow_the_thread_count() {
     let baseline = thread_count();
 

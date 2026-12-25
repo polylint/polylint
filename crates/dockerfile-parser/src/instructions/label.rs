@@ -124,6 +124,7 @@ mod tests {
     use crate::test_util::*;
 
     #[test]
+    // poly: allow[function-too-long] table of parser cases with literal expected trees
     fn label_basic() -> Result<()> {
         assert_eq!(
             parse_single("label foo=bar", Rule::label)?,
@@ -224,6 +225,7 @@ mod tests {
     }
 
     #[test]
+    // poly: allow[function-too-long] table of parser cases with literal expected trees
     fn label_multi() -> Result<()> {
         assert_eq!(
             parse_single(r#"label foo=bar baz="qux" "quux quuz"="corge grault""#, Rule::label)?,

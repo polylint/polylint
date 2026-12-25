@@ -360,6 +360,7 @@ fn longest_continuation_run(masked: &str) -> usize {
     longest
 }
 
+// poly: allow[function-too-long] sequential parse pipeline with shared local state
 fn parse_dockerfile(input: &str) -> Result<Dockerfile> {
     let prepared = prepare(input);
     if longest_continuation_run(&prepared.masked) > MAX_CONTINUATION_RUN {

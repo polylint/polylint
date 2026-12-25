@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] cache tests share private fixtures in one module
 //! Unit tests for the result cache: key derivation, storage, and layout.
 //! Extracted from `lib.rs` to keep that file under the 1000-line module cap.
 

@@ -858,6 +858,7 @@ impl Session<'_> {
     /// whether the program started from the early plan and whether this analysis built it. An early program waits
     /// here, built, for the judged files' plan, before it enters the program: another analysis of the run may walk it
     /// meanwhile.
+    // poly: allow[function-too-long] one program walk; splitting would thread its borrows through helpers
     fn walk(&self, resident: &Resident, path: &str, target: Option<Target>, started: (bool, bool)) -> Option<Outcome> {
         let (early, built_here) = started;
         let (judged, index) = match target {

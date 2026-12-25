@@ -221,6 +221,7 @@ fn resolved_table(
 ///
 /// Shared by the file loader ([`build_extends_table`](crate::build_extends_table)) and the
 /// in-memory constructors so both accept exactly the same `extends` vocabulary and cycle rules.
+// poly: allow[too-many-parameters] each argument is a distinct input of the recursive merge
 pub(crate) fn merge_extends(
     mut table: toml::Table,
     declaring_dir: &Path,

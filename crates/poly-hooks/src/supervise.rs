@@ -189,6 +189,7 @@ fn run_with_grace(
     clippy::too_many_arguments,
     reason = "each argument is a distinct input of the one wait loop"
 )]
+// poly: allow[too-many-parameters] each argument is a distinct input of the one wait loop
 fn wait_within(
     child: &mut Child,
     tree: &ProcessTree,

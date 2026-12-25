@@ -381,10 +381,10 @@ fn parse_nix_shebang<R: BufRead>(reader: &mut R, mut cmd: Vec<String>) -> Vec<St
 
         if let Some(line_tokens) = shlex::split(trimmed) {
             for idx in 0..line_tokens.len().saturating_sub(1) {
-                if line_tokens[idx] == "-i" {
-                    if let Some(interpreter) = line_tokens.get(idx + 1) {
-                        cmd = vec![interpreter.clone()];
-                    }
+                if line_tokens[idx] == "-i"
+                    && let Some(interpreter) = line_tokens.get(idx + 1)
+                {
+                    cmd = vec![interpreter.clone()];
                 }
             }
         }

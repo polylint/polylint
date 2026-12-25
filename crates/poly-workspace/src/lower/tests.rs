@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] lowering tests share private fixtures in one module
 //! Unit tests for [`super`]: stage mapping and `[hooks]` lowering.
 
 use super::*;

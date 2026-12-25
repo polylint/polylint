@@ -43,52 +43,15 @@ fn strip_jsonc_comments(src: &str) -> String {
 
     while let Some(ch) = chars.next() {
         match ch {
-            '"' => {
-                out.push('"');
-                loop {
-                    match chars.next() {
-                        None => break,
-                        Some('\\') => {
-                            out.push('\\');
-                            if let Some(escaped) = chars.next() {
-                                out.push(escaped);
-                            }
-                        }
-                        Some('"') => {
-                            out.push('"');
-                            break;
-                        }
-                        Some(c) => out.push(c),
-                    }
-                }
-            }
+            '"' => copy_string_literal(&mut chars, &mut out),
             '/' => match chars.peek() {
                 Some('/') => {
                     chars.next();
-                    out.push(' ');
-                    out.push(' ');
-                    for c in chars.by_ref() {
-                        if c == '\n' {
-                            out.push('\n');
-                            break;
-                        } else {
-                            out.push(' ');
-                        }
-                    }
+                    blank_line_comment(&mut chars, &mut out);
                 }
                 Some('*') => {
                     chars.next();
-                    out.push(' ');
-                    out.push(' ');
-                    let mut prev = ' ';
-                    for c in chars.by_ref() {
-                        if prev == '*' && c == '/' {
-                            out.push(' ');
-                            break;
-                        }
-                        out.push(if c == '\n' { '\n' } else { ' ' });
-                        prev = c;
-                    }
+                    blank_block_comment(&mut chars, &mut out);
                 }
                 _ => out.push('/'),
             },
@@ -97,6 +60,55 @@ fn strip_jsonc_comments(src: &str) -> String {
     }
 
     out
+}
+
+/// Copy a string literal verbatim; the opening quote is already consumed from `chars`.
+fn copy_string_literal(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut String) {
+    out.push('"');
+    loop {
+        match chars.next() {
+            None => break,
+            Some('\\') => {
+                out.push('\\');
+                if let Some(escaped) = chars.next() {
+                    out.push(escaped);
+                }
+            }
+            Some('"') => {
+                out.push('"');
+                break;
+            }
+            Some(c) => out.push(c),
+        }
+    }
+}
+
+/// Blank a `//` comment up to and keeping its newline; the first `/` is pending and the second consumed.
+fn blank_line_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut String) {
+    out.push(' ');
+    out.push(' ');
+    for c in chars.by_ref() {
+        if c == '\n' {
+            out.push('\n');
+            break;
+        }
+        out.push(' ');
+    }
+}
+
+/// Blank a `/* */` comment, keeping its newlines; the opening delimiter is already consumed from `chars`.
+fn blank_block_comment(chars: &mut std::iter::Peekable<std::str::Chars<'_>>, out: &mut String) {
+    out.push(' ');
+    out.push(' ');
+    let mut prev = ' ';
+    for c in chars.by_ref() {
+        if prev == '*' && c == '/' {
+            out.push(' ');
+            break;
+        }
+        out.push(if c == '\n' { '\n' } else { ' ' });
+        prev = c;
+    }
 }
 
 /// Replace JSONC **trailing commas** — a `,` whose next non-whitespace character

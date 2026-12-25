@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] tool tests share one server harness
 //! Tests for the `poly-mcp` server.
 //!
 //! Layers:

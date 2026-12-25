@@ -1,3 +1,4 @@
+// poly: allow-file[file-too-long] config schema tests share private fixtures in one module
 //! Unit tests for the `poly-config` schema and cascade resolution.
 //! Extracted from `lib.rs` to keep that file under the 1000-line module cap.
 

@@ -225,6 +225,7 @@ impl<'de> Visitor<'de> for HooksConfigVisitor {
         formatter.write_str("a [hooks] table")
     }
 
+    // poly: allow[function-too-long] serde visitor: one local and one match arm per [hooks] key
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut stages: Option<Vec<String>> = None;
         let mut env: Option<BTreeMap<String, String>> = None;

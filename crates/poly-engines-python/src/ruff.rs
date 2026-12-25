@@ -99,7 +99,7 @@ static RULE_CODES: &[&str] = &[
     "ANN", // flake8-annotations (ANN101/ANN102 were removed upstream in ruff 0.8.0)
     // ── functional style: prefer expressions and comprehensions over statements ──
     "SIM",  // flake8-simplify: collapsible ifs, redundant bool conversions
-    "C4",   // flake8-comprehensions: comprehension over map/filter/list() round-trips
+    "C4",   // flake8-comprehensions: comprehension over map/filter/list() round-trips ~keep
     "RET",  // flake8-return: unnecessary else/assign before return
     "FURB", // refurb: modern-Python idiom upgrades
     "PERF", // perflint: avoidable per-iteration work in loops
@@ -111,7 +111,7 @@ static RULE_CODES: &[&str] = &[
     "C90", // mccabe: cyclomatic complexity (threshold: `mccabe_max_complexity`)
     "PLR", // Pylint refactor, incl. PLR09xx too-many-args/branches/returns/statements
     // ── hygiene ──
-    "T20", // flake8-print: stray print()/pprint() left in shipped code
+    "T20", // flake8-print: stray print()/pprint() left in shipped code ~keep
     "TC",  // flake8-type-checking: imports that belong in a TYPE_CHECKING block
     "PTH", // flake8-use-pathlib: os.path calls that pathlib does better
     "RUF", // ruff's own rules
@@ -538,6 +538,7 @@ impl Engine for RuffEngine {
         Some(self)
     }
 
+    // poly: allow[function-too-long] sequential lint pipeline sharing one parsed source
     fn lint(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
         refuse_pathological_nesting(&src.path, &src.content)?;
         let owned_settings;

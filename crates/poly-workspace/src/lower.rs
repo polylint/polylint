@@ -92,6 +92,7 @@ pub fn from_hook_stage(stage: HookStage) -> ConfigStage {
 ///
 /// Returns `Err` if a builtin's configured stage name is invalid, or a job's
 /// file glob (or cache-input glob) fails to compile.
+// poly: allow[too-many-parameters] public API
 pub fn lower_stage(
     hooks: &HooksConfig,
     poly_bin: &Path,
@@ -112,6 +113,7 @@ pub fn lower_stage(
 ///
 /// Same as [`lower_stage`].
 #[allow(clippy::too_many_arguments)]
+// poly: allow[too-many-parameters] public API
 pub fn lower_stage_with_git_args(
     hooks: &HooksConfig,
     poly_bin: &Path,
@@ -139,6 +141,7 @@ struct TemplateInputs<'a> {
 /// so Cargo-builtin gating and `skip`/`only` guard evaluation are deterministic
 /// regardless of the host toolchain.
 #[cfg(test)]
+// poly: allow[too-many-parameters] test seam mirroring the public lowering signature plus the probe
 fn lower_stage_with_probe(
     hooks: &HooksConfig,
     poly_bin: &Path,
@@ -154,6 +157,7 @@ fn lower_stage_with_probe(
 
 /// Lowering proper: [`lower_stage`] and [`lower_stage_with_git_args`] with an
 /// injectable capability [`ToolProbe`].
+// poly: allow[too-many-parameters] the public lowering inputs plus an injectable probe
 fn lower_stage_with_inputs(
     hooks: &HooksConfig,
     poly_bin: &Path,
@@ -378,6 +382,7 @@ fn concurrent_tool_hooks(hooks: &HooksConfig) -> usize {
 /// A job's own `files` / `exclude` / `fix` / `priority` / `stages` replace the
 /// builtin's. In fix mode the hook rewrites files and `stage_fixed` re-stages
 /// them; otherwise it only checks.
+// poly: allow[too-many-parameters] each argument is a distinct lowering input; a struct would only rename them
 fn append_scoped_tool(
     tool: Tool,
     builtin: &BuiltinHook,
@@ -431,6 +436,7 @@ fn append_scoped_tool(
     Ok(())
 }
 
+// poly: allow[too-many-parameters] each argument is a distinct lowering input; a struct would only rename them
 fn append_jobs(
     hooks: &HooksConfig,
     stage: HookStage,
@@ -452,6 +458,7 @@ fn append_jobs(
     Ok(())
 }
 
+// poly: allow[too-many-parameters] each argument is a distinct lowering input; a struct would only rename them
 fn job_to_hook(
     hooks: &HooksConfig,
     stage: HookStage,

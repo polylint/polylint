@@ -40,6 +40,7 @@ fn write(dir: &std::path::Path, name: &str, content: &str) -> std::path::PathBuf
 }
 
 #[test]
+// poly: allow[function-too-long] one linear scenario; cache state carries across its runs
 fn generated_skip_outcome_is_independent_of_cache_state() {
     common::register();
     let _guard = ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

@@ -71,6 +71,7 @@ fn lint_fix_applies_autofixes_and_dry_run_does_not() {
 /// Uses a TOML duplicate-key fixture (taplo) because taplo always sets both
 /// `code` and `span` on real findings — a reliable, deterministic canary.
 #[test]
+// poly: allow[function-too-long] one linear schema check over a single fixture report
 fn lint_json_output_schema_conforms_to_diagnostic_contract() {
     common::register();
     let dir = tempfile::tempdir().unwrap();

@@ -195,6 +195,7 @@ fn translate(family: Family, options: &Map<String, Value>) -> toml::Table {
     out
 }
 
+// poly: allow[function-too-long, cyclomatic-complexity] flat one-to-one translation of oxfmt option keys
 fn translate_values(family: Family, options: &Map<String, Value>) -> toml::Table {
     let mut out = toml::Table::new();
     let mut put = |key: &str, value: toml::Value| {

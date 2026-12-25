@@ -121,6 +121,7 @@ impl Engine for DockerfileEngine {
             .then_some(Cow::Borrowed(GO_TEMPLATE_SKIP))
     }
 
+    // poly: allow[function-too-long] sequential rule checks sharing one parsed document
     fn lint(&self, src: &SourceFile, cfg: &EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
         if self.skip_reason(src).is_some() {
             return Ok(Vec::new());

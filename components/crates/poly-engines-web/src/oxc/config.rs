@@ -38,6 +38,7 @@ fn option_bool(cfg: &EngineConfig, key: &str) -> Option<bool> {
 ///
 /// `line_width` and `indent_width` are always taken from `cfg.globals.line_length`
 /// and `cfg.indent_width` respectively — user cannot override them here.
+// poly: allow[function-too-long] one-to-one mapping of config keys onto oxc format options
 pub(super) fn build_js_options(cfg: &EngineConfig) -> JsFormatOptions {
     use oxc_formatter::{
         ArrowParentheses, BracketSpacing, ObjectWrap, OperatorPosition, QuoteProperties, QuoteStyle, Semicolons,

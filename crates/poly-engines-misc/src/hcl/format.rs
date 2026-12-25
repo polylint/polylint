@@ -139,6 +139,7 @@ fn space_cell(toks: &mut [Tok], cell: Range<usize>, force_first: bool) {
     }
 }
 
+// poly: allow[cyclomatic-complexity] ordered spacing decision table mirroring hclwrite
 fn space_after(subject: &Tok, before: Option<Kind>, after: &Tok) -> bool {
     use Kind::{
         Bang, CBrace, CHeredoc, CQuote, Colon, Comma, Control, Dot, DoubleColon, Ellipsis, Equal, Ident, Interp, Minus,

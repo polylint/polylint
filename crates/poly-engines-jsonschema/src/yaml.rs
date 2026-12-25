@@ -177,6 +177,7 @@ impl Walker<'_> {
         self.spans.insert(pointer.to_owned(), span);
     }
 
+    // poly: allow[function-too-long] one match arm per YAML node kind
     fn node(&mut self, kind: Kind, loc: &Loc, pointer: &str, depth: usize) -> Result<Value, String> {
         if depth > MAX_DEPTH {
             return Err("invalid YAML: nesting is too deep".to_owned());

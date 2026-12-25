@@ -110,6 +110,7 @@ fn check_batch_len(operation: &str, results: usize, members: usize) -> Result<()
 }
 
 impl Producer {
+    // poly: allow[function-too-long] one match arm per wire request
     pub(super) fn dispatch(&self, request: Request, body: &[u8]) -> Result<Payload, WireError> {
         if let Request::Init {
             protocol: host_protocol,
