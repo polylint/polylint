@@ -512,14 +512,14 @@ fn assemble_lint_run(
     }
     skipped.extend(project_skips);
     add_unmatched_paths(env, &mut skipped);
-    // A file no backend held rules for stays in: a missing `shellcheck` is why a shell script has none.
+    // A skip that left the file handled stays in: a missing `shellcheck` still never saw the script.
     let unhandled: FxHashSet<&std::path::Path> = errors
         .iter()
         .map(|error| error.path.as_path())
         .chain(
             skipped
                 .iter()
-                .filter(|skip| !skip.reason.starts_with(NO_LINT_RULES_SKIP_PREFIX))
+                .filter(|skip| !degraded::handled_without_lint(&skip.reason))
                 .map(|skip| skip.path.as_path()),
         )
         .collect();

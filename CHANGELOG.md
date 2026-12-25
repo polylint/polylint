@@ -7,6 +7,15 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`--skip` no longer counts a file as linted once its language lint engines are gone.** When `--skip`
+  removed every engine with lint rules for a file but left cross-cutting engines in the plan, the file counted
+  as `checked`. It is now reported as skipped, with kind `filtered` (`quality_only` where only the quality
+  metrics measured it); the remaining engines' findings stay in `results`, `--deny-skips` is not charged, and a
+  missing native tool such as `shellcheck` is still listed under `degraded`. `--only` still counts the file as
+  checked when the named engines ran.
+
 ## [0.40.0] - 2026-12-24
 
 ### Added

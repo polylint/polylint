@@ -26,7 +26,8 @@ use crate::language::Language;
 pub enum SkipKind {
     /// A path the caller named that no engine covers ([`NO_ENGINE_SKIP`]).
     NoEngine,
-    /// `--only` / `--skip` deselected every engine for the file ([`FILTERED_SKIP`]).
+    /// `--only` / `--skip` deselected every engine for the file, or `--skip` removed its language lint
+    /// engines while other engines still ran; their findings are in `results`.
     Filtered,
     /// `enabled = false` switched off every engine for the file ([`DISABLED_SKIP_PREFIX`]).
     EnginesDisabled,

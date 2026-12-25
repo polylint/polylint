@@ -276,3 +276,46 @@ fn only_does_not_enable_an_opt_in_engine() {
         run.results
     );
 }
+
+#[test]
+fn a_skip_withdrawn_shell_file_is_filtered_and_keeps_sibling_findings() {
+    let dir = tempfile::tempdir().expect("tmp");
+    write(dir.path(), "run.sh", "#!/bin/sh\necho \"$1\"\n");
+    let rules = tempfile::tempdir().expect("rule dir");
+    write(
+        rules.path(),
+        "no-echo.yml",
+        "id: no-echo\nlanguage: shell\nseverity: warning\nmessage: no echo\nrule:\n  kind: command\n",
+    );
+    let config = Config {
+        lint: toml::from_str(&format!(
+            "[shell.quality]\nfile_too_long_lines = 1\n[rules]\ndirs = ['{}']\n",
+            rules.path().display()
+        ))
+        .expect("valid lint config"),
+        ..Config::default()
+    };
+    let run = poly_core::lint_run(
+        &[dir.path().to_path_buf()],
+        &config,
+        &RunOptions {
+            skip: vec!["astgrep".to_owned(), "shellcheck".to_owned()],
+            ..options()
+        },
+        false,
+        true,
+    )
+    .expect("lint run");
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(run.checked, 0);
+    let reason = reason_for(&run, "run.sh").expect("no language lint engine was kept");
+    assert_eq!(SkipKind::of(&reason), SkipKind::Filtered);
+    assert!(
+        run.results
+            .iter()
+            .flat_map(|result| &result.diagnostics)
+            .any(|diagnostic| diagnostic.code.as_deref() == Some("file-too-long")),
+        "the surviving quality engine must still report"
+    );
+}

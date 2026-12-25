@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use rustc_hash::FxHashSet;
 use serde::Serialize;
 
+use super::skips::{FILTERED_LINT_SKIP, NO_LINT_RULES_SKIP_PREFIX};
 use crate::discover::DiscoveredFile;
 use crate::language::Language;
 use crate::runner::plan::RunPlan;
@@ -55,6 +56,12 @@ impl DegradedTool {
             files,
         }
     }
+}
+
+/// Whether a file skipped for `reason` still ran through the run's engines: no language lint rules
+/// covered it, whether poly holds none or `--skip` removed them.
+pub(super) fn handled_without_lint(reason: &str) -> bool {
+    reason.starts_with(NO_LINT_RULES_SKIP_PREFIX) || reason.starts_with(FILTERED_LINT_SKIP)
 }
 
 /// The degraded tools of a run, one entry per `(tool, language)`, ordered by tool then language.
