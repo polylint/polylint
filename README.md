@@ -511,6 +511,14 @@ poly hooks install   # wires lint/format/cargo checks into git; they run on ever
 cargo test --workspace --no-fail-fast
 ```
 
+For an offline source build, prewarm Cargo's cache and stage the `parser-sources-<version>.tar.zst`
+archive and its `.sha256` sidecar from the [language-pack release](https://github.com/xberg-io/tree-sitter-language-pack/releases)
+matching `Cargo.lock`. Keep both files together and point `TSLP_SOURCE_BUNDLE_URL` at the archive's
+absolute `file://` URL. The build verifies the checksum and embeds the structural queries from the
+archive. Use this environment override only when the build resolves a single language-pack version.
+Set `CARGO_NET_OFFLINE=true` and leave `TSLP_OFFLINE` unset so the build reads the staged bundle.
+To disable downloads when running the resulting binary, use `POLY_OFFLINE=1` or `--offline`.
+
 For anything touching the runner, an engine, or the rule pack, also run the hardening harness. poly's
 own fixtures are small and chosen to exercise a known path; the harness runs poly over real
 third-party trees and checks the things fixtures cannot — that no file errored, that formatting
