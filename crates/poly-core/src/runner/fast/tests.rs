@@ -66,6 +66,25 @@ const BASE: Stub = Stub {
 };
 
 #[test]
+fn an_absent_selected_native_tool_does_not_inherit_the_removed_engines_exemption() {
+    let file = DiscoveredFile {
+        path: "run.sh".into(),
+        language: Language::Shell,
+        config_id: 0,
+    };
+    let mut engine = engine_plan(BASE, &toml::Table::new());
+    engine.engine = Box::new(crate::engines::native_tool::NativeToolEngine::shell_lint());
+    engine.provides_language_lint = false;
+    let plan = RunPlan::serving(0, Language::Shell, vec![engine]).withdrawn(0, Language::Shell, Withdrawal::Only);
+    assert_eq!(lint_skip_reason(&plan, &file, &[]), Some(Withdrawal::Only.reason()));
+
+    let plan = plan.missing_tool(0, Language::Shell, "shellcheck");
+    let reason = lint_skip_reason(&plan, &file, &[]).expect("the selected tool did not run");
+    assert_eq!(reason, SkippedFile::no_lint_rules_reason(&Language::Shell));
+    assert!(!crate::is_withdrawal_reason(&reason));
+}
+
+#[test]
 fn an_engine_version_bump_changes_the_key() {
     let args = toml::Table::new();
     assert_eq!(key(BASE, &args), key(BASE, &args));

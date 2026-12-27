@@ -662,6 +662,9 @@ pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_li
         return None;
     }
     (!provides_language_lint(engine_plans) && !externally_linted.contains(&f.language)).then(|| match withdrawal {
+        Some(Withdrawal::Only) if !plan.missing_tools(f.config_id, &f.language).is_empty() => {
+            SkippedFile::no_lint_rules_reason(&f.language)
+        }
         Some(Withdrawal::Skip) if !engine_plans.is_empty() => {
             if quality_models(engine_plans, &f.language) {
                 format!("{FILTERED_LINT_SKIP} {QUALITY_ONLY_SKIP_SUFFIX}")
