@@ -220,6 +220,46 @@ fn only_pylint_denies_skips_when_the_catalog_binary_is_missing() {
 }
 
 #[test]
+fn a_missing_catalog_alias_reports_the_binary_name() {
+    let repo = repo(&[
+        ("main.php", "<?php\n$value = 1;\n"),
+        (
+            "poly.toml",
+            "[tools.easy-coding-standard]\nenabled = true\nargs = ['check', '$PATH', '--no-interaction']\n",
+        ),
+    ]);
+    let output = repo.without_tools(&[
+        "lint",
+        "--workspace",
+        "never",
+        "--offline",
+        "--trust",
+        "--only",
+        "easy-coding-standard",
+        "--deny-skips",
+        "--format",
+        "json",
+        "main.php",
+    ]);
+    let json = document(&output);
+    assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+    assert_eq!(json["summary"]["checked"], 0, "{json}");
+    assert_eq!(json["summary"]["skipped"], 1, "{json}");
+    assert_eq!(output.status.code(), Some(2), "{json}");
+    assert_eq!(
+        json["degraded"],
+        serde_json::json!([{
+            "tool": "ecs",
+            "language": "php",
+            "reason": "not found on PATH",
+            "kind": "missing_native_tool",
+            "files": ["main.php"],
+        }]),
+        "{json}"
+    );
+}
+
+#[test]
 fn a_missing_catalog_tool_only_degrades_files_it_would_check() {
     let repo = repo(&[
         ("checked.py", "value = 1\n"),
