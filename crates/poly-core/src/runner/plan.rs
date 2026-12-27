@@ -65,6 +65,8 @@ type MissingToolMap = FxHashMap<(usize, Language), Vec<&'static str>>;
 pub(super) struct RunPlan {
     plans: PlanMap,
     withdrawn: WithdrawnMap,
+    /// The caller asked to check only named engines, independently of any coverage they withdrew.
+    selected_only: bool,
     missing_tools: MissingToolMap,
     /// The `(config, language)` pairs whose every engine that would have covered them needs a real
     /// filesystem path, so a run over an in-memory tree has nothing left to run (ADR 0102).
@@ -101,6 +103,11 @@ impl RunPlan {
         self.withdrawn.get(&(config_id, language.clone()))
     }
 
+    /// Whether this run checks just the named engines.
+    pub(super) fn selected_only(&self) -> bool {
+        self.selected_only
+    }
+
     /// Whether every engine that would have covered this pair needs a real filesystem path, so a
     /// run over an in-memory tree has nothing left that can check it (ADR 0102).
     pub(super) fn fs_withdrawn(&self, config_id: usize, language: &Language) -> bool {
@@ -128,35 +135,7 @@ impl RunPlan {
 }
 
 #[cfg(test)]
-impl RunPlan {
-    /// A plan serving one `(config, language)` pair with `engines`, for tests
-    /// that need to drive the pipeline with an engine of their own.
-    pub(super) fn serving(config_id: usize, language: Language, engines: Vec<EnginePlan>) -> Self {
-        let mut plans = PlanMap::default();
-        plans.insert((config_id, language), engines);
-        Self {
-            plans,
-            withdrawn: WithdrawnMap::default(),
-            missing_tools: MissingToolMap::default(),
-            fs_withdrawn: FxHashSet::default(),
-            components: ComponentsReport::default(),
-            resolved: ResolvedComponents::default(),
-        }
-    }
-
-    /// Record `withdrawal` as what narrowed the pair's plan, as planning does for `--only`.
-    pub(super) fn withdrawn(mut self, config_id: usize, language: Language, withdrawal: Withdrawal) -> Self {
-        self.withdrawn.insert((config_id, language), withdrawal);
-        self
-    }
-
-    /// Record `tool` as wanted and absent for the pair, as planning does for a native tool the
-    /// host lacks.
-    pub(super) fn missing_tool(mut self, config_id: usize, language: Language, tool: &'static str) -> Self {
-        self.missing_tools.entry((config_id, language)).or_default().push(tool);
-        self
-    }
-}
+mod testing;
 
 /// One engine paired with its resolved config and once-serialised cache args.
 ///
@@ -969,6 +948,7 @@ pub(super) fn plan_by_config_language(
     Ok(RunPlan {
         plans,
         withdrawn,
+        selected_only: !selection.only().is_empty(),
         missing_tools,
         fs_withdrawn,
         components: resolved.report().clone(),

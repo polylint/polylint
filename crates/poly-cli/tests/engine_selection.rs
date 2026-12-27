@@ -255,3 +255,57 @@ fn a_file_the_selected_engine_ran_on_is_counted_as_checked() {
     assert_eq!(document["summary"]["checked"], 1, "{document}");
     assert_eq!(document["summary"]["skipped"], 0, "{document}");
 }
+
+#[test]
+fn only_quality_counts_files_with_a_reported_finding() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("poly.toml"), "[engines.quality]\nfile_too_long_lines = 2\n").expect("write config");
+    std::fs::write(root.join("app.py"), "def total():\n    a = 1\n    return a\n").expect("write Python fixture");
+    let output = poly(
+        root,
+        &[
+            "lint",
+            "--workspace",
+            "never",
+            "--offline",
+            "--no-cache",
+            "--only",
+            "quality",
+            "--deny-skips",
+            "--format",
+            "json",
+            "app.py",
+        ],
+    );
+    let document = summary(&output);
+    let diagnostics = document["results"][0]["diagnostics"].as_array().expect("diagnostics");
+    assert!(
+        diagnostics.iter().any(|entry| entry["code"] == "file-too-long"),
+        "quality must run and report its finding: {document}"
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", combined(&output));
+    assert_eq!(document["summary"]["checked"], 1, "{document}");
+    assert_eq!(document["summary"]["skipped"], 0, "{document}");
+}
+
+#[cfg(feature = "all-engines")]
+#[test]
+fn only_quality_counts_c_without_upgrading_default_lint_coverage() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("a.c"), "int main(void) { return 0; }\n").expect("write C fixture");
+    let lint = ["lint", "--workspace", "never", "--no-cache", "--format", "json"];
+    let default = summary(&poly(root, &[lint.as_slice(), &["a.c"]].concat()));
+    assert_eq!(default["summary"]["checked"], 0, "{default}");
+    assert_eq!(default["summary"]["skipped"], 1, "{default}");
+
+    let output = poly(
+        root,
+        &[lint.as_slice(), &["--only", "quality", "--deny-skips", "a.c"]].concat(),
+    );
+    let selected = summary(&output);
+    assert_eq!(output.status.code(), Some(0), "{}", combined(&output));
+    assert_eq!(selected["summary"]["checked"], 1, "{selected}");
+    assert_eq!(selected["summary"]["skipped"], 0, "{selected}");
+}
