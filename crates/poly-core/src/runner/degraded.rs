@@ -80,7 +80,15 @@ pub(super) fn degraded_tools(
         if tools.is_empty() || unhandled.contains(file.path.as_path()) {
             continue;
         }
+        let engines = plan.engines(file.config_id, &file.language);
         for &tool in tools {
+            if engines
+                .iter()
+                .find(|entry| entry.engine.name() == tool)
+                .is_some_and(|entry| !entry.engine.missing_tool_applies_to(&file.path))
+            {
+                continue;
+            }
             groups
                 .entry((tool, file.language.id()))
                 .or_insert_with(|| (&file.language, Vec::new()))

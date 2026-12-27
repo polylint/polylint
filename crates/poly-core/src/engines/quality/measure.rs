@@ -80,14 +80,15 @@ pub fn measure_version() -> String {
 /// lint rules decide what is reported, not what is measured.
 pub fn measure(src: &SourceFile, settings: &Settings) -> Measured {
     let lines = metrics::count_lines(&src.content);
-    let grammar = grammar_name(src).filter(|grammar| definitions::has_query(grammar) || kinds::has_table(grammar));
-    let symbols = grammar
-        .filter(|_| settings.allows_parse(src.content.len()))
-        .and_then(|grammar| {
-            with_parsed(&grammar, src, |root, table| {
-                symbols(&grammar, root, table, &src.content)
-            })
-        });
+    let grammar = grammar_name(&src.path, &src.language);
+    let symbols = (settings.allows_parse(src.content.len())
+        && (definitions::has_query(&grammar) || kinds::has_table(&grammar)))
+    .then(|| {
+        with_parsed(&grammar, src, |root, table| {
+            symbols(&grammar, root, table, &src.content)
+        })
+    })
+    .flatten();
     Measured { lines, symbols }
 }
 

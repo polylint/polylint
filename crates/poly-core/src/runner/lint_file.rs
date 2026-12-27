@@ -109,7 +109,7 @@ pub(super) fn lint_one<'f>(
         ControlFlow::Break(result) => return Ok(result),
         ControlFlow::Continue(original) => original,
     };
-    let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted);
+    let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted, original.len());
     let engine_plans = ctx.plan.engines(f.config_id, &f.language);
     // One hash: reusing recorded segments and recording the verdict both key on the digest.
     let probed = probe
@@ -201,7 +201,12 @@ fn probe_cache<'f>(
                     f,
                     diagnostics,
                     suppressed,
-                    lint_skip_reason(ctx.plan, f, ctx.externally_linted),
+                    lint_skip_reason(
+                        ctx.plan,
+                        f,
+                        ctx.externally_linted,
+                        usize::try_from(record.size).unwrap_or(usize::MAX),
+                    ),
                 ));
             }
             ControlFlow::Continue(fast.probe(f))

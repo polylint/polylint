@@ -163,6 +163,20 @@ pub enum DefKind {
 /// matched nothing productive (still a fallback signal — see the zero-match
 /// guard in the module docs, applied by the caller).
 pub fn collect(grammar: &str, root: Node, source: &[u8]) -> Option<Vec<Definition>> {
+    with_query(grammar, |cursor, query| run(grammar, query, cursor, root, source))
+}
+
+pub(super) fn query_captures(grammar: &str, kind: DefKind) -> bool {
+    with_query(grammar, |_, query| {
+        query
+            .capture_names()
+            .iter()
+            .any(|name| classify_capture(name) == Some(kind))
+    })
+    .unwrap_or(false)
+}
+
+fn with_query<R>(grammar: &str, use_query: impl FnOnce(&mut QueryCursor, &Query) -> R) -> Option<R> {
     QUERY_STATE.with(|cell| {
         let mut pool = cell.borrow_mut();
         if !pool.contains_key(grammar) {
@@ -173,7 +187,7 @@ pub fn collect(grammar: &str, root: Node, source: &[u8]) -> Option<Vec<Definitio
             pool.insert(grammar.to_owned(), compiled);
         }
         let (cursor, query) = pool.get_mut(grammar)?.as_mut()?;
-        Some(run(grammar, query, cursor, root, source))
+        Some(use_query(cursor, query))
     })
 }
 
@@ -309,6 +323,7 @@ fn fix_span(grammar: &str, node: Node) -> Span {
 /// with `parameters` (values).
 const PARAM_LIST_KINDS: &[&str] = &[
     "parameters",
+    "function_parameters",
     "formal_parameters",
     "parameter_list",
     "method_parameters",

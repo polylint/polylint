@@ -81,6 +81,10 @@ pub const ENGINE_METHODS: &[(&str, Coverage)] = &[
         ),
     ),
     (
+        "missing_tool_applies_to",
+        Coverage::HostSide("the host catalog tool's file filter limits missing binary reports"),
+    ),
+    (
         "batching",
         Coverage::HostSide("facet accessor; a component engine exposes every facet and serves its methods"),
     ),

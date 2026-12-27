@@ -279,12 +279,16 @@ fn zero_parse_limit_means_unlimited() {
 fn grammar_without_a_rule_model_is_not_parsed_unless_a_generic_rule_needs_it() {
     use super::{needs_parse_tree, settings::Settings};
     let default = Settings::from_config(&cfg(toml::Table::new()));
-    assert!(needs_parse_tree("python", &default));
-    assert!(!needs_parse_tree("xml", &default));
+    assert!(needs_parse_tree("python", &Language::Python, &default));
+    assert!(!needs_parse_tree("xml", &Language::Xml, &default));
 
     let mut options = toml::Table::new();
     options.insert("magic_number".to_owned(), toml::Value::Boolean(true));
-    assert!(needs_parse_tree("xml", &Settings::from_config(&cfg(options))));
+    assert!(needs_parse_tree(
+        "xml",
+        &Language::Xml,
+        &Settings::from_config(&cfg(options))
+    ));
 }
 
 const DEEP_OPERANDS: usize = 200_000;
@@ -421,6 +425,29 @@ fn go_function_and_parameter_findings_carry_measured_values() {
         .unwrap();
     assert_measured(finding(&diags, "function-too-long"), "6", "3", "lines", Some("wide"));
     assert_measured(finding(&diags, "too-many-parameters"), "4", "2", "params", Some("wide"));
+}
+
+#[test]
+fn gleam_parameter_findings_cover_regular_and_external_functions() {
+    let source = "pub fn regular(a: Int, b: Int, c: Int) -> Int { a + b + c }\n\n@external(erlang, \"fixture\", \"native\")\npub fn native(a: Int, b: Int, c: Int) -> Int\n";
+    let tree = parse("gleam", source);
+    assert!(!tree.root_node().has_error(), "{}", tree.root_node().to_sexp());
+    let file = src("f.gleam", Language::Gleam, source);
+    let diags = QualityEngine
+        .lint(&file, &with_option("too_many_parameters_count", 2))
+        .unwrap();
+    assert_eq!(codes(&diags), ["too-many-parameters", "too-many-parameters"]);
+    for symbol in ["regular", "native"] {
+        let diag = diags
+            .iter()
+            .find(|diag| diag.metadata.get("symbol").is_some_and(|name| name == symbol))
+            .expect(symbol);
+        assert_measured(diag, "3", "2", "params", Some(symbol));
+    }
+    let diags = QualityEngine
+        .lint(&file, &with_option("too_many_parameters_count", 3))
+        .unwrap();
+    assert!(diags.is_empty(), "{diags:?}");
 }
 
 #[test]
