@@ -309,3 +309,51 @@ fn only_quality_counts_c_without_upgrading_default_lint_coverage() {
     assert_eq!(selected["summary"]["checked"], 1, "{selected}");
     assert_eq!(selected["summary"]["skipped"], 0, "{selected}");
 }
+
+#[test]
+fn only_quality_denies_skips_when_no_rule_can_check_the_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(
+        root.join("poly.toml"),
+        "[engines.quality]\nmax_parse_bytes = 16\nfile_too_long = false\nlazy_ignore = false\nuncollected_test_file = false\n",
+    )
+    .expect("write config");
+    std::fs::write(root.join("large.c"), "int main(void) { return 0; }\n").expect("write C fixture");
+    // The index only trusts a recorded stat after the fixture's mtime and ctime age past its racy window.
+    std::thread::sleep(std::time::Duration::from_millis(2_300));
+
+    let args = [
+        "lint",
+        "--workspace",
+        "never",
+        "--offline",
+        "--only",
+        "quality",
+        "--deny-skips",
+        "--format",
+        "json",
+        "large.c",
+    ];
+    for pass in ["cold", "cached"] {
+        let output = Command::new(POLY)
+            .args(args)
+            .current_dir(root)
+            .env("POLY_CACHE_HOME", root.join("cache"))
+            .env("RUST_LOG", "poly_core=debug")
+            .output()
+            .expect("run poly");
+        let document = summary(&output);
+        assert_eq!(document["summary"]["checked"], 0, "{pass}: {document}");
+        assert_eq!(document["summary"]["skipped"], 1, "{pass}: {document}");
+        assert_eq!(output.status.code(), Some(2), "{pass}: {}", combined(&output));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let hits = if pass == "cached" { "stat_hits=1" } else { "stat_hits=0" };
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.contains("stat index resolution") && line.contains(hits)),
+            "{pass}: {stderr}"
+        );
+    }
+}

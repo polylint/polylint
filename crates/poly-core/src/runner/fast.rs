@@ -86,6 +86,7 @@ struct Slot<'a> {
     scope: PlanKey,
     engines: &'a [EnginePlan],
     bases: Vec<PlanKey>,
+    explicit_quality: bool,
     /// Per engine, whether its key folds in [`Engine::lint_cache_salt`](crate::engine::Engine::lint_cache_salt):
     /// a lint run of an engine that declares the hook.
     salted: Vec<bool>,
@@ -163,6 +164,8 @@ pub(super) struct Probe<'a> {
 /// A record that answers for a file, and where each planned engine's segment sits in it.
 pub(super) struct Hit<'a> {
     record: Cow<'a, Record>,
+    /// Current size, even if a content hit had to vouch for a record with an untrusted stat.
+    pub(super) size: u64,
     /// Per planned engine, the index of its segment, when the record was written by another plan
     /// (a narrowed run's record holding the full run's segments, or the reverse); `None` when the
     /// record's own plan was this one, so its leading segments are this plan's in order.
@@ -208,9 +211,7 @@ impl Resolution<'_> {
     /// stat as the fallback.
     pub(super) fn size(&self) -> Option<u64> {
         match self {
-            // An untrusted stat records no size: a record written without a stat
-            // identity would otherwise claim `u64::MAX` bytes and sort first.
-            Self::Hit(hit) => (hit.stat != FileStat::UNTRUSTED).then(|| hit.stat.size()),
+            Self::Hit(hit) => Some(hit.size),
             Self::Miss(probe) => Some(probe.size()),
             Self::Unavailable => None,
         }
@@ -256,6 +257,9 @@ impl<'a> FastPath<'a> {
                         .iter()
                         .map(|engine| base_key(namespace, language, engine))
                         .collect(),
+                    explicit_quality: namespace == Namespace::Lint
+                        && plan.selected_only()
+                        && engines.iter().any(|entry| entry.engine.name() == "quality"),
                     salted: engines.iter().map(|engine| salted(namespace, engine)).collect(),
                 },
             );
@@ -281,7 +285,7 @@ impl<'a> FastPath<'a> {
     ///
     /// The one place a key is made: the index lookup and the record the per-file
     /// path writes both take their keys from here, so they cannot disagree.
-    fn engine_keys(slot: &Slot<'_>, file: &DiscoveredFile, content: &FileContent, out: &mut Vec<PlanKey>) {
+    fn engine_keys(slot: &Slot<'_>, file: &DiscoveredFile, size: u64, content: &FileContent, out: &mut Vec<PlanKey>) {
         out.clear();
         out.extend(
             slot.bases
@@ -292,6 +296,14 @@ impl<'a> FastPath<'a> {
                     let key = match engine.engine.file_context(&file.path, &engine.config) {
                         Some(context) => base.extended([context.as_str()]),
                         None => *base,
+                    };
+                    let key = if slot.explicit_quality && engine.engine.name() == "quality" {
+                        match quality_cache_scope(engine, file, usize::try_from(size).unwrap_or(usize::MAX)) {
+                            Some(scope) => key.extended([scope]),
+                            None => key,
+                        }
+                    } else {
+                        key
                     };
                     if !salted {
                         return key;
@@ -309,7 +321,7 @@ impl<'a> FastPath<'a> {
         let stat = self.local.file_stat(&file.path).ok()?;
         let slot = self.slot(file)?;
         let mut keys = Vec::with_capacity(slot.bases.len());
-        Self::engine_keys(slot, file, &FileContent::new(file), &mut keys);
+        Self::engine_keys(slot, file, stat.size(), &FileContent::new(file), &mut keys);
         let path = self.local.path_key(&file.path);
         let prior = self.index.get(&path);
         Some(Probe {
@@ -364,7 +376,7 @@ impl<'a> FastPath<'a> {
         let prior = raw.as_ref().filter(|record| record.answers(&slot.scope));
         let content = FileContent::new(file);
         let vouched = KEY_SCRATCH.with_borrow_mut(|keys| {
-            Self::engine_keys(slot, file, &content, keys);
+            Self::engine_keys(slot, file, stat.size(), &content, keys);
             self.vouched_for(&content, path, &stat, prior, keys)
                 .ok_or_else(|| keys.clone())
         });
@@ -417,6 +429,7 @@ impl<'a> FastPath<'a> {
         };
         let hit = Hit {
             record: prior?.clone(),
+            size: stat.size(),
             order,
             planned: keys.len(),
         };
@@ -622,7 +635,12 @@ pub(super) fn flush_stat_indexes(cache: &dyn CacheStore) {
 
 /// Why a file that was read and found clean still does not count as linted, if
 /// it does not.
-pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_linted: &[Language]) -> Option<String> {
+pub(super) fn lint_skip_reason(
+    plan: &RunPlan,
+    f: &DiscoveredFile,
+    externally_linted: &[Language],
+    size: usize,
+) -> Option<String> {
     let engine_plans = plan.engines(f.config_id, &f.language);
     // A run over an in-memory tree planned no engine that can read a path only it holds. Say so
     // before "no lint rules": poly does have rules for the language, it just cannot reach a path
@@ -651,20 +669,29 @@ pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_li
     if let Some(Withdrawal::ComponentMissing(reason)) = withdrawal {
         return Some(reason.clone());
     }
-    // Quality may be the only scheduled engine without withdrawing any language lint. Self-managed
-    // tools stay in plans even when disabled or absent, so their normal coverage answer still applies.
-    let withdrew_lint = matches!(withdrawal, Some(Withdrawal::Only));
-    if plan.selected_only()
-        && engine_plans
-            .iter()
-            .any(|entry| !entry.engine.self_manages_enabled() && (withdrew_lint || entry.engine.name() == "quality"))
-    {
+    if provides_language_lint(engine_plans) || externally_linted.contains(&f.language) {
         return None;
     }
-    (!provides_language_lint(engine_plans) && !externally_linted.contains(&f.language)).then(|| match withdrawal {
-        Some(Withdrawal::Only) if !plan.missing_tools(f.config_id, &f.language).is_empty() => {
-            SkippedFile::no_lint_rules_reason(&f.language)
+    let missing_tools = plan.missing_tools(f.config_id, &f.language);
+    if plan.selected_only() {
+        let quality = engine_plans.iter().find(|entry| entry.engine.name() == "quality");
+        let withdrew_lint = matches!(withdrawal, Some(Withdrawal::Only));
+        if quality.is_some_and(|entry| quality_checks_file(entry, f, size))
+            || (withdrew_lint
+                && engine_plans.iter().any(|entry| {
+                    entry.engine.name() != "quality"
+                        && !entry.engine.self_manages_enabled()
+                        && !missing_tools.contains(&entry.engine.name())
+                }))
+        {
+            return None;
         }
+        if quality.is_some() {
+            return Some(SkippedFile::no_lint_rules_reason(&f.language));
+        }
+    }
+    Some(match withdrawal {
+        Some(Withdrawal::Only) if !missing_tools.is_empty() => SkippedFile::no_lint_rules_reason(&f.language),
         Some(Withdrawal::Skip) if !engine_plans.is_empty() => {
             if quality_models(engine_plans, &f.language) {
                 format!("{FILTERED_LINT_SKIP} {QUALITY_ONLY_SKIP_SUFFIX}")
@@ -676,6 +703,34 @@ pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_li
         None if quality_models(engine_plans, &f.language) => SkippedFile::quality_only_reason(&f.language),
         None => SkippedFile::no_lint_rules_reason(&f.language),
     })
+}
+
+#[cfg(feature = "engine-quality")]
+fn quality_checks_file(entry: &EnginePlan, file: &DiscoveredFile, size: usize) -> bool {
+    let coverage = crate::engines::quality::file_coverage(&file.path, &file.language, size, &entry.config);
+    coverage.text_or_path || coverage.structural
+}
+
+#[cfg(not(feature = "engine-quality"))]
+fn quality_checks_file(_entry: &EnginePlan, _file: &DiscoveredFile, _size: usize) -> bool {
+    false
+}
+
+/// A grammar installed after a no-op must never turn that old cache segment into a real check.
+/// Ordinary lint retains its advisory quality accounting and its existing cache scope.
+#[cfg(feature = "engine-quality")]
+fn quality_cache_scope(entry: &EnginePlan, file: &DiscoveredFile, size: usize) -> Option<&'static str> {
+    let coverage = crate::engines::quality::file_coverage(&file.path, &file.language, size, &entry.config);
+    Some(if coverage.structural {
+        "selected-quality-structural"
+    } else {
+        "selected-quality-no-structure"
+    })
+}
+
+#[cfg(not(feature = "engine-quality"))]
+fn quality_cache_scope(_entry: &EnginePlan, _file: &DiscoveredFile, _size: usize) -> Option<&'static str> {
+    None
 }
 
 /// Whether the `quality` tier ran a structural model over `language` in this plan, so an

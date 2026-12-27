@@ -12,7 +12,7 @@
 //! the facet, the accessor's `None` replaces the default method call it had before, one call for
 //! one call.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::{
     BatchSupport, Diagnostic, Engine, FormatOutput, ProjectInputs, ProjectReport, ProjectRequest, Severity, SourceFile,
@@ -212,6 +212,11 @@ pub trait PlanPolicy: Engine {
         None
     }
 
+    /// Whether a path belongs in the report for the missing tool already identified during planning.
+    fn missing_tool_applies_to(&self, _path: &Path) -> bool {
+        true
+    }
+
     /// Whether this backend reads [`ENABLED_OPTION_KEY`](super::ENABLED_OPTION_KEY) itself and
     /// degrades gracefully when it is `false`, rather than expecting the runner to drop it from
     /// the plan.
@@ -397,6 +402,12 @@ impl dyn Engine + '_ {
     /// [`PlanPolicy::missing_tool`], or `None` for an engine without the facet.
     pub fn missing_tool(&self, language: &Language, cfg: &EngineConfig) -> Option<&'static str> {
         self.plan_policy().and_then(|facet| facet.missing_tool(language, cfg))
+    }
+
+    /// [`PlanPolicy::missing_tool_applies_to`], or `true` for an engine without the facet.
+    pub fn missing_tool_applies_to(&self, path: &Path) -> bool {
+        self.plan_policy()
+            .is_none_or(|facet| facet.missing_tool_applies_to(path))
     }
 
     /// [`PlanPolicy::self_manages_enabled`], or `false` for an engine without the facet.

@@ -516,7 +516,12 @@ archive and its `.sha256` sidecar from the [language-pack release](https://githu
 matching `Cargo.lock`. Keep both files together and point `TSLP_SOURCE_BUNDLE_URL` at the archive's
 absolute `file://` URL. The build verifies the checksum and embeds the structural queries from the
 archive. Use this environment override only when the build resolves a single language-pack version.
-Set `CARGO_NET_OFFLINE=true` and leave `TSLP_OFFLINE` unset so the build reads the staged bundle.
+Leave `TSLP_OFFLINE` unset so the build reads the staged bundle, then build with the locked dependencies.
+
+```sh
+CARGO_NET_OFFLINE=true cargo build --locked -p poly-cli
+```
+
 To disable downloads when running the resulting binary, use `POLY_OFFLINE=1` or `--offline`.
 
 For anything touching the runner, an engine, or the rule pack, also run the hardening harness. poly's
