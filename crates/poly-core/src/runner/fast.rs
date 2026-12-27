@@ -651,8 +651,14 @@ pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_li
     if let Some(Withdrawal::ComponentMissing(reason)) = withdrawal {
         return Some(reason.clone());
     }
-    // An explicit `--only` asks whether the named engines ran, even if they only measure quality.
-    if matches!(withdrawal, Some(Withdrawal::Only)) && !engine_plans.is_empty() {
+    // Quality may be the only scheduled engine without withdrawing any language lint. Self-managed
+    // tools stay in plans even when disabled or absent, so their normal coverage answer still applies.
+    let withdrew_lint = matches!(withdrawal, Some(Withdrawal::Only));
+    if plan.selected_only()
+        && engine_plans
+            .iter()
+            .any(|entry| !entry.engine.self_manages_enabled() && (withdrew_lint || entry.engine.name() == "quality"))
+    {
         return None;
     }
     (!provides_language_lint(engine_plans) && !externally_linted.contains(&f.language)).then(|| match withdrawal {

@@ -141,6 +141,34 @@ fn a_missing_shellcheck_names_the_shell_files_linted_without_it() {
     );
 }
 
+#[test]
+fn only_shellcheck_does_not_count_disabled_or_missing_tools() {
+    for (enabled, degraded) in [(false, false), (true, true)] {
+        let config = format!("[lint.shell.shellcheck]\nenabled = {enabled}\n");
+        let repo = repo(&[("run.sh", "#!/bin/sh\necho \"$1\"\n"), ("poly.toml", &config)]);
+        for pass in ["first", "cached"] {
+            let output = repo.without_tools(&[
+                "lint",
+                "--workspace",
+                "never",
+                "--only",
+                "shellcheck",
+                "--format",
+                "json",
+                "run.sh",
+            ]);
+            let json = document(&output);
+            assert_eq!(json["summary"]["checked"], 0, "{pass}, {enabled}: {json}");
+            assert_eq!(json["summary"]["skipped"], 1, "{pass}, {enabled}: {json}");
+            assert_eq!(
+                json["degraded"][0]["tool"] == "shellcheck",
+                degraded,
+                "{pass}, {enabled}: {json}"
+            );
+        }
+    }
+}
+
 /// `--skip` removing shell's only other linter skips the script, which still went without shellcheck.
 #[test]
 fn a_skip_withdrawn_shell_file_still_names_the_missing_shellcheck() {

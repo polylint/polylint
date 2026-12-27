@@ -14,6 +14,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   trusted. Downloads are now verified against the operating system's trust store (on Linux, `SSL_CERT_FILE` and
   `SSL_CERT_DIR` are honoured; on macOS and Windows, add the CA to the system store). A Linux image without CA
   certificates now needs them installed to download components (ADR 0117).
+- `poly lint --only quality` counts files the quality engine checks, including files with no regular
+  language linter in the plan. These files no longer consume the skip budget of an explicit quality run.
 
 ## [0.40.1] - 2026-12-25
 
