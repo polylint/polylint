@@ -681,7 +681,7 @@ pub(super) fn lint_skip_reason(
                 && engine_plans.iter().any(|entry| {
                     entry.engine.name() != "quality"
                         && !entry.engine.self_manages_enabled()
-                        && !missing_tools.contains(&entry.engine.name())
+                        && !missing_tools.iter().any(|tool| tool.engine_name == entry.engine.name())
                 }))
         {
             return None;

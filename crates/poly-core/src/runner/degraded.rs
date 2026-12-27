@@ -81,16 +81,16 @@ pub(super) fn degraded_tools(
             continue;
         }
         let engines = plan.engines(file.config_id, &file.language);
-        for &tool in tools {
+        for tool in tools {
             if engines
                 .iter()
-                .find(|entry| entry.engine.name() == tool)
+                .find(|entry| entry.engine.name() == tool.engine_name)
                 .is_some_and(|entry| !entry.engine.missing_tool_applies_to(&file.path))
             {
                 continue;
             }
             groups
-                .entry((tool, file.language.id()))
+                .entry((tool.tool_name, file.language.id()))
                 .or_insert_with(|| (&file.language, Vec::new()))
                 .1
                 .push(file.path.clone());
@@ -100,6 +100,7 @@ pub(super) fn degraded_tools(
         .into_iter()
         .map(|((tool, _), (language, mut files))| {
             files.sort();
+            files.dedup();
             DegradedTool::new(tool, language.clone(), MISSING_TOOL_REASON, files)
         })
         .collect()

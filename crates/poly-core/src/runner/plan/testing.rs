@@ -1,6 +1,6 @@
 use super::{
-    ComponentsReport, EnginePlan, FxHashSet, Language, MissingToolMap, PlanMap, ResolvedComponents, RunPlan,
-    Withdrawal, WithdrawnMap,
+    ComponentsReport, EnginePlan, FxHashSet, Language, MissingTool, MissingToolMap, PlanMap, ResolvedComponents,
+    RunPlan, Withdrawal, WithdrawnMap,
 };
 
 impl RunPlan {
@@ -28,7 +28,13 @@ impl RunPlan {
 
     /// Record a native tool that is wanted for the pair and absent from the host.
     pub(in crate::runner) fn missing_tool(mut self, config_id: usize, language: Language, tool: &'static str) -> Self {
-        self.missing_tools.entry((config_id, language)).or_default().push(tool);
+        self.missing_tools
+            .entry((config_id, language))
+            .or_default()
+            .push(MissingTool {
+                engine_name: tool,
+                tool_name: tool,
+            });
         self
     }
 }

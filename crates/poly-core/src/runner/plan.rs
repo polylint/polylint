@@ -52,9 +52,13 @@ pub(super) type WithdrawnMap = FxHashMap<(usize, Language), Withdrawal>;
 /// The `(config, language)` pairs whose plan holds a native tool that is wanted and absent, and
 /// which tools ([`PlanPolicy::missing_tool`](crate::engine::PlanPolicy::missing_tool)).
 ///
-/// Answered once per plan, beside it rather than on each [`EnginePlan`]: the per-file loop never
-/// asks, only the report does, and only for pairs where a tool is missing.
-type MissingToolMap = FxHashMap<(usize, Language), Vec<&'static str>>;
+/// Probed once per plan. Keep the engine identity for path applicability and coverage accounting.
+type MissingToolMap = FxHashMap<(usize, Language), Vec<MissingTool>>;
+
+pub(super) struct MissingTool {
+    pub(super) engine_name: &'static str,
+    pub(super) tool_name: &'static str,
+}
 
 /// A run's engine plans, and why any `(config, language)` pair has none.
 ///
@@ -115,7 +119,7 @@ impl RunPlan {
     }
 
     /// The wanted native tools this pair's plan found absent, or an empty slice when none.
-    pub(super) fn missing_tools(&self, config_id: usize, language: &Language) -> &[&'static str] {
+    pub(super) fn missing_tools(&self, config_id: usize, language: &Language) -> &[MissingTool] {
         self.missing_tools
             .get(&(config_id, language.clone()))
             .map_or(&[], Vec::as_slice)
@@ -936,9 +940,14 @@ pub(super) fn plan_by_config_language(
         if let Some(withdrawal) = withdrawal {
             withdrawn.insert(key.clone(), withdrawal);
         }
-        let missing: Vec<&'static str> = plan
+        let missing: Vec<MissingTool> = plan
             .iter()
-            .filter_map(|engine| engine.engine.missing_tool(&f.language, &engine.config))
+            .filter_map(|entry| {
+                Some(MissingTool {
+                    engine_name: entry.engine.name(),
+                    tool_name: entry.engine.missing_tool(&f.language, &entry.config)?,
+                })
+            })
             .collect();
         if !missing.is_empty() {
             missing_tools.insert(key.clone(), missing);
