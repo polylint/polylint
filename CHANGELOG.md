@@ -11,6 +11,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 - `poly lint --only quality` counts files the quality engine checks, including files with no regular
   language linter in the plan. These files no longer consume the skip budget of an explicit quality run.
+- A selected native linter that is absent still consumes the skip budget when no remaining engine checks the file.
 
 ## [0.40.1] - 2026-12-25
 
