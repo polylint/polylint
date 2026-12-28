@@ -111,8 +111,8 @@ pub(crate) const INVALID_UTF8_PREFIX: &str = "file is not valid UTF-8";
 /// Reason recorded when a routed text file cannot be decoded for linting.
 const INVALID_UTF8_SKIP: &str = "file is not valid UTF-8; text linting was skipped";
 
-/// Lint all discovered files under `paths`. Returns one [`LintResult`] per file
-/// that still has at least one diagnostic. When `fix` is true, each file's
+/// Lint all discovered files under `paths`. Returns a [`LintResult`] for files
+/// with diagnostics, fixes or requested engine evidence. When `fix` is true, each file's
 /// available autofixes are applied in place (re-linting until stable) before
 /// the remaining, unfixable diagnostics are reported.
 pub fn lint(
@@ -481,9 +481,7 @@ fn assemble_lint_run(
             })
         })
         .collect();
-    // Taken here for the same reason `skipped` is: a file whose every finding
-    // was suppressed has nothing left to report and is dropped by the filter
-    // below, which is exactly the file whose suppressions a reader most needs.
+    // Collect suppressions before trimming empty file results so hidden findings stay visible.
     let mut suppressed: Vec<SuppressedDiagnostic> = linted
         .iter()
         .flat_map(|result| result.suppressed.iter().cloned())
@@ -493,13 +491,15 @@ fn assemble_lint_run(
             .iter_mut()
             .for_each(SuppressedDiagnostic::summarize_default_exclusion);
     }
-    // A fully fixed file has no diagnostics left, but dropping it here is
-    // what made `--fix` silent about the files it rewrote: keep it so the
-    // summary — and the JSON payload — can report the fixes.
+    // Keep fixes and requested engine evidence even when no diagnostics remain.
     let (config_fingerprints, config_index) = config_fingerprints(env.configs, env.opts);
     let results: Vec<LintResult> = linted
         .into_iter()
-        .filter(|r| !r.diagnostics.is_empty() || r.fixed > 0)
+        .filter(|r| {
+            !r.diagnostics.is_empty()
+                || r.fixed > 0
+                || (r.skipped.is_none() && r.debug.as_ref().is_some_and(|debug| !debug.engines.is_empty()))
+        })
         .map(|mut r| {
             r.config = config_index[r.config];
             r
