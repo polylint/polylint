@@ -256,10 +256,8 @@ pub struct LintResult {
     /// Not serialized per file: every entry already names its own `path`, so
     /// the run-level [`LintRun::suppressed`] list carries the same information
     /// without repeating the record's path on each one. This field is the
-    /// per-file carrier the runner aggregates that list from — a file whose
-    /// every finding was suppressed has nothing left to report and is dropped
-    /// from `results` entirely, which is exactly the file whose suppressions a
-    /// reader most needs.
+    /// per-file carrier the runner aggregates that list from before it trims
+    /// empty file results.
     #[serde(skip)]
     pub suppressed: Vec<SuppressedDiagnostic>,
     /// Set when `--fix` was requested but withheld because the file announces
@@ -364,7 +362,7 @@ pub struct FormatResult {
 /// because everything was excluded" — the failure mode this type exists to fix.
 #[derive(Debug, Clone)]
 pub struct LintRun {
-    /// Per-file results, one per file that still has at least one diagnostic.
+    /// Per-file results with diagnostics, applied fixes or requested engine evidence.
     pub results: Vec<LintResult>,
     /// Files whose lint *failed* — an unreadable file, a backend that returned
     /// an error, a bad engine config.

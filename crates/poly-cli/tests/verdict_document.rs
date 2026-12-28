@@ -65,6 +65,53 @@ fn a_clean_run_is_status_clean_and_exits_zero() {
 
 #[cfg(feature = "all-engines")]
 #[test]
+fn clean_lint_reports_uncached_ruff_execution_only_in_debug_json() {
+    let dir = repo();
+    let mut args = vec![
+        "lint",
+        "--offline",
+        "--workspace",
+        "never",
+        "--only",
+        "ruff",
+        "--no-cache",
+        "--format",
+        "json",
+        "clean.py",
+    ];
+    let (code, compact) = run(dir.path(), &args);
+    let empty = serde_json::json!([]);
+    assert_eq!(code, 0);
+    assert_eq!(compact["summary"]["checked"], 1);
+    assert_eq!(compact["summary"]["skipped"], 0);
+    assert_eq!(compact["summary"]["errored"], 0);
+    assert_eq!(compact["verdict"]["status"], "clean");
+    assert_eq!(compact["results"], empty);
+
+    args.push("--debug");
+    let (code, debug) = run(dir.path(), &args);
+    assert_eq!(code, 0);
+    assert_eq!(debug["summary"], compact["summary"]);
+    assert_eq!(debug["verdict"], compact["verdict"]);
+    assert_eq!(debug["errors"], empty);
+    assert_eq!(debug["skipped"], empty);
+    let results = debug["results"].as_array().expect("debug file results");
+    assert_eq!(
+        results.len(),
+        1,
+        "debug JSON must retain the clean file's engine evidence"
+    );
+    let file = &results[0];
+    assert_eq!(file["path"], "clean.py");
+    assert_eq!(file["diagnostics"], empty);
+    let engines = file["debug"]["engines"].as_array().expect("per-file engine executions");
+    assert_eq!(engines.len(), 1);
+    assert_eq!(engines[0]["engine"], "ruff");
+    assert_eq!(engines[0]["cache_hit"], false);
+}
+
+#[cfg(feature = "all-engines")]
+#[test]
 fn formatting_drift_is_status_findings_and_exits_one() {
     let dir = repo();
     let (code, document) = run(dir.path(), &["fmt", "--format", "json", "drift.py"]);
