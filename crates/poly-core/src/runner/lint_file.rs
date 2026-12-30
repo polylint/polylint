@@ -117,19 +117,12 @@ pub(super) fn lint_one<'f>(
         .map(|probe| (probe, ContentDigest::of(original.as_bytes())));
     let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probed)?;
 
-    // Report on a hash-stamped file but never rewrite it — the same question
-    // `format_one` asks, deliberately, so the two phases cannot disagree about
-    // one file. A bare `DO NOT EDIT` banner is *not* enough: it announces
-    // provenance, not a checksum, so a fix there breaks no verify step, and
-    // withholding it left a file `poly fmt` reformats unfixable by `poly lint
-    // --fix` in the same repository. A stamp is a claim about the bytes, and
-    // reformatting them puts the generator's verify step into a regen loop.
+    // Match `format_one`: protect hash-stamped bytes so rewriting cannot put
+    // the generator's verifier into a regeneration loop. A bare `DO NOT EDIT`
+    // banner only announces provenance and has no checksum to preserve.
     // `--fix-generated` opts back in.
     let stamped = is_hash_stamped_source(&original);
     let generated = ctx.fix && !ctx.fix_generated && stamped;
-    if generated {
-        tracing::debug!(path = %f.path.display(), "skipping --fix on generated file");
-    }
     let mut fixed = 0usize;
     let content: Cow<'_, str> = if ctx.fix && !generated {
         let (applied, content) = apply_fixes(ctx, f, &filter, engine_plans, &original, &mut linted)?;
@@ -147,6 +140,13 @@ pub(super) fn lint_one<'f>(
         suppressed,
         directives,
     } = linted;
+    let fix_withheld_generated = generated
+        && diagnostics
+            .iter()
+            .any(|d| !d.applicable_edits(ctx.unsafe_fixes).is_empty());
+    if fix_withheld_generated {
+        tracing::debug!(path = %f.path.display(), "skipping --fix on generated file");
+    }
     // The lines this run's findings point at, taken from the content it judged rather than read
     // back from disk: stamping needs the text of each finding's first line, and the run either has
     // the file (it just linted it) or the record it replayed has the lines.
@@ -165,7 +165,7 @@ pub(super) fn lint_one<'f>(
         config: f.config_id,
         diagnostics,
         suppressed,
-        fix_withheld_generated: generated,
+        fix_withheld_generated,
         fixed,
         skipped,
         error: None,
