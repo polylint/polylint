@@ -490,3 +490,73 @@ fn debug_marks_quality_idle_when_its_settings_leave_it_nothing_to_check() {
         assert!(!idle("ruff"), "{document}");
     }
 }
+
+/// A tool's own file filter keeps it off a file, so the debug record must not list the tool there,
+/// whether the answer is computed or read from the cache.
+#[test]
+fn debug_omits_a_tool_from_a_file_its_filter_excludes() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let calls = root.join("calls");
+    let bin = root.join("bin");
+    std::fs::create_dir(&bin).expect("bin directory");
+    let probe = bin.join("pydocstyle");
+    // The pause keeps the answer above the cost under which a result is not cached.
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 6.3.0; exit; fi\necho \"$@\" >> '{}'\nsleep 0.1\n",
+        calls.display()
+    );
+    std::fs::write(&probe, script).expect("write probe");
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).expect("make the probe executable");
+    for name in ["included.py", "excluded.py"] {
+        std::fs::write(root.join(name), "\"\"\"Docs.\"\"\"\n").expect("write Python fixture");
+    }
+    std::fs::write(
+        root.join("poly.toml"),
+        "[tools.pydocstyle]\nenabled = true\nfiles = [\"*.py\"]\nexclude = [\"excluded.py\"]\n",
+    )
+    .expect("write config");
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
+    )
+    .expect("join PATH");
+
+    for (pass, cache_hit) in [("cold", false), ("cached", true)] {
+        let output = Command::new(POLY)
+            .args(["lint", "--workspace", "never", "--debug", "--format", "json"])
+            .args(["--only", "pydocstyle,quality", "included.py", "excluded.py"])
+            .current_dir(root)
+            .env("PATH", &path)
+            .env("POLY_CACHE_HOME", root.join("cache"))
+            .env("POLY_TRUST", "1")
+            .output()
+            .expect("run poly");
+        let document = summary(&output);
+        let engines = |name: &str| -> &Vec<serde_json::Value> {
+            let result = document["results"]
+                .as_array()
+                .expect("results")
+                .iter()
+                .find(|result| result["path"].as_str().is_some_and(|path| path.ends_with(name)))
+                .unwrap_or_else(|| panic!("{pass}: no row for {name}: {document}"));
+            result["debug"]["engines"].as_array().expect("engines")
+        };
+        let included = engines("included.py")
+            .iter()
+            .find(|entry| entry["engine"] == "pydocstyle")
+            .unwrap_or_else(|| panic!("{pass}: pydocstyle checked included.py: {document}"));
+        assert_eq!(included["cache_hit"], cache_hit, "{pass}: {document}");
+        let excluded = engines("excluded.py");
+        assert_eq!(excluded.len(), 1, "{pass}: {document}");
+        assert_eq!(excluded[0]["engine"], "quality", "{pass}: {document}");
+    }
+    let calls = std::fs::read_to_string(&calls).expect("the probe ran");
+    assert_eq!(
+        calls.lines().count(),
+        1,
+        "the cached pass must not run the tool: {calls}"
+    );
+    assert!(calls.contains("included.py"), "{calls}");
+}

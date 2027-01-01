@@ -427,7 +427,7 @@
           "type": "boolean"
         },
         "idle": {
-          "description": "Whether the engine was called but had nothing to check this file with: it\nholds no rule that applies to it, its host tool is missing, or its own file\nfilter excludes the path. Omitted from JSON when false.",
+          "description": "Whether the engine was called but had nothing to check this file with: it\nholds no rule that applies to it, or its host tool is missing. An engine whose\nown file filter excludes the path has no record. Omitted from JSON when false.",
           "type": "boolean"
         }
       },

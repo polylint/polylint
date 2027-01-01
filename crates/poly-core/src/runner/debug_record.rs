@@ -20,7 +20,8 @@ pub(super) enum DebugSource {
 /// Append one [`EngineDebug`] record when debug collection is active.
 ///
 /// `linted` is the file and its size when the engine was asked to lint it, so the record can say that
-/// the engine had nothing to check it with. A formatter that stands down has a fallback that did run.
+/// the engine had nothing to check it with. An engine whose own file filter excludes the path never
+/// worked on it and gets no record. A formatter that stands down has a fallback that did run.
 pub(super) fn push_engine_debug(
     debug: Option<&mut RunDebug>,
     plan: &EnginePlan,
@@ -28,13 +29,15 @@ pub(super) fn push_engine_debug(
     source: DebugSource,
 ) {
     if let Some(debug) = debug {
+        if linted.is_some_and(|(file, _)| !plan.engine.applies_to_path(&file.path)) {
+            return;
+        }
         let duration_ms = match source {
             DebugSource::Ran(start) => start.elapsed().as_secs_f64() * 1000.0,
             DebugSource::CacheHit | DebugSource::Batched => 0.0,
         };
         let idle = linted.is_some_and(|(file, size)| {
             plan.runs_no_rules()
-                || !plan.engine.applies_to_path(&file.path)
                 || plan.engine.missing_tool(&file.language, &plan.config).is_some()
                 || (plan.engine.name() == "quality" && quality_check(plan, file, size) == SelectedQuality::Idle)
         });
