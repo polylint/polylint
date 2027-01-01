@@ -47,7 +47,8 @@ pub struct FileInventory {
     pub skipped: usize,
     /// Files the run failed on, listed or not.
     pub errored: usize,
-    /// Files counted above that the limit kept out of `files`.
+    /// Files counted above that the limit kept out of `files`. A path the request names twice is
+    /// counted twice here and in the totals, as in the run's own counts, but listed once.
     pub omitted: usize,
     /// Paths discovery could not read. What is beneath them is in no count here.
     pub unread: Vec<PathBuf>,
@@ -75,6 +76,7 @@ struct Seen {
     checked: usize,
     skipped: usize,
     errored: usize,
+    omitted: usize,
 }
 
 impl Collector {
@@ -93,9 +95,8 @@ impl Collector {
                 .to_path_buf()
         };
         let seen = std::mem::take(&mut *self.seen());
-        let counted = seen.checked + seen.skipped + seen.errored;
         FileInventory {
-            omitted: counted - seen.files.len(),
+            omitted: seen.omitted,
             files: seen
                 .files
                 .into_iter()
@@ -143,6 +144,7 @@ impl RunEvents for Collector {
         seen.files.insert(file.to_path_buf(), disposition);
         if seen.files.len() > self.limit {
             seen.files.pop_last();
+            seen.omitted += 1;
         }
     }
 }

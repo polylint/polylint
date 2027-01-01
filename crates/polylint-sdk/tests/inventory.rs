@@ -101,3 +101,18 @@ fn an_inventory_lists_cached_files_and_leaves_the_run_unchanged() {
     assert_eq!(inventory.files.len(), 2, "{inventory:?}");
     assert_eq!(inventory.checked, 2, "{inventory:?}");
 }
+
+#[test]
+fn a_path_requested_twice_is_listed_once_and_omits_nothing() {
+    let dir = project();
+    let request = LintRequest::new(["clean.py", "clean.py"])
+        .root(dir.path())
+        .no_cache(true);
+    let (run, inventory) = linter()
+        .lint_with_inventory(request, 1)
+        .expect("a lint run with an inventory");
+    assert_eq!(listed(&inventory), [("clean.py".to_owned(), FileDisposition::Checked)]);
+    assert_eq!(inventory.omitted, 0);
+    assert!(inventory.is_complete(), "{inventory:?}");
+    assert_eq!(inventory.checked, run.checked);
+}
