@@ -376,23 +376,28 @@ fn jsx_claims_lint_coverage_from_a_javascript_rule() {
 /// language fires on files of that language.
 #[test]
 fn json_rule_fires_on_a_jsonc_file() {
-    let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join("no-todo-key.yml"),
-        "id: no-todo-key\nlanguage: json\nseverity: warning\nmessage: placeholder key\nrule:\n  pattern: \"\\\"todo\\\"\"\n",
-    )
-    .unwrap();
+    // `jsonc` is a grammar name too, so a rule that names it must not load and then never run.
+    for language in ["json", "jsonc"] {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("no-todo-key.yml"),
+            format!(
+                "id: no-todo-key\nlanguage: {language}\nseverity: warning\nmessage: placeholder key\nrule:\n  pattern: \"\\\"todo\\\"\"\n"
+            ),
+        )
+        .unwrap();
 
-    let engine = AstGrepEngine;
-    let cfg = cfg_with_rules_dir(dir.path());
-    let source = "{\n  // a comment\n  \"todo\": 1\n}\n";
-    let src = make_src("tsconfig.jsonc", Language::Jsonc, source);
+        let engine = AstGrepEngine;
+        let cfg = cfg_with_rules_dir(dir.path());
+        let source = "{\n  // a comment\n  \"todo\": 1\n}\n";
+        let src = make_src("tsconfig.jsonc", Language::Jsonc, source);
 
-    let diags = engine.lint(&src, &cfg).unwrap();
-    assert!(
-        diags.iter().any(|d| d.code.as_deref() == Some("no-todo-key")),
-        "a `language: json` rule must fire on a .jsonc file; got: {diags:?}"
-    );
+        let diags = engine.lint(&src, &cfg).unwrap();
+        assert!(
+            diags.iter().any(|d| d.code.as_deref() == Some("no-todo-key")),
+            "a `language: {language}` rule must fire on a .jsonc file; got: {diags:?}"
+        );
+    }
 }
 
 /// The **built-in pack** must pass its own `*-test.yml` corpora.
