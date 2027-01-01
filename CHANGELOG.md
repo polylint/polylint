@@ -21,6 +21,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - The web engines track oxc 0.165.1 (`oxc_formatter` 0.85, oxlint 1.100), with skif 0.9.6, polylint-rumdl 0.5.0 and
   adrlint 0.6.0. A locked ADR whose front matter uses an explicit YAML tag such as `!!int` reports `ADR50` once: unlock
   and lock it again.
+- `poly fmt` writes a single-quoted TOML string in double quotes when its content needs no escaping, following oxc's TOML
+  formatter.
 
 ### Fixed
 
