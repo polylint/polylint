@@ -35,6 +35,10 @@ fn repeated_analyses_free_their_arenas() {
         assert_eq!(facts.reads, generated.reads, "reads of run {run_index}");
         let in_use = arena_bytes_in_use();
         let first = *after_first.get_or_insert(in_use);
-        assert_eq!(in_use, first, "arena bytes in use after run {run_index}");
+        // Less is fine: the allocator may hand back part of what the first run left behind.
+        assert!(
+            in_use <= first,
+            "{in_use} arena bytes in use after run {run_index}, {first} after the first"
+        );
     }
 }
