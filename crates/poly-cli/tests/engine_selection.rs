@@ -503,8 +503,9 @@ fn debug_omits_a_tool_from_a_file_its_filter_excludes() {
     let bin = root.join("bin");
     std::fs::create_dir(&bin).expect("bin directory");
     let probe = bin.join("pydocstyle");
+    // The pause keeps the answer above the cost under which a result is not cached.
     let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 6.3.0; exit; fi\necho \"$@\" >> '{}'\n",
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 6.3.0; exit; fi\necho \"$@\" >> '{}'\nsleep 0.1\n",
         calls.display()
     );
     std::fs::write(&probe, script).expect("write probe");
@@ -522,7 +523,7 @@ fn debug_omits_a_tool_from_a_file_its_filter_excludes() {
     )
     .expect("join PATH");
 
-    for pass in ["cold", "cached"] {
+    for (pass, cache_hit) in [("cold", false), ("cached", true)] {
         let output = Command::new(POLY)
             .args(["lint", "--workspace", "never", "--debug", "--format", "json"])
             .args(["--only", "pydocstyle,quality", "included.py", "excluded.py"])
@@ -533,26 +534,29 @@ fn debug_omits_a_tool_from_a_file_its_filter_excludes() {
             .output()
             .expect("run poly");
         let document = summary(&output);
-        let engines = |name: &str| -> Vec<String> {
+        let engines = |name: &str| -> &Vec<serde_json::Value> {
             let result = document["results"]
                 .as_array()
                 .expect("results")
                 .iter()
                 .find(|result| result["path"].as_str().is_some_and(|path| path.ends_with(name)))
                 .unwrap_or_else(|| panic!("{pass}: no row for {name}: {document}"));
-            let engines = result["debug"]["engines"].as_array().expect("engines");
-            engines
-                .iter()
-                .map(|entry| entry["engine"].as_str().expect("name").to_owned())
-                .collect()
+            result["debug"]["engines"].as_array().expect("engines")
         };
-        assert!(
-            engines("included.py").contains(&"pydocstyle".to_owned()),
-            "{pass}: {document}"
-        );
-        assert_eq!(engines("excluded.py"), ["quality"], "{pass}: {document}");
+        let included = engines("included.py")
+            .iter()
+            .find(|entry| entry["engine"] == "pydocstyle")
+            .unwrap_or_else(|| panic!("{pass}: pydocstyle checked included.py: {document}"));
+        assert_eq!(included["cache_hit"], cache_hit, "{pass}: {document}");
+        let excluded = engines("excluded.py");
+        assert_eq!(excluded.len(), 1, "{pass}: {document}");
+        assert_eq!(excluded[0]["engine"], "quality", "{pass}: {document}");
     }
     let calls = std::fs::read_to_string(&calls).expect("the probe ran");
+    assert_eq!(
+        calls.lines().count(),
+        1,
+        "the cached pass must not run the tool: {calls}"
+    );
     assert!(calls.contains("included.py"), "{calls}");
-    assert!(!calls.contains("excluded.py"), "{calls}");
 }
