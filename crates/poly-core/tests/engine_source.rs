@@ -57,7 +57,7 @@ impl Engine for ToyCheck {
     }
 }
 
-/// A per-run source returning one fixed engine.
+/// A per-run source returning its engines for the languages they declare.
 struct Source {
     identity: String,
     engines: Vec<Arc<dyn Engine>>,
@@ -86,8 +86,12 @@ impl EngineSource for Source {
         &self.identity
     }
 
-    fn engines_for(&self, _language: &Language) -> Vec<Arc<dyn Engine>> {
-        self.engines.clone()
+    fn engines_for(&self, language: &Language) -> Vec<Arc<dyn Engine>> {
+        self.engines
+            .iter()
+            .filter(|engine| engine.languages().contains(language))
+            .cloned()
+            .collect()
     }
 }
 
