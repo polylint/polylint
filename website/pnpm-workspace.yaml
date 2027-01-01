@@ -1,0 +1,5 @@
+# svgo 4.1 still asks for the releases before the css-what and domutils advisories were fixed.
+overrides:
+  css-select: ^7.0.0
+  css-what: ^8.1.0
+  domutils: ^4.1.0

@@ -22,3 +22,6 @@ minimumReleaseAgeExclude:
 # ESM-only).
 overrides:
   cross-spawn: ^7.1.2
+  # The SDK's own ranges stop below the releases that fix their advisories.
+  glob: ^15.0.14
+  tar: ^8.2.1
