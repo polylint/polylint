@@ -260,6 +260,42 @@ fn a_run_with_every_finding_out_of_scope_exits_0_and_counts_them() {
     );
 }
 
+/// `--debug` promises which engines checked a file, so scoping every finding away keeps the row.
+#[cfg(feature = "all-engines")]
+#[test]
+fn debug_keeps_the_engine_evidence_of_a_file_whose_findings_are_all_out_of_scope() {
+    let (dir, _) = changed_repo();
+    let base = git(dir.path(), &["rev-parse", "HEAD"]);
+    let mut source = edited_source();
+    source.push_str("y = 2\n");
+    std::fs::write(dir.path().join("a.py"), source).expect("append a clean line");
+    commit_all(dir.path(), "append a clean line");
+
+    for scope in ["lines", "hunks"] {
+        let (_, compact) = lint_json(dir.path(), &base, &["--only", "ruff", "--report-scope", scope]);
+        assert_eq!(compact["results"], serde_json::json!([]), "{scope}: {compact}");
+
+        let (output, debug) = lint_json(
+            dir.path(),
+            &base,
+            &["--only", "ruff", "--report-scope", scope, "--debug"],
+        );
+        assert!(output.status.success(), "{scope}: {}", combined(&output));
+        assert!(out_of_scope(&debug) > 0, "{scope}: {debug}");
+        assert_eq!(debug["results"].as_array().map(Vec::len), Some(1), "{scope}: {debug}");
+        assert_eq!(debug["results"][0]["path"], "a.py", "{scope}: {debug}");
+        assert_eq!(
+            debug["results"][0]["diagnostics"],
+            serde_json::json!([]),
+            "{scope}: {debug}"
+        );
+        assert_eq!(
+            debug["results"][0]["debug"]["engines"][0]["engine"], "ruff",
+            "{scope}: {debug}"
+        );
+    }
+}
+
 #[cfg(feature = "all-engines")]
 #[test]
 fn a_run_with_a_finding_in_scope_exits_1() {

@@ -495,11 +495,7 @@ fn assemble_lint_run(
     let (config_fingerprints, config_index) = config_fingerprints(env.configs, env.opts);
     let results: Vec<LintResult> = linted
         .into_iter()
-        .filter(|r| {
-            !r.diagnostics.is_empty()
-                || r.fixed > 0
-                || (r.skipped.is_none() && r.debug.as_ref().is_some_and(|debug| !debug.engines.is_empty()))
-        })
+        .filter(|r| !r.diagnostics.is_empty() || r.fixed > 0 || r.has_engine_evidence())
         .map(|mut r| {
             r.config = config_index[r.config];
             r

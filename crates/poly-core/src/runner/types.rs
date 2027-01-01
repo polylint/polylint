@@ -311,6 +311,15 @@ pub struct LintResult {
     pub debug: Option<RunDebug>,
 }
 
+impl LintResult {
+    /// Whether `--debug` recorded which engines checked this file, which keeps its record in the
+    /// results when there is nothing else to report about it.
+    #[must_use]
+    pub fn has_engine_evidence(&self) -> bool {
+        self.skipped.is_none() && self.debug.as_ref().is_some_and(|debug| !debug.engines.is_empty())
+    }
+}
+
 /// Per-file format outcome.
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
