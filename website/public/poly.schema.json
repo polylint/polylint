@@ -4206,6 +4206,9 @@
         },
         "unsafe_fixes": {
           "type": "boolean"
+        },
+        "pylint_allow_magic_value_types": {
+          "type": "array"
         }
       },
       "additionalProperties": true

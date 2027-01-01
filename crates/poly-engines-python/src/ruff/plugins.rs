@@ -17,6 +17,7 @@ use ruff_linter::rules::flake8_type_checking::settings::RuntimeSemantics;
 use ruff_linter::rules::isort::categorize::{ImportSection, KnownModules};
 use ruff_linter::rules::isort::settings::RelativeImportsOrder;
 use ruff_linter::rules::pep8_naming::settings::IgnoreNames;
+use ruff_linter::rules::pylint::settings::ConstantType;
 use ruff_linter::settings::LinterSettings;
 use ruff_linter::settings::types::{IdentifierPattern, PreviewMode};
 use rustc_hash::FxHashMap;
@@ -92,6 +93,19 @@ impl Options<'_> {
 
     fn pylint(&self, settings: &mut LinterSettings) {
         let pylint = &mut settings.pylint;
+        if let Some(value) = self.cfg.options.get("pylint_allow_magic_value_types") {
+            let types = value
+                .as_array()
+                .filter(|items| items.iter().all(|item| item.as_str().is_some()))
+                .and_then(|_| value.clone().try_into::<Vec<ConstantType>>().ok());
+            match types {
+                Some(types) => pylint.allow_magic_value_types = types,
+                None => tracing::warn!(
+                    engine = "ruff",
+                    "invalid pylint_allow_magic_value_types; expected an array of Ruff constant types, keeping the default"
+                ),
+            }
+        }
         if let Some(limit) = self.usize_opt("pylint_max_args") {
             pylint.max_args = limit;
         }

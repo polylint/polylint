@@ -387,13 +387,48 @@ fn line_length_and_docstring_code_settings_reach_the_formatter() {
 }
 
 #[test]
+fn pylint_magic_value_types_are_absorbed_including_an_explicit_empty_list() {
+    for (types, expected) in [(r#"["int", "str"]"#, &["int", "str"][..]), ("[]", &[][..])] {
+        let (result, doc) = migrate_pyproject(&format!("[tool.ruff.lint.pylint]\nallow-magic-value-types = {types}\n"));
+        assert_eq!(result.absorb, Absorb::Full, "allow-magic-value-types = {types}");
+        let actual: Vec<_> = doc["lint"]["python"]["ruff"]["pylint_allow_magic_value_types"]
+            .as_array()
+            .expect("migration must emit the configured array")
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn malformed_pylint_magic_value_types_keep_the_source_config() {
+    for types in [r#"["int", "integer"]"#, r#"["int", true]"#] {
+        let (result, doc) = migrate_pyproject(&format!(
+            "[tool.ruff.lint]\nselect = [\"PLR2004\"]\n[tool.ruff.lint.pylint]\nallow-magic-value-types = {types}\n"
+        ));
+        assert_eq!(
+            result.absorb,
+            Absorb::Partial(vec![
+                "lint.pylint.allow-magic-value-types (unexpected value type)".to_string()
+            ])
+        );
+        assert!(
+            doc["lint"]["python"]["ruff"]
+                .get("pylint_allow_magic_value_types")
+                .is_none()
+        );
+    }
+}
+
+#[test]
 fn plugin_settings_poly_cannot_honor_are_reported_by_name() {
     let (result, _) = migrate_pyproject(
         r#"
 [tool.ruff.lint]
 select = ["E"]
 isort = { known-first-party = ["acme"], force-single-line = true, lines-after-imports = 2 }
-pylint = { max-args = 8, max-locals = 20, allow-magic-value-types = ["str"] }
+pylint = { max-args = 8, max-locals = 20, allow-dunder-method-names = ["__tablename__"] }
 pydocstyle = { convention = "google", ignore-decorators = ["typing.overload"], unknown-key = true }
 "#,
     );
@@ -402,7 +437,7 @@ pydocstyle = { convention = "google", ignore-decorators = ["typing.overload"], u
     };
     assert_eq!(
         keys,
-        ["lint.pydocstyle.unknown-key", "lint.pylint.allow-magic-value-types"]
+        ["lint.pydocstyle.unknown-key", "lint.pylint.allow-dunder-method-names"]
     );
 }
 
