@@ -19,6 +19,13 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   Files outside every active quality rule still consume that budget.
 - A selected native linter that is absent still consumes the skip budget when no remaining engine checks the file.
 - `too-many-parameters` counts parameters in regular and external Gleam functions.
+- **A file counts as checked only when a selected engine could check it.** `--only <tool>` no longer counts a path the
+  tool's own `files` / `exclude` setting leaves out, nor `--only astgrep` a file no active rule covers. Both are charged
+  to `--deny-skips` (#383, #389).
+- `--debug` JSON keeps the record of a clean file, with the engines that checked it, also under `--report-scope`. An
+  engine that had nothing to check the file with is marked `idle` (#385, #389).
+- **Hook snapshots keep the staged file modes.** Under a `077` umask an isolated hook saw `0700` for a file the index
+  records as `100755`, and a later run reused that copy (#387).
 
 ## [0.40.1] - 2026-12-25
 

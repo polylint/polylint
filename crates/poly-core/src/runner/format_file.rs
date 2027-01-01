@@ -341,7 +341,7 @@ fn format_with_engine(
         && let Some(text) = fmt_entry::decode(current, &bytes)
     {
         if record_debug {
-            push_engine_debug(debug.as_mut(), plan, DebugSource::CacheHit);
+            push_engine_debug(debug.as_mut(), plan, None, DebugSource::CacheHit);
         }
         return Ok(text);
     }
@@ -350,7 +350,7 @@ fn format_with_engine(
     // path, so a stale or mismatched entry falls through to the tool.
     if let Some(out) = ctx.prefilled.take(&f.path, plan.engine.name(), current) {
         if record_debug {
-            push_engine_debug(debug.as_mut(), plan, DebugSource::Batched);
+            push_engine_debug(debug.as_mut(), plan, None, DebugSource::Batched);
         }
         // Persisted unconditionally, bypassing `should_cache_result`.
         // That guard refuses results cheaper than 5 ms because an
@@ -410,7 +410,7 @@ fn run_engine(
                 ctx.timings,
             );
             if record_debug {
-                push_engine_debug(debug.as_mut(), plan, DebugSource::Ran(started));
+                push_engine_debug(debug.as_mut(), plan, None, DebugSource::Ran(started));
             }
             if let Some(slot) = state.declined.get_mut(state.engine_index) {
                 slot.get_or_insert(reason);
@@ -425,7 +425,7 @@ fn run_engine(
     let time = clock.stop();
     let elapsed = time.wall;
     if record_debug {
-        push_engine_debug(debug.as_mut(), plan, DebugSource::Ran(started));
+        push_engine_debug(debug.as_mut(), plan, None, DebugSource::Ran(started));
     }
     note_slow_engine(&f.path, src.content.len(), plan.engine.name(), time, ctx.timings);
     if let Some(key) = key

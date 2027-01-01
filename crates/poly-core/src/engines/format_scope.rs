@@ -278,8 +278,8 @@ impl PlanPolicy for FormatScope {
         self.inner.missing_tool(language, cfg)
     }
 
-    fn missing_tool_applies_to(&self, path: &Path) -> bool {
-        self.inner.missing_tool_applies_to(path)
+    fn applies_to_path(&self, path: &Path) -> bool {
+        self.inner.applies_to_path(path)
     }
 
     fn supersedes_generic_formatter(&self) -> bool {
@@ -604,8 +604,8 @@ mod tests {
             self.note("missing_tool");
             None
         }
-        fn missing_tool_applies_to(&self, path: &Path) -> bool {
-            self.note("missing_tool_applies_to");
+        fn applies_to_path(&self, path: &Path) -> bool {
+            self.note("applies_to_path");
             assert_eq!(path, Path::new("a.toml"));
             false
         }
@@ -772,8 +772,8 @@ mod tests {
             "missing_tool" => {
                 let _ = engine.missing_tool(&Language::Toml, &cfg);
             }
-            "missing_tool_applies_to" => {
-                assert!(!engine.missing_tool_applies_to(path));
+            "applies_to_path" => {
+                assert!(!engine.applies_to_path(path));
             }
             "self_manages_enabled" => {
                 let _ = engine.self_manages_enabled();

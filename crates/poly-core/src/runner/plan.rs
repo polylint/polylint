@@ -177,6 +177,13 @@ impl EnginePlan {
         }
     }
 
+    /// Whether this is ast-grep planned for a language no active rule covers. Its
+    /// `provides_language_lint` is the rule lookup its `lint` performs, so `false` means it returns
+    /// before parsing; no other engine promises that.
+    pub(super) fn runs_no_rules(&self) -> bool {
+        !self.provides_language_lint && self.engine.name() == "astgrep"
+    }
+
     /// Whether the project's own formatter config excludes `path` from formatting.
     pub(super) fn ignores_format(&self, path: &std::path::Path) -> bool {
         self.format_ignore

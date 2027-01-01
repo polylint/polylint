@@ -98,6 +98,15 @@ fn structural_rules(settings: &Settings) -> [(Rule, bool); 5] {
     ]
 }
 
+/// Whether an enabled structural rule is left to `quality` for `language`, whatever its grammar models.
+pub(super) fn has_structural_rule(language: &Language, settings: &Settings) -> bool {
+    settings.magic_number
+        || settings.law_of_demeter
+        || structural_rules(settings)
+            .into_iter()
+            .any(|(rule, enabled)| enabled && !family::is_deferred(rule, language))
+}
+
 pub(super) fn has_applicable_structural_rule(grammar: &str, language: &Language, settings: &Settings) -> bool {
     structural_rules(settings).into_iter().any(|(rule, enabled)| {
         enabled

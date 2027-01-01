@@ -212,8 +212,12 @@ pub trait PlanPolicy: Engine {
         None
     }
 
-    /// Whether a path belongs in the report for the missing tool already identified during planning.
-    fn missing_tool_applies_to(&self, _path: &Path) -> bool {
+    /// Whether this backend checks `path` at all, its own file filter included.
+    ///
+    /// The other answers on this facet are per language, and a catalog tool's `files` and `exclude`
+    /// settings are narrower than that. The runner asks this before it counts a file as checked by
+    /// the backend, and before it names the file under a missing tool.
+    fn applies_to_path(&self, _path: &Path) -> bool {
         true
     }
 
@@ -404,10 +408,9 @@ impl dyn Engine + '_ {
         self.plan_policy().and_then(|facet| facet.missing_tool(language, cfg))
     }
 
-    /// [`PlanPolicy::missing_tool_applies_to`], or `true` for an engine without the facet.
-    pub fn missing_tool_applies_to(&self, path: &Path) -> bool {
-        self.plan_policy()
-            .is_none_or(|facet| facet.missing_tool_applies_to(path))
+    /// [`PlanPolicy::applies_to_path`], or `true` for an engine without the facet.
+    pub fn applies_to_path(&self, path: &Path) -> bool {
+        self.plan_policy().is_none_or(|facet| facet.applies_to_path(path))
     }
 
     /// [`PlanPolicy::self_manages_enabled`], or `false` for an engine without the facet.

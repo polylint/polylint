@@ -348,7 +348,8 @@ fn only_quality_denies_skips_when_no_rule_can_check_the_file() {
         assert_eq!(document["summary"]["skipped"], 1, "{pass}: {document}");
         assert_eq!(output.status.code(), Some(2), "{pass}: {}", combined(&output));
         let stderr = String::from_utf8_lossy(&output.stderr);
-        let hits = if pass == "cached" { "stat_hits=1" } else { "stat_hits=0" };
+        // A run that checked nothing leaves no record a later run could count as a check.
+        let hits = "stat_hits=0";
         assert!(
             stderr
                 .lines()
@@ -356,4 +357,88 @@ fn only_quality_denies_skips_when_no_rule_can_check_the_file() {
             "{pass}: {stderr}"
         );
     }
+}
+
+/// Naming ast-grep when every rule source is off selects an engine that returns before parsing, so
+/// the file was not checked; with a rule for the language it was, clean or not.
+#[cfg(feature = "all-engines")]
+#[test]
+fn only_astgrep_counts_a_file_only_when_a_rule_covers_its_language() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("example.py"), "x = 1\n").expect("write Python fixture");
+    let cache = root.join("cache");
+    let lint = |config: &str| {
+        std::fs::write(root.join("poly.toml"), config).expect("write config");
+        let args = ["lint", "--workspace", "never", "--only", "astgrep", "--deny-skips"];
+        let output = Command::new(POLY)
+            .args(args)
+            .args(["--debug", "--format", "json", "example.py"])
+            .current_dir(root)
+            .env("POLY_CACHE_HOME", &cache)
+            .output()
+            .expect("run poly");
+        (output.status.code(), summary(&output))
+    };
+
+    for pass in ["cold", "cached"] {
+        let (code, document) = lint("[engines.astgrep]\nbuiltin_pack = false\nrule_dirs = []\n");
+        assert_eq!(document["summary"]["checked"], 0, "{pass}: {document}");
+        assert_eq!(document["summary"]["skipped"], 1, "{pass}: {document}");
+        assert_eq!(code, Some(2), "{pass}: {document}");
+    }
+
+    std::fs::create_dir(root.join("rules")).expect("rules directory");
+    std::fs::write(
+        root.join("rules/no-print.yml"),
+        "id: no-print\nlanguage: python\nseverity: warning\nmessage: no print\nrule:\n  pattern: print($VALUE)\n",
+    )
+    .expect("write rule");
+    let with_rule = "[engines.astgrep]\nbuiltin_pack = false\nrule_dirs = [\"rules\"]\n";
+    let (code, document) = lint(with_rule);
+    assert_eq!(document["summary"]["checked"], 1, "{document}");
+    assert_eq!(code, Some(0), "{document}");
+    let engine = &document["results"][0]["debug"]["engines"][0];
+    assert_eq!(engine["engine"], "astgrep", "{document}");
+    assert!(engine.get("idle").is_none(), "{document}");
+
+    std::fs::write(root.join("example.py"), "print(1)\n").expect("write finding");
+    let (_, document) = lint(with_rule);
+    assert_eq!(
+        document["results"][0]["diagnostics"][0]["code"], "no-print",
+        "{document}"
+    );
+}
+
+/// Beside an engine that did check the file, the debug record still tells the two apart.
+#[cfg(feature = "all-engines")]
+#[test]
+fn debug_marks_an_engine_that_had_nothing_to_check_the_file_with() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("example.py"), "x = 1\n").expect("write Python fixture");
+    std::fs::write(
+        root.join("poly.toml"),
+        "[engines.astgrep]\nbuiltin_pack = false\nrule_dirs = []\n",
+    )
+    .expect("write config");
+    let args = ["lint", "--workspace", "never", "--no-cache", "--only", "astgrep,ruff"];
+    let output = poly(
+        root,
+        &[
+            args.as_slice(),
+            &["--deny-skips", "--debug", "--format", "json", "example.py"],
+        ]
+        .concat(),
+    );
+    let document = summary(&output);
+    assert_eq!(output.status.code(), Some(0), "{document}");
+    assert_eq!(document["summary"]["checked"], 1, "{document}");
+    let engines = document["results"][0]["debug"]["engines"].as_array().expect("engines");
+    let marked: Vec<_> = engines
+        .iter()
+        .map(|entry| (entry["engine"].as_str().expect("name"), entry["idle"] == true))
+        .collect();
+    assert!(marked.contains(&("astgrep", true)), "{document}");
+    assert!(marked.contains(&("ruff", false)), "{document}");
 }

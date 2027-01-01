@@ -11,7 +11,7 @@ use poly_cache::{ContentDigest, SourceLines, Verdict};
 
 use super::ctx::LintCtx;
 use super::edits::apply_edits;
-use super::fast::{Outcome, Probe, Resolution, lint_skip_reason, replayed_lint_result};
+use super::fast::{Outcome, Probe, Resolution, SelectedQuality, lint_skip_reason, replayed_lint_result};
 use super::generated::{invalid_utf8_result, lint_skip_result};
 use super::lint_pass::{LintPass, PassInputs, lint_content};
 use super::plan::EnginePlan;
@@ -109,7 +109,8 @@ pub(super) fn lint_one<'f>(
         ControlFlow::Break(result) => return Ok(result),
         ControlFlow::Continue(original) => original,
     };
-    let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted, original.len());
+    let quality = SelectedQuality::of(ctx.plan, f, original.len());
+    let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted, quality);
     let engine_plans = ctx.plan.engines(f.config_id, &f.language);
     // One hash: reusing recorded segments and recording the verdict both key on the digest.
     let probed = probe
@@ -156,7 +157,7 @@ pub(super) fn lint_one<'f>(
     }
     // A stamped file is never recorded: replaying it would have to reproduce the
     // `--fix` withholding, which is a property of the run, not of the bytes.
-    if fixed == 0 && !stamped {
+    if fixed == 0 && !stamped && quality.may_record() {
         record_verdict(ctx, probed, payloads, directives.is_empty(), lines);
     }
 
@@ -205,7 +206,7 @@ fn probe_cache<'f>(
                         ctx.plan,
                         f,
                         ctx.externally_linted,
-                        usize::try_from(record.size).unwrap_or(usize::MAX),
+                        SelectedQuality::of_record(ctx.plan, f),
                     ),
                 ));
             }

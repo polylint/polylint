@@ -412,6 +412,7 @@ fn lint_pretty_debug_renders_engine_timing_block() {
                     duration_ms: 1.00_f64,
                     cache_hit: false,
                     batched: false,
+                    idle: false,
                 },
                 EngineDebug {
                     engine: "typos".to_string(),
@@ -419,6 +420,7 @@ fn lint_pretty_debug_renders_engine_timing_block() {
                     duration_ms: 0.00_f64,
                     cache_hit: true,
                     batched: false,
+                    idle: false,
                 },
                 EngineDebug {
                     engine: "golangci-lint".to_string(),
@@ -426,6 +428,7 @@ fn lint_pretty_debug_renders_engine_timing_block() {
                     duration_ms: 0.00_f64,
                     cache_hit: false,
                     batched: true,
+                    idle: false,
                 },
             ],
         }),
@@ -470,6 +473,7 @@ fn lint_pretty_debug_prefixes_v_only_to_a_bare_version_number() {
         duration_ms: 1.0,
         cache_hit: false,
         batched: false,
+        idle: false,
     };
     let results = vec![LintResult {
         suppressed: Vec::new(),

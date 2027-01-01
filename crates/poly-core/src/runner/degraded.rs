@@ -85,7 +85,7 @@ pub(super) fn degraded_tools(
             if engines
                 .iter()
                 .find(|entry| entry.engine.name() == tool.engine_name)
-                .is_some_and(|entry| !entry.engine.missing_tool_applies_to(&file.path))
+                .is_some_and(|entry| !entry.engine.applies_to_path(&file.path))
             {
                 continue;
             }

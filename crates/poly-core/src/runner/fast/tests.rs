@@ -76,7 +76,7 @@ fn explicit_zig_quality_requires_the_enabled_definition_family() {
     let mut engine = engine_plan(BASE, &toml::Table::new());
     engine.config.options = "file_too_long = false\nlazy_ignore = false\nuncollected_test_file = false\nfunction_too_long = false\ntoo_many_parameters = false\ntype_too_long = true".parse().unwrap();
     assert!(
-        !quality_checks_file(&engine, &file, 24),
+        quality_check(&engine, &file, 24) == SelectedQuality::Idle,
         "Zig's definitions query has no type captures"
     );
     engine
@@ -84,27 +84,19 @@ fn explicit_zig_quality_requires_the_enabled_definition_family() {
         .options
         .insert("function_too_long".to_owned(), true.into());
     assert!(
-        quality_checks_file(&engine, &file, 24),
+        quality_check(&engine, &file, 24) == SelectedQuality::Checks,
         "the same query measures Zig functions"
     );
 }
 
-#[cfg(feature = "engine-quality")]
+/// A run without the grammar leaves no record, so a later run that has it cannot replay a check
+/// that never happened, and a replayed record needs no grammar to prove its own.
 #[test]
-fn explicit_quality_cache_scope_tracks_structural_work_alongside_text_checks() {
-    let file = DiscoveredFile {
-        path: "sample.zig".into(),
-        language: Language::from_catalog_name("zig"),
-        config_id: 0,
-    };
-    let mut engine = engine_plan(BASE, &toml::Table::new());
-    engine.config.options.insert("max_parse_bytes".to_owned(), 16.into());
-    assert!(quality_checks_file(&engine, &file, 16));
-    assert!(quality_checks_file(&engine, &file, 17));
-    assert_ne!(
-        quality_cache_scope(&engine, &file, 16),
-        quality_cache_scope(&engine, &file, 17)
-    );
+fn only_a_complete_selected_quality_check_may_be_recorded() {
+    assert!(SelectedQuality::Checks.may_record());
+    assert!(SelectedQuality::NotSelected.may_record());
+    assert!(!SelectedQuality::ChecksPartly.may_record());
+    assert!(!SelectedQuality::Idle.may_record());
 }
 
 #[test]
@@ -118,10 +110,14 @@ fn an_absent_selected_native_tool_does_not_inherit_the_removed_engines_exemption
     engine.engine = Box::new(crate::engines::native_tool::NativeToolEngine::shell_lint());
     engine.provides_language_lint = false;
     let plan = RunPlan::serving(0, Language::Shell, vec![engine]).withdrawn(0, Language::Shell, Withdrawal::Only);
-    assert_eq!(lint_skip_reason(&plan, &file, &[], 0), Some(Withdrawal::Only.reason()));
+    assert_eq!(
+        lint_skip_reason(&plan, &file, &[], SelectedQuality::NotSelected),
+        Some(Withdrawal::Only.reason())
+    );
 
     let plan = plan.missing_tool(0, Language::Shell, "shellcheck");
-    let reason = lint_skip_reason(&plan, &file, &[], 0).expect("the selected tool did not run");
+    let reason =
+        lint_skip_reason(&plan, &file, &[], SelectedQuality::NotSelected).expect("the selected tool did not run");
     assert_eq!(reason, SkippedFile::no_lint_rules_reason(&Language::Shell));
     assert!(!crate::is_withdrawal_reason(&reason));
 }

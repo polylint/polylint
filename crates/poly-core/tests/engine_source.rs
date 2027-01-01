@@ -181,7 +181,7 @@ impl PlanPolicy for MissingCheck {
         Some("helper-bin")
     }
 
-    fn missing_tool_applies_to(&self, path: &Path) -> bool {
+    fn applies_to_path(&self, path: &Path) -> bool {
         path.file_name().is_some_and(|name| name == "a.ex")
     }
 }

@@ -425,6 +425,10 @@
         "batched": {
           "description": "Whether the result came from one batched invocation covering many files\n(a recipe tool's per-module run), computed in this run rather than read\nfrom the cache. Omitted from JSON when false.",
           "type": "boolean"
+        },
+        "idle": {
+          "description": "Whether the engine was called but had nothing to check this file with: it\nholds no rule for the language, its host tool is missing, or its own file\nfilter excludes the path. Omitted from JSON when false.",
+          "type": "boolean"
         }
       },
       "required": ["engine", "version", "duration_ms", "cache_hit"]

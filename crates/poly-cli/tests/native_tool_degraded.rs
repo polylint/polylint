@@ -219,6 +219,39 @@ fn only_pylint_denies_skips_when_the_catalog_binary_is_missing() {
     );
 }
 
+/// The selected tool is installed, and its own `files` filter decides which paths it checks.
+#[test]
+fn only_pylint_does_not_count_a_file_its_filter_excludes() {
+    let repo = repo(&[
+        ("allowed.py", "value = 1\n"),
+        ("excluded.py", "value = 1\n"),
+        (
+            "poly.toml",
+            "[tools.pylint]\nenabled = true\nfiles = [\"allowed.py\"]\n",
+        ),
+    ]);
+    let tools = tempfile::tempdir().expect("tool directory");
+    let executable = tools.path().join("pylint");
+    std::fs::write(
+        &executable,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then\n    printf 'fixture pylint 1\\n'\nfi\n",
+    )
+    .expect("write Pylint fixture");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).expect("make Pylint executable");
+
+    let lint = ["lint", "--workspace", "never", "--offline", "--only", "pylint"];
+    for (file, checked, code) in [("allowed.py", 1, 0), ("excluded.py", 0, 2)] {
+        for pass in ["cold", "cached"] {
+            let args = [lint.as_slice(), &["--deny-skips", "--format", "json", file]].concat();
+            let output = repo.run(&args, Some(tools.path()));
+            let json = document(&output);
+            assert_eq!(json["summary"]["checked"], checked, "{file} {pass}: {json}");
+            assert_eq!(json["summary"]["skipped"], 1 - checked, "{file} {pass}: {json}");
+            assert_eq!(output.status.code(), Some(code), "{file} {pass}: {json}");
+        }
+    }
+}
+
 #[test]
 fn a_missing_catalog_alias_reports_the_binary_name() {
     let repo = repo(&[

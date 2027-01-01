@@ -81,8 +81,8 @@ pub const ENGINE_METHODS: &[(&str, Coverage)] = &[
         ),
     ),
     (
-        "missing_tool_applies_to",
-        Coverage::HostSide("the host catalog tool's file filter limits missing binary reports"),
+        "applies_to_path",
+        Coverage::HostSide("only the host's catalog tools carry a file filter of their own"),
     ),
     (
         "batching",

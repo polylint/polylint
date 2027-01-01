@@ -90,6 +90,8 @@ pub(super) fn render_debug_block(out: &mut String, debug: &RunDebug) {
             "cache hit"
         } else if e.batched {
             "batched"
+        } else if e.idle {
+            "idle"
         } else {
             "ran"
         };

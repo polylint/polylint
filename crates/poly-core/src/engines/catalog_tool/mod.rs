@@ -692,8 +692,11 @@ impl PlanPolicy for CatalogToolEngine {
             .then_some(self.tool.binary.as_str())
     }
 
-    fn missing_tool_applies_to(&self, path: &Path) -> bool {
-        self.plain_tool_applies_to(path)
+    fn applies_to_path(&self, path: &Path) -> bool {
+        match &self.recipe {
+            Some(recipe) => recipe.applies_to(path),
+            None => self.plain_tool_applies_to(path),
+        }
     }
 }
 

@@ -227,6 +227,8 @@ fn structural_grammar(path: &Path, language: &Language, size: usize, settings: &
 pub(crate) struct FileCoverage {
     pub(crate) text_or_path: bool,
     pub(crate) structural: bool,
+    /// An enabled structural rule models this file's grammar, and the grammar did not load.
+    pub(crate) grammar_missing: bool,
 }
 
 /// What an explicitly requested quality check can inspect in this file.
@@ -245,9 +247,18 @@ pub(crate) fn file_coverage(path: &Path, language: &Language, size: usize, cfg: 
         .is_ok_and(|verdict| !matches!(verdict, test_files::Verdict::Disabled | test_files::Verdict::NotATest));
     let structural = structural_grammar(path, language, size, &settings)
         .is_some_and(|grammar| PARSERS.with_borrow_mut(|pool| grammar_state(pool, &grammar).is_some()));
+    // `structural_grammar` compiles the definitions query, so a grammar that did not load reads as
+    // one without rules there. The static tables still know that it has some.
+    let grammar_missing =
+        !structural && settings.allows_parse(size) && coverage::has_structural_rule(language, &settings) && {
+            let grammar = grammar_name(path, language);
+            (definitions::has_query(&grammar) || kinds::has_table(&grammar))
+                && poly_grammar::try_language(&grammar).is_err()
+        };
     FileCoverage {
         text_or_path,
         structural,
+        grammar_missing,
     }
 }
 

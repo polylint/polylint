@@ -226,6 +226,11 @@ pub struct EngineDebug {
     /// from the cache. Omitted from JSON when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub batched: bool,
+    /// Whether the engine was called but had nothing to check this file with: it
+    /// holds no rule for the language, its host tool is missing, or its own file
+    /// filter excludes the path. Omitted from JSON when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub idle: bool,
 }
 
 /// Per-file debug data surfaced under `--debug`: cache hit/miss and timing for
