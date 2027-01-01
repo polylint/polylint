@@ -36,7 +36,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
   tool's own `files` / `exclude` setting leaves out, nor `--only astgrep` a file no active rule covers. Both are charged
   to `--deny-skips` (#383, #389).
 - `--debug` JSON keeps the record of a clean file, with the engines that checked it, also under `--report-scope`. An
-  engine that had nothing to check the file with is marked `idle` (#385, #389).
+  engine that had nothing to check the file with is marked `idle`, and a tool whose own `files` or
+  `exclude` filter leaves the file out is not listed (#385, #389, #394).
 - **Hook snapshots keep the staged file modes.** Under a `077` umask an isolated hook saw `0700` for a file the index
   records as `100755`, and a later run reused that copy (#387).
 

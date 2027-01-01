@@ -167,3 +167,31 @@ fn no_cache_debug_never_reports_a_cache_hit() {
         "--no-cache reported a cache hit:\n{stdout}\n{stderr}"
     );
 }
+
+/// A batched tool is recorded for the files it was handed, not for one its own filter excludes.
+#[test]
+fn debug_omits_a_batched_tool_from_a_file_its_filter_excludes() {
+    let fixture = fixture();
+    let root = fixture.repo.path();
+    std::fs::write(root.join("extra.go"), "package main\n\nfunc extra() {}\n").expect("write fixture");
+    let config = std::fs::read_to_string(root.join("poly.toml")).expect("read config");
+    std::fs::write(root.join("poly.toml"), format!("{config}exclude = [\"extra.go\"]\n")).expect("write config");
+
+    let output = lint(&fixture, &["--debug", "--format", "json", "extra.go"]);
+    let document: serde_json::Value = serde_json::from_slice(&output.stdout).expect("JSON report");
+    let record = |name: &str| {
+        let result = document["results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .find(|result| result["path"].as_str().is_some_and(|path| path.ends_with(name)))
+            .unwrap_or_else(|| panic!("no row for {name}: {document}"));
+        let engines = result["debug"]["engines"].as_array().expect("engines");
+        engines.iter().find(|entry| entry["engine"] == "golangci-lint").cloned()
+    };
+    for name in ["main.go", "util.go"] {
+        let entry = record(name).unwrap_or_else(|| panic!("golangci-lint checked {name}: {document}"));
+        assert_eq!(entry["batched"], true, "{document}");
+    }
+    assert_eq!(record("extra.go"), None, "{document}");
+}

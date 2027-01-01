@@ -227,8 +227,8 @@ pub struct EngineDebug {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub batched: bool,
     /// Whether the engine was called but had nothing to check this file with: it
-    /// holds no rule that applies to it, its host tool is missing, or its own file
-    /// filter excludes the path. Omitted from JSON when false.
+    /// holds no rule that applies to it, or its host tool is missing. An engine whose
+    /// own file filter excludes the path has no record. Omitted from JSON when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub idle: bool,
 }

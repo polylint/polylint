@@ -490,3 +490,69 @@ fn debug_marks_quality_idle_when_its_settings_leave_it_nothing_to_check() {
         assert!(!idle("ruff"), "{document}");
     }
 }
+
+/// A tool's own file filter keeps it off a file, so the debug record must not list the tool there,
+/// whether the answer is computed or read from the cache.
+#[test]
+fn debug_omits_a_tool_from_a_file_its_filter_excludes() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let calls = root.join("calls");
+    let bin = root.join("bin");
+    std::fs::create_dir(&bin).expect("bin directory");
+    let probe = bin.join("pydocstyle");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 6.3.0; exit; fi\necho \"$@\" >> '{}'\n",
+        calls.display()
+    );
+    std::fs::write(&probe, script).expect("write probe");
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).expect("make the probe executable");
+    for name in ["included.py", "excluded.py"] {
+        std::fs::write(root.join(name), "\"\"\"Docs.\"\"\"\n").expect("write Python fixture");
+    }
+    std::fs::write(
+        root.join("poly.toml"),
+        "[tools.pydocstyle]\nenabled = true\nfiles = [\"*.py\"]\nexclude = [\"excluded.py\"]\n",
+    )
+    .expect("write config");
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
+    )
+    .expect("join PATH");
+
+    for pass in ["cold", "cached"] {
+        let output = Command::new(POLY)
+            .args(["lint", "--workspace", "never", "--debug", "--format", "json"])
+            .args(["--only", "pydocstyle,quality", "included.py", "excluded.py"])
+            .current_dir(root)
+            .env("PATH", &path)
+            .env("POLY_CACHE_HOME", root.join("cache"))
+            .env("POLY_TRUST", "1")
+            .output()
+            .expect("run poly");
+        let document = summary(&output);
+        let engines = |name: &str| -> Vec<String> {
+            let result = document["results"]
+                .as_array()
+                .expect("results")
+                .iter()
+                .find(|result| result["path"].as_str().is_some_and(|path| path.ends_with(name)))
+                .unwrap_or_else(|| panic!("{pass}: no row for {name}: {document}"));
+            let engines = result["debug"]["engines"].as_array().expect("engines");
+            engines
+                .iter()
+                .map(|entry| entry["engine"].as_str().expect("name").to_owned())
+                .collect()
+        };
+        assert!(
+            engines("included.py").contains(&"pydocstyle".to_owned()),
+            "{pass}: {document}"
+        );
+        assert_eq!(engines("excluded.py"), ["quality"], "{pass}: {document}");
+    }
+    let calls = std::fs::read_to_string(&calls).expect("the probe ran");
+    assert!(calls.contains("included.py"), "{calls}");
+    assert!(!calls.contains("excluded.py"), "{calls}");
+}
