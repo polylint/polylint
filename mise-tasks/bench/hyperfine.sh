@@ -135,14 +135,26 @@ except (ValueError, KeyError, TypeError):
 print(f"{label}: {checked} files checked, {errored} errored, exit {code}")
 for tool in document.get("degraded") or []:
     print(f"warning: {label}: {len(tool['files'])} {tool['language']} files handled without {tool['tool']}", file=sys.stderr)
-if errored:
-    for error in document["errors"][:3]:
+
+# A file's message joins the reasons of every engine that failed on it, so one is excused only when nothing but
+# missing components is left in it.
+missing = [component["reason"] for component in (document.get("components") or {}).get("missing", [])]
+
+
+def excused(message):
+    for reason in missing:
+        message = message.replace(reason, "")
+    return allow_missing and not message.strip("; ")
+
+
+failures = [error for error in document["errors"] if not excused(error["message"])]
+if failures:
+    for error in failures[:3]:
         print(f"  {error['path']}: {error['message']}", file=sys.stderr)
-    if not allow_missing:
-        sys.exit(f"error: {label} failed on {errored} files; the timings would measure the failures")
+    sys.exit(f"error: {label} failed on {len(failures)} files; the timings would measure the failures")
 if not checked:
     sys.exit(f"error: {label} checked no file")
-if code not in ((0, 1, 2) if allow_missing else (0, 1)):
+if code not in ((0, 1, 2) if allow_missing and missing else (0, 1)):
     sys.exit(f"error: {label} exited {code}: 0 and 1 (findings) are the only complete runs")
 PY
     then

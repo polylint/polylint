@@ -41,10 +41,12 @@ import json, os, sys
 kind = sys.argv[1]
 if "json" in sys.argv:
     checked, errored = json.loads(os.environ[f"STUB_{kind.upper()}"])
-    errors = [{"path": "src/lib.rs", "message": "grammar 'rust' is unavailable"}] * errored
+    errors = [{"path": "src/lib.rs", "message": os.environ["STUB_ERROR"]}] * errored
     degraded = [{"tool": "rustfmt", "language": "rust", "reason": "not found on PATH", "files": ["src/lib.rs"]}]
     summary = {"checked": checked, "skipped": 0, "errored": errored}
-    print(json.dumps({"results": [], "errors": errors, "degraded": degraded, "summary": summary}))
+    missing = [{"name": "web", "kind": "incompatible", "reason": "incompatible: web: no lock", "blocking": True}]
+    document = {"results": [], "errors": errors, "degraded": degraded, "summary": summary}
+    print(json.dumps({**document, "components": {"used": [], "installed_now": [], "missing": missing}}))
     sys.exit(2 if errored else 1)
 if kind in ("lint", "fmt"):
     if "--no-cache" not in sys.argv:
@@ -54,7 +56,12 @@ if kind in ("lint", "fmt"):
 
 
 def bench(
-    *, lint: str = "[3, 0]", fmt: str = "[3, 0]", timed_exit: str = "1", cached_exit: str = "1"
+    *flags: str,
+    lint: str = "[3, 0]",
+    fmt: str = "[3, 0]",
+    timed_exit: str = "1",
+    cached_exit: str = "1",
+    error: str = "grammar 'rust' is unavailable",
 ) -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as directory:
         base = Path(directory)
@@ -64,7 +71,7 @@ def bench(
             (base / name).write_text(body, encoding="utf-8")
             (base / name).chmod(0o755)
         return subprocess.run(
-            ["bash", str(SCRIPT), str(base / "corpus"), str(base / "out"), "--new", str(base / "poly")],
+            ["bash", str(SCRIPT), str(base / "corpus"), str(base / "out"), "--new", str(base / "poly"), *flags],
             env={
                 **os.environ,
                 "PATH": f"{base / 'bin'}{os.pathsep}{os.environ['PATH']}",
@@ -72,6 +79,7 @@ def bench(
                 "STUB_FMT": fmt,
                 "STUB_TIMED_EXIT": timed_exit,
                 "STUB_CACHED_EXIT": cached_exit,
+                "STUB_ERROR": error,
             },
             capture_output=True,
             text=True,
@@ -92,6 +100,19 @@ class CoverageTests(unittest.TestCase):
         self.assertIn("lint failed on 2 files", run.stderr)
         self.assertIn("grammar 'rust' is unavailable", run.stderr)
         self.assertNotIn("== startup", run.stdout)
+
+    def test_allowing_missing_components_excuses_only_their_failures(self) -> None:
+        flag, missing = "--allow-missing-components", "incompatible: web: no lock"
+        run = bench(flag, lint="[1, 2]", error=missing)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("summary.md written", run.stdout)
+        for error in ("grammar 'rust' is unavailable", f"{missing}; grammar 'rust' is unavailable"):
+            run = bench(flag, lint="[1, 2]", error=error)
+            self.assertEqual(run.returncode, 1, run.stdout)
+            self.assertIn("lint failed on 2 files", run.stderr)
+            self.assertNotIn("summary.md written", run.stdout)
+        run = bench(lint="[1, 2]", error=missing)
+        self.assertEqual(run.returncode, 1, run.stdout)
 
     def test_a_missing_formatter_is_refused(self) -> None:
         run = bench(fmt="[1, 2]")
