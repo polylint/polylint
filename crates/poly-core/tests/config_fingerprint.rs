@@ -142,3 +142,77 @@ fn a_single_root_config_is_reported_once_and_without_a_root() {
     assert_eq!(run.configs[0].root, None, "the root config carries no root");
     assert!(run.results.iter().all(|result| result.config == 0), "{:?}", run.results);
 }
+
+/// Lint `root` under the one config file at `policy`, as `--config` does, and return its fingerprint.
+fn explicit_hash(root: &Path, policy: &Path) -> String {
+    let config = Config::load_file(policy).expect("load the explicit config");
+    let options = RunOptions {
+        explicit_config: true,
+        ..options()
+    };
+    let run = poly_core::lint_run(&[root.to_path_buf()], &config, &options, false, false).expect("lint run");
+    assert_eq!(run.configs.len(), 1, "one config governs every file: {:?}", run.configs);
+    assert_eq!(run.configs[0].root, None, "an explicit config names no root");
+    run.configs[0].hash.clone()
+}
+
+/// An explicit config is the same policy as the discovered file with the same content, wherever it sits:
+/// outside the source tree here, with a rule directory the loader makes absolute.
+#[test]
+fn an_explicit_config_hashes_like_the_discovered_one() {
+    let policy = "[defaults]\nline_length = 97\n[rules]\ndirs = [\".poly/rules\"]\n[cache]\ndir = \"cache\"\n";
+    let source = repo(policy);
+    let first = tempfile::tempdir().expect("tmp");
+    let second = tempfile::tempdir().expect("tmp");
+    write(&first.path().join("trusted.toml"), policy);
+    write(&second.path().join("other-name.toml"), policy);
+
+    let discovered = single_hash(source.path());
+    assert_eq!(
+        explicit_hash(source.path(), &first.path().join("trusted.toml")),
+        discovered
+    );
+    assert_eq!(
+        explicit_hash(source.path(), &second.path().join("other-name.toml")),
+        discovered
+    );
+}
+
+/// The digest follows the policy, an `extends` base included, and not the discovered config beside the source.
+#[test]
+fn an_explicit_config_change_moves_the_hash() {
+    let source = repo("[defaults]\nline_length = 120\n");
+    let policy = tempfile::tempdir().expect("tmp");
+    let file = policy.path().join("trusted.toml");
+    let base = policy.path().join("base.toml");
+    write(&base, "[defaults]\nline_length = 97\n");
+    write(&file, "extends = [\"./base.toml\"]\n");
+    let before = explicit_hash(source.path(), &file);
+    assert_ne!(before, "unresolved");
+
+    write(&base, "[defaults]\nline_length = 98\n");
+    assert_ne!(before, explicit_hash(source.path(), &file));
+
+    write(&base, "[defaults]\nline_length = 97\n");
+    write(&source.path().join("poly.toml"), "[defaults]\nline_length = 60\n");
+    assert_eq!(before, explicit_hash(source.path(), &file));
+}
+
+/// A config built in code has no document to digest, so it says so rather than claim an identity.
+#[test]
+fn a_config_built_in_code_stays_unresolved() {
+    let source = repo("");
+    let options = RunOptions {
+        explicit_config: true,
+        ..options()
+    };
+    let run = poly_core::lint_run(
+        &[source.path().to_path_buf()],
+        &Config::default(),
+        &options,
+        false,
+        false,
+    )
+    .expect("lint run");
+    assert_eq!(run.configs[0].hash, "unresolved");
+}

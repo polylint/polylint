@@ -102,6 +102,9 @@ pub struct Config {
     /// The exec-capable keys trust withheld from this config (ADR 0059), reported with the run's
     /// config fingerprints so a caller can tell a restricted run from a trusted one.
     pub trust: poly_config::trust::TrustState,
+    /// The merged table this config was loaded from, which the config fingerprint digests for an
+    /// explicit config file. `None` for a config built in code.
+    pub resolved: Option<std::sync::Arc<poly_config::ResolvedTable>>,
     /// `[cache] dir`: where a run keeps its result cache instead of the per-user default. Absolute: the
     /// loader anchors a relative one at the root `poly.toml` declaring it, so `poly cache`, the hook
     /// runner and a run from any directory name the same cache. Root-only; withheld until trusted.
@@ -135,6 +138,7 @@ impl Default for Config {
             rules_builtin_pack: true,
             components: Default::default(),
             trust: Default::default(),
+            resolved: None,
             cache_dir: None,
             cache_enabled: true,
         }
@@ -595,6 +599,7 @@ impl From<poly_config::PolyConfig> for Config {
             rules_dirs: v2_dirs.unwrap_or(pc.rules.dirs),
             components: pc.components,
             trust: pc.trust,
+            resolved: pc.resolved,
             cache_dir: pc.cache.dir.map(PathBuf::from),
             cache_enabled: pc.cache.enabled,
         }

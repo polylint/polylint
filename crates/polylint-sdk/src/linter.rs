@@ -11,6 +11,7 @@ use poly_core::{FormatRun, LintRun};
 use poly_engine_api::tool_executor::{RunContextToolsExt, ToolExecutor};
 
 use crate::error::Error;
+use crate::inventory::FileInventory;
 use crate::request::{FormatRequest, LintRequest, RunSpec};
 use crate::run;
 
@@ -181,6 +182,21 @@ impl Linter {
     pub fn lint(&self, request: LintRequest) -> Result<LintRun, Error> {
         let (spec, fix, debug) = request.into_parts();
         run::lint(&self.inner, &spec, fix, debug)
+    }
+
+    /// [`lint`](Self::lint), plus the list of every file the run discovered and what became of it.
+    ///
+    /// The run's results name only files with something to report; the inventory also names the
+    /// clean ones. `limit` bounds how many paths it holds: past it the first ones by path are kept,
+    /// the rest are counted in [`FileInventory::omitted`], and
+    /// [`FileInventory::is_complete`] is false. The run itself is the one `lint` returns.
+    ///
+    /// # Errors
+    ///
+    /// As [`lint`](Self::lint).
+    pub fn lint_with_inventory(&self, request: LintRequest, limit: usize) -> Result<(LintRun, FileInventory), Error> {
+        let (spec, fix, debug) = request.into_parts();
+        run::lint_with_inventory(&self.inner, &spec, fix, debug, limit)
     }
 
     /// Format what `request` names; a dry run unless

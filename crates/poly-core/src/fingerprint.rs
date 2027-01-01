@@ -58,10 +58,13 @@ pub(crate) fn fingerprints(
         .map(|id| {
             let dir = configs.config_dir(id);
             let hash = dir.map_or_else(
-                // No directory means an explicit `--config`: the cascade was
-                // bypassed, so there is no directory to resolve a table from and
-                // nothing honest to hash.
-                || "unresolved".to_owned(),
+                // No directory means the cascade was bypassed: an explicit `--config`,
+                // whose own table is hashed, or a config built in code, which has none
+                // and so nothing honest to hash.
+                || match &configs.config(id).resolved {
+                    Some(resolved) => hash_table(&resolved.table, &resolved.dir),
+                    None => "unresolved".to_owned(),
+                },
                 |dir| match poly_config::PolyConfig::effective_table_with(dir, resolver) {
                     Ok(table) => hash_table(&table, dir),
                     // A config that failed to re-resolve is reported as unknown
@@ -137,7 +140,7 @@ fn hash_table(table: &toml::Table, dir: &Path) -> String {
 }
 
 /// Rewrite `[rules] dirs` (v1) and `[engines.astgrep] rule_dirs` (v2) entries as
-/// paths relative to `dir`, leaving anything already relative alone.
+/// paths relative to `dir`, one spelling for an entry the loader anchored and one it did not.
 fn relativize_rule_dirs(table: &mut toml::Table, dir: &Path) {
     if let Some(dirs) = table
         .get_mut("rules")
@@ -170,7 +173,10 @@ fn relativize_entries(dirs: &mut toml::Value, dir: &Path) {
     let Some(dirs) = dirs.as_array_mut() else { return };
     for entry in dirs {
         let Some(path) = entry.as_str() else { continue };
-        let relative = Path::new(path)
+        // Joining leaves an absolute entry as it is; for a relative one it drops a leading `./`,
+        // which stripping an anchored entry drops too.
+        let relative = dir
+            .join(path)
             .strip_prefix(dir)
             .map_or_else(|_| path.to_owned(), portable);
         *entry = toml::Value::String(relative);

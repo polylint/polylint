@@ -7,6 +7,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- `polylint-sdk`: `Linter::lint_with_inventory` also returns every file the run discovered as checked, skipped or
+  errored, clean files included. A path limit bounds the list, which says when it is incomplete (#398).
+
 ### Changed
 
 - The `uncomment` engine is uncomment 3.13, and grammars come from tree-sitter-language-pack 2.4.0. An offline machine
@@ -38,6 +43,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 - `--debug` JSON keeps the record of a clean file, with the engines that checked it, also under `--report-scope`. An
   engine that had nothing to check the file with is marked `idle`, and a tool whose own `files` or
   `exclude` filter leaves the file out is not listed (#385, #389, #394).
+- The report's `configs` carries a real hash for an explicit `--config` file (or SDK `config`), the same one a discovered
+  `poly.toml` with that content has, instead of `unresolved` (#397).
 - **Hook snapshots keep the staged file modes.** Under a `077` umask an isolated hook saw `0700` for a file the index
   records as `100755`, and a later run reused that copy (#387).
 
