@@ -58,10 +58,13 @@ pub(crate) fn fingerprints(
         .map(|id| {
             let dir = configs.config_dir(id);
             let hash = dir.map_or_else(
-                // No directory means an explicit `--config`: the cascade was
-                // bypassed, so there is no directory to resolve a table from and
-                // nothing honest to hash.
-                || "unresolved".to_owned(),
+                // No directory means the cascade was bypassed: an explicit `--config`,
+                // whose own table is hashed, or a config built in code, which has none
+                // and so nothing honest to hash.
+                || match &configs.config(id).resolved {
+                    Some(resolved) => hash_table(&resolved.table, &resolved.dir),
+                    None => "unresolved".to_owned(),
+                },
                 |dir| match poly_config::PolyConfig::effective_table_with(dir, resolver) {
                     Ok(table) => hash_table(&table, dir),
                     // A config that failed to re-resolve is reported as unknown

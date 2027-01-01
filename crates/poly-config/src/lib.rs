@@ -28,6 +28,7 @@ pub mod network;
 mod overrides;
 mod oxfmt_native;
 mod oxlint_native;
+mod resolved;
 pub mod rule_packs;
 pub mod run_context;
 pub mod run_control;
@@ -57,6 +58,7 @@ pub use overrides::{parse_set, run_overrides, set_run_overrides};
 pub use oxfmt_native::{OxfmtNative, OxfmtOverride, resolve_oxfmt_native};
 pub use oxlint_native::OxlintNative;
 use oxlint_native::resolve_oxlint_native;
+pub use resolved::ResolvedTable;
 pub use rule_packs::{DirectoryRulePackSource, RulePack, RulePackSource};
 pub use run_context::{RunContext, RunContextBuilder};
 pub use run_control::{FilesExamined, RunControl, Stopped, stopped_after};
@@ -158,6 +160,8 @@ pub struct PolyConfig {
     pub required_version: Option<String>,
     /// Which exec-capable keys were withheld because the repository is not trusted.
     pub trust: trust::TrustState,
+    /// The table this config was loaded from; `None` for one no config file governs.
+    pub resolved: Option<std::sync::Arc<ResolvedTable>>,
 }
 
 /// `[rules]` — user-defined ast-grep YAML custom-rule directories.
@@ -694,6 +698,7 @@ fn finalize_with(
     cache_anchor: &Path,
     overrides_anchor: Option<&Path>,
 ) -> anyhow::Result<PolyConfig> {
+    let resolved = Some(resolved::capture(&table, typos_dir));
     // Before the `--set` layer: the user's own command line is not gated.
     let trust = trust::gate(&mut table, typos_dir);
     cache::anchor_dir_in_table(&mut table, cache_anchor);
@@ -703,7 +708,11 @@ fn finalize_with(
     }
     normalize_effective_table(&mut table);
     let raw: RawPolyConfig = table.try_into()?;
-    let mut config = PolyConfig { trust, ..raw.into() };
+    let mut config = PolyConfig {
+        trust,
+        resolved,
+        ..raw.into()
+    };
     check_required_version(config.required_version.as_deref(), env!("CARGO_PKG_VERSION"))?;
     config.rules.resolve_relative_to(typos_dir);
     v2::resolve_rule_dirs_typed(&mut config.engines, typos_dir);
@@ -980,6 +989,7 @@ impl From<RawPolyConfig> for PolyConfig {
             components: raw.components,
             required_version: raw.required_version,
             trust: trust::TrustState::default(),
+            resolved: None,
         }
     }
 }

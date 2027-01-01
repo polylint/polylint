@@ -103,3 +103,41 @@ fn an_injected_executor_receives_the_tool_calls() {
         run.errors[0]
     );
 }
+
+/// An explicit config outside the root is identified by its content, on lint and format alike.
+#[test]
+fn an_explicit_config_has_a_concrete_fingerprint() {
+    let dir = common::project(&[("src/app.py", "x = 1\n")]);
+    let hash = |policy: &str, overrides: &[&str]| {
+        let shared = common::project(&[("trusted.toml", policy)]);
+        let config = shared.path().join("trusted.toml");
+        let run = linter()
+            .lint(
+                LintRequest::new(["src"])
+                    .root(dir.path())
+                    .config(&config)
+                    .overrides(overrides.iter().copied())
+                    .no_cache(true),
+            )
+            .expect("a lint run with an explicit config");
+        let formatted = linter()
+            .format(
+                FormatRequest::new(["src"])
+                    .root(dir.path())
+                    .config(&config)
+                    .overrides(overrides.iter().copied())
+                    .no_cache(true),
+            )
+            .expect("a format run with an explicit config");
+        assert_eq!(run.configs.len(), 1, "{:?}", run.configs);
+        assert_eq!(run.configs, formatted.configs);
+        run.configs[0].hash.clone()
+    };
+
+    let policy = "[defaults]\nline_length = 97\n";
+    let first = hash(policy, &[]);
+    assert_ne!(first, "unresolved");
+    assert_eq!(first, hash(policy, &[]), "the same policy in another directory");
+    assert_ne!(first, hash("[defaults]\nline_length = 98\n", &[]), "a changed policy");
+    assert_ne!(first, hash(policy, &["defaults.line_length=98"]), "a changed override");
+}
