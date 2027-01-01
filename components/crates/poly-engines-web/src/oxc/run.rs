@@ -123,6 +123,7 @@ impl SourceLinter {
             .with_options(ParseOptions {
                 parse_regular_expression: true,
                 allow_return_outside_function: true,
+                build_module_record: true,
                 ..ParseOptions::default()
             })
             .with_config(RuntimeParserConfig::new(false))
@@ -144,7 +145,12 @@ impl SourceLinter {
         let mut semantic = semantic_ret.semantic;
         semantic.set_irregular_whitespaces(ret.irregular_whitespaces);
 
-        let module_record = Arc::new(ModuleRecord::new(path, &ret.module_record, &semantic));
+        let Some(module_record) = &ret.module_record else {
+            return Err(vec![OxcDiagnostic::error(
+                "oxc returned no module record for this script",
+            )]);
+        };
+        let module_record = Arc::new(ModuleRecord::new(path, module_record, &semantic));
         let mut options = ContextSubHostOptions::default();
         options.framework_options = section.framework_options;
         options.parser_tokens = ret.tokens.into_boxed_slice();

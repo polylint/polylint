@@ -65,7 +65,7 @@ pub struct RumdlEngine;
 /// [`contains_go_template_markdown`]), and the MD020 guard ([`GuardedMd020`]). Bump the
 /// suffix whenever any of these change so stale cached diagnostics are
 /// invalidated.
-const RUMDL_VERSION: &str = "0.4.3+polylint-rumdl-oxc163+defaults5-mdx-rules-tmplskip-codeaware-md020guard-md038fmt-structfix+ruleparams1+extendsel2+oxc_formatter_markdown-826a5bc+md-embed-1+oxfmtrc-scope-1+links1+fmt-err-2";
+const RUMDL_VERSION: &str = "0.5.0+polylint-rumdl-oxc165+defaults5-mdx-rules-tmplskip-codeaware-md020guard-md038fmt-structfix+ruleparams1+extendsel2+oxc_formatter_markdown-244b7e9+md-embed-1+oxfmtrc-scope-1+links1+fmt-err-2";
 
 /// rumdl-proprietary stylistic rules disabled by default.
 ///
@@ -344,10 +344,11 @@ const MD038: &str = "MD038";
 ///
 /// CommonMark §4.2 requires a heading's closing sequence of `#`s to be preceded
 /// by whitespace, so `### C#` has *no* closing sequence — it is an ordinary open
-/// ATX heading whose content is `C#`. MD020 reads the trailing `#` as a
-/// malformed closing sequence anyway and rewrites the line to `### C #`, which
-/// MD003 then normalises to `### C`, silently dropping the `#` from the rendered
-/// heading. [`GuardedMd020`] suppresses that branch.
+/// ATX heading whose content is `C#`. MD020 leaves that one alone since rumdl
+/// 0.5, but still reads a trailing run as long as the opening one (`# Foo#`) as a
+/// malformed closing sequence and rewrites the line to `# Foo #`, which MD003 then
+/// normalises to `# Foo`, silently dropping the `#` from the rendered heading.
+/// [`GuardedMd020`] suppresses that branch.
 static HEADING_TEXT_ENDS_IN_HASH: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*#+\s.*?[^#\s\\]#+\s*(?:\{#[^}]+\})?\s*$").expect("valid regex"));
 
@@ -357,7 +358,7 @@ static HEADING_TEXT_ENDS_IN_HASH: LazyLock<Regex> =
 /// `#Foo #` lack the space *after* the opening hashes, so they are not headings
 /// at all and rewriting them is correct. Only the "missing space before the
 /// closing hashes" branch is suppressed, because the construct it reports
-/// (`### C#`, `## F#`) is valid CommonMark and applying its fix corrupts the
+/// (`# Foo#`, `## Foo##`) is valid CommonMark and applying its fix corrupts the
 /// heading text.
 ///
 /// A line is protected only when the author actually wrote it — it must match
@@ -366,15 +367,10 @@ static HEADING_TEXT_ENDS_IN_HASH: LazyLock<Regex> =
 /// has inserted the opening space; that intermediate line was never authored and
 /// stays fixable, which keeps `##Foo##` → `## Foo ##` intact.
 ///
-/// [`guarded_rules`] swaps this in for every lint and format run. Two narrow
-/// cases still escape the guard, both waiting on the upstream fix:
-///
-/// - A heading written *without* the mandatory space after the opening hashes
-///   (`###C#`) is not a heading at all, so MD018 rewrites it to `### C#` first;
-///   that line was never authored and is indistinguishable from a malformed
-///   closed heading, so MD020 still reaches it.
-/// - A document carrying an inline `rumdl-configure-file` override for MD020
-///   makes rumdl's fix coordinator recreate the rule straight from its registry.
+/// [`guarded_rules`] swaps this in for every lint and format run. One narrow case
+/// still escapes the guard: a document carrying an inline `rumdl-configure-file`
+/// override for MD020 makes rumdl's fix coordinator recreate the rule straight
+/// from its registry.
 #[derive(Clone)]
 struct GuardedMd020 {
     inner: MD020NoMissingSpaceClosedAtx,
@@ -793,16 +789,14 @@ mod tests {
         }
     }
 
-    /// Pins the one residual gap documented on [`GuardedMd020`]: `###C#` is not a
-    /// heading (no space after the opening hashes), MD018 rewrites it to `### C#`
-    /// mid-run, and that synthesised line is still MD020's to mangle. Update this
-    /// test when the upstream MD020 fix lands and the guard can be dropped.
+    /// `###C#` is not a heading (no space after the opening hashes). MD018 rewrites it to
+    /// `### C#` mid-run, a line the author never wrote, so only MD020 itself can spare its `#`.
     #[test]
-    fn known_residual_heading_missing_opening_space_still_loses_trailing_hash() {
+    fn heading_missing_its_opening_space_keeps_the_trailing_hash() {
         let engine = RumdlEngine;
         let src = source("###C#\n");
         match engine.format(&src, &default_cfg()).expect("format succeeded") {
-            FormatOutput::Formatted(out) => assert_eq!(out, "### C #\n"),
+            FormatOutput::Formatted(out) => assert_eq!(out, "### C#\n"),
             FormatOutput::Unchanged => panic!("expected MD018 to rewrite `###C#`"),
         }
     }
@@ -817,6 +811,19 @@ mod tests {
                 FormatOutput::Unchanged
             ),
             "`### C#` must survive formatting untouched"
+        );
+    }
+
+    /// rumdl takes a trailing run as long as the opening one for a closing sequence.
+    #[test]
+    fn heading_text_ending_in_an_equal_hash_run_is_not_rewritten_by_format() {
+        let src = source("# Channel#\n\n## Foo##\n\nText.\n");
+        assert!(
+            matches!(
+                RumdlEngine.format(&src, &default_cfg()).expect("format succeeded"),
+                FormatOutput::Unchanged
+            ),
+            "a `#` run that touches the text is heading text"
         );
     }
 
