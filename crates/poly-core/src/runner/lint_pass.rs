@@ -92,7 +92,7 @@ pub(super) fn lint_content(
         if let Some(payload) = reused
             && let Some(mut diags) = decode_payload(payload)
         {
-            push_engine_debug(debug.as_mut(), plan, Some(f), DebugSource::CacheHit);
+            push_engine_debug(debug.as_mut(), plan, Some((f, content.len())), DebugSource::CacheHit);
             if keep {
                 payloads.push(payload.to_vec());
             }
@@ -105,7 +105,7 @@ pub(super) fn lint_content(
         // A batch already computed this engine's answer for exactly this
         // content; recomputing it would cost a process spawn.
         if let Some(mut diags) = prefilled.take(&f.path, plan.engine.name(), content) {
-            push_engine_debug(debug.as_mut(), plan, Some(f), DebugSource::Batched);
+            push_engine_debug(debug.as_mut(), plan, Some((f, content.len())), DebugSource::Batched);
             if keep {
                 payloads.push(encode_payload(&diags));
             }
@@ -135,7 +135,12 @@ pub(super) fn lint_content(
                 continue;
             }
         };
-        push_engine_debug(debug.as_mut(), plan, Some(f), DebugSource::Ran(clock.started()));
+        push_engine_debug(
+            debug.as_mut(),
+            plan,
+            Some((f, content.len())),
+            DebugSource::Ran(clock.started()),
+        );
         // Record raw severities so a later config-only remap can be applied
         // identically on both reuse and recompute.
         if keep {

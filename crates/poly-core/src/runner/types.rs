@@ -227,7 +227,7 @@ pub struct EngineDebug {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub batched: bool,
     /// Whether the engine was called but had nothing to check this file with: it
-    /// holds no rule for the language, its host tool is missing, or its own file
+    /// holds no rule that applies to it, its host tool is missing, or its own file
     /// filter excludes the path. Omitted from JSON when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub idle: bool,
@@ -318,11 +318,12 @@ pub struct LintResult {
 }
 
 impl LintResult {
-    /// Whether `--debug` recorded which engines checked this file, which keeps its record in the
-    /// results when there is nothing else to report about it.
+    /// Whether `--debug` recorded which engines ran on this file, which keeps its record in the
+    /// results when there is nothing else to report about it. A skipped file keeps it too: the record
+    /// then shows which engines had nothing to check it with.
     #[must_use]
     pub fn has_engine_evidence(&self) -> bool {
-        self.skipped.is_none() && self.debug.as_ref().is_some_and(|debug| !debug.engines.is_empty())
+        self.debug.as_ref().is_some_and(|debug| !debug.engines.is_empty())
     }
 
     /// The run-level entry for the engine failure this result carries, when it carries one.

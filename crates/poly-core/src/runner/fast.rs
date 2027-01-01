@@ -769,7 +769,7 @@ fn declines_file(entry: &EnginePlan, path: &Path) -> bool {
 }
 
 #[cfg(feature = "engine-quality")]
-fn quality_check(entry: &EnginePlan, file: &DiscoveredFile, size: usize) -> SelectedQuality {
+pub(super) fn quality_check(entry: &EnginePlan, file: &DiscoveredFile, size: usize) -> SelectedQuality {
     let coverage = crate::engines::quality::file_coverage(&file.path, &file.language, size, &entry.config);
     if !(coverage.text_or_path || coverage.structural) {
         SelectedQuality::Idle
@@ -781,7 +781,7 @@ fn quality_check(entry: &EnginePlan, file: &DiscoveredFile, size: usize) -> Sele
 }
 
 #[cfg(not(feature = "engine-quality"))]
-fn quality_check(_entry: &EnginePlan, _file: &DiscoveredFile, _size: usize) -> SelectedQuality {
+pub(super) fn quality_check(_entry: &EnginePlan, _file: &DiscoveredFile, _size: usize) -> SelectedQuality {
     SelectedQuality::Idle
 }
 

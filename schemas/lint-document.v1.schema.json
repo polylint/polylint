@@ -146,7 +146,7 @@
           "type": ["string", "null"]
         },
         "error": {
-          "description": "The engine failure that stopped this file being linted, when one did.\n\nDeliberately a separate field from [`LintResult::skipped`]: a skip is poly\ncorrectly declining a file, an error is poly failing on one it accepted,\nand a consumer that cannot tell them apart is back to trusting a run that\nchecked less than it claimed. Populated on the synthetic entries the\nJSON/TOON renderers append for [`LintRun::errors`].",
+          "description": "The engine failure on this file, when there was one.\n\nDeliberately a separate field from [`LintResult::skipped`]: a skip is poly\ncorrectly declining a file, an error is poly failing on one it accepted,\nand a consumer that cannot tell them apart is back to trusting a run that\nchecked less than it claimed. `diagnostics` beside it are what the other\nengines found. Also populated on the synthetic entries the JSON/TOON\nrenderers append for [`LintRun::errors`].",
           "type": ["string", "null"]
         },
         "config": {
@@ -427,7 +427,7 @@
           "type": "boolean"
         },
         "idle": {
-          "description": "Whether the engine was called but had nothing to check this file with: it\nholds no rule for the language, its host tool is missing, or its own file\nfilter excludes the path. Omitted from JSON when false.",
+          "description": "Whether the engine was called but had nothing to check this file with: it\nholds no rule that applies to it, its host tool is missing, or its own file\nfilter excludes the path. Omitted from JSON when false.",
           "type": "boolean"
         }
       },
