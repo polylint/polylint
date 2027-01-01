@@ -299,7 +299,7 @@ fi
 if [[ "$VERSION" != *-* ]]; then
   DOC_PINS=(
     "README.md:set \`POLY_VERSION=${VERSION}\` to pin a release"
-    "$DOC_INSTALL:POLY_VERSION=${VERSION} curl "
+    "$DOC_INSTALL:| POLY_VERSION=${VERSION} sh"
     "$DOC_INSTALL:version: v${VERSION} # omit for the latest release"
     "$DOC_INSTALL:poly ${VERSION} (release build v${VERSION}, release)"
     "$DOC_INSTALL:poly ${VERSION} (dev build v${VERSION}-"

@@ -57,7 +57,7 @@ Both detect the platform, download the matching release archive, and verify it a
 release's `sha256sums.txt`. Set `POLY_VERSION` to pin an exact release:
 
 ```sh
-POLY_VERSION=0.41.0 curl -fsSL https://raw.githubusercontent.com/polylint/polylint/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/polylint/polylint/main/install.sh | POLY_VERSION=0.41.0 sh
 ```
 
 ## GitHub Actions
