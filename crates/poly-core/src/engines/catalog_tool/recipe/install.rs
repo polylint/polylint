@@ -215,8 +215,9 @@ fn adopt_existing(path: &Path, asset: &Asset, kind: ReleaseKind) -> bool {
     if !std::fs::metadata(path).is_ok_and(|meta| meta.is_file()) || !owned_dir(directory) {
         return false;
     }
+    let was_private = dir_is_private(directory);
     #[cfg(unix)]
-    if !dir_is_private(directory) {
+    if !was_private {
         use std::os::unix::fs::PermissionsExt;
         if std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700)).is_err() {
             return false;
@@ -225,6 +226,11 @@ fn adopt_existing(path: &Path, asset: &Asset, kind: ReleaseKind) -> bool {
     let Ok(_held) = version_dir(path, asset, kind).and_then(|directory| lock_install(&directory)) else {
         return false;
     };
+    // The process that held the lock may have finished this install. Its stamp vouches for the file,
+    // whose own digest is not the pinned one when it came out of an archive.
+    if was_private && is_installed(path, asset) {
+        return true;
+    }
     if file_digest(path).is_some_and(|digest| digest == asset.sha256) {
         return record_stamp(path, &asset.sha256).is_ok();
     }

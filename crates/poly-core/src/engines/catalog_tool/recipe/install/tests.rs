@@ -502,6 +502,28 @@ fn a_file_without_a_stamp_is_adopted_only_under_the_install_lock() {
     assert!(is_installed(&path, &asset));
 }
 
+/// The digest pinned for an archive is not the digest of the member extracted from it.
+#[test]
+fn an_archive_install_finished_while_waiting_for_the_lock_is_accepted() {
+    let asset = Asset {
+        url: "http://127.0.0.1:1/unreachable.tar.gz".to_owned(),
+        sha256: sha(b"the archive"),
+        member: Some("tool".to_owned()),
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("tool");
+    std::fs::write(&path, b"the member").expect("write");
+    let held = lock_install(dir.path()).expect("lock");
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| ensure_when(true, &path, &asset, ReleaseKind::Binary));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        record_stamp(&path, &asset.sha256).expect("stamp");
+        drop(held);
+        waiting.join().expect("join").expect("accepts the finished install");
+    });
+    assert!(is_installed(&path, &asset));
+}
+
 #[test]
 fn concurrent_installs_of_one_tool_download_it_once() {
     let body = b"shared payload";
