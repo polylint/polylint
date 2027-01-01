@@ -84,10 +84,10 @@
 //!   cache is stale, silently leaking the unstaged edit. Sourcing from the index
 //!   OID removes that dependency entirely.)
 //! - A path is (re)materialized only when its **index OID changed** since the
-//!   last snapshot, its snapshot copy is missing, its file type or executable
-//!   bit differs from the staged mode, or that copy's `(size, mtime)`
-//!   no longer matches what was observed right after it was written — tracked by
-//!   a manifest of `path → (OID, size, mtime)`. Unchanged paths are left
+//!   last snapshot, its snapshot copy is missing, its file type or
+//!   permissions differ from the staged mode, or that copy's `(size, mtime)` no
+//!   longer matches what was observed right after it was written — tracked by a
+//!   manifest of `path → (OID, size, mtime)`. Unchanged paths are left
 //!   untouched, so their mtime is stable across runs and a compiler sees
 //!   "unchanged" and does not rebuild.
 //!
@@ -141,7 +141,7 @@ pub(crate) use self::link_guard::LinkGuard;
 pub use self::scope::{SnapshotScope, referenced_paths};
 
 use self::include::materialize_includes;
-use self::manifest::{is_up_to_date, prune_stale, read_manifest, write_manifest};
+use self::manifest::{apply_staged_permissions, is_up_to_date, prune_stale, read_manifest, write_manifest};
 use self::submodule::materialize_submodules;
 use self::symlinks::sanitize_symlinks;
 
@@ -244,6 +244,7 @@ fn refresh(root: &Path, dir: &Path, includes: &[String], scope: SnapshotScope<'_
     // checkout's omitted file, a worktree deletion).
     to_checkout.extend(links::materialize(root, dir, &selection.links, &all)?);
     git::checkout_index_paths(root, dir, &to_checkout)?;
+    apply_staged_permissions(dir, &to_checkout, &all);
     // `all`, not `staged`: a mirrored directory's tracked links are copied verbatim.
     sanitize_symlinks(dir, &all);
 
@@ -513,13 +514,16 @@ mod tests {
         git(repo, &["add", "launch.sh"]);
         let snap = StagedSnapshot::create_in(cache.path(), repo, &[]).expect("first");
         let copy = snap.path().join("launch.sh");
-        let modified = std::fs::metadata(&copy).unwrap().modified().unwrap();
-        std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(std::fs::metadata(&copy).unwrap().modified().unwrap(), modified);
+        // `0700` is what a checkout under a `077` umask leaves: executable, yet not the staged mode.
+        for mutated in [0o644, 0o700] {
+            let modified = std::fs::metadata(&copy).unwrap().modified().unwrap();
+            std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(mutated)).unwrap();
+            assert_eq!(std::fs::metadata(&copy).unwrap().modified().unwrap(), modified);
 
-        StagedSnapshot::create_in(cache.path(), repo, &[]).expect("refresh");
-        assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o111, 0o111);
-        assert_matches_index(repo, snap.path(), "launch.sh", "snapshot permissions changed");
+            StagedSnapshot::create_in(cache.path(), repo, &[]).expect("refresh");
+            assert_eq!(std::fs::metadata(&copy).unwrap().permissions().mode() & 0o777, 0o755);
+            assert_matches_index(repo, snap.path(), "launch.sh", "snapshot permissions changed");
+        }
     }
 
     #[test]

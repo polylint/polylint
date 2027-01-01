@@ -90,13 +90,53 @@ fn matches_staged_mode(metadata: &std::fs::Metadata, entry: &git::StagedEntry) -
     {
         use std::os::unix::fs::PermissionsExt as _;
 
-        same_kind && (entry.is_symlink || (metadata.permissions().mode() & 0o111 != 0) == entry.is_executable)
+        same_kind && (entry.is_symlink || metadata.permissions().mode() & 0o777 == staged_permissions(entry))
     }
     #[cfg(not(unix))]
     {
         same_kind
     }
 }
+
+/// The permissions git's index mode names for a regular file: `0755` or `0644`.
+#[cfg(unix)]
+fn staged_permissions(entry: &git::StagedEntry) -> u32 {
+    if entry.is_executable { 0o755 } else { 0o644 }
+}
+
+/// Give each freshly checked-out path the permissions its index mode names.
+///
+/// `git checkout-index` narrows them by the umask, so a `077` umask leaves `0700` where the index
+/// records `100755`, and a hook that verifies file modes then fails on staged content that is
+/// right. The snapshot sits under an owner-only cache directory, so the wider mode exposes nothing.
+///
+/// Only paths just written from the index may be passed: a mirrored file shares its inode with the
+/// worktree, whose permissions are not the snapshot's to change. A filesystem that refuses the
+/// change keeps the checkout's own mode.
+#[cfg(unix)]
+pub(super) fn apply_staged_permissions(dir: &Path, checked_out: &[PathBuf], entries: &[git::StagedEntry]) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let checked_out: std::collections::HashSet<&PathBuf> = checked_out.iter().collect();
+    for entry in entries
+        .iter()
+        .filter(|entry| !entry.is_symlink && checked_out.contains(&entry.path))
+    {
+        let path = dir.join(&entry.path);
+        let is_stale = std::fs::symlink_metadata(&path)
+            .is_ok_and(|metadata| metadata.is_file() && !matches_staged_mode(&metadata, entry));
+        if is_stale
+            && let Err(error) =
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(staged_permissions(entry)))
+        {
+            tracing::warn!(path = %path.display(), %error, "could not set the staged file mode in the snapshot");
+        }
+    }
+}
+
+/// Windows has no permission bits to restore.
+#[cfg(not(unix))]
+pub(super) fn apply_staged_permissions(_dir: &Path, _checked_out: &[PathBuf], _entries: &[git::StagedEntry]) {}
 
 /// Remove snapshot files from the previous manifest that are no longer staged.
 /// Restricting deletion to the manifest means tool caches written into the
