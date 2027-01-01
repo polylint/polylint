@@ -10,6 +10,7 @@ pub(super) const LINT: &[(&str, OptionType)] = &[
     ("unsafe_fixes", OptionType::BOOLEAN),
     ("preview", OptionType::BOOLEAN),
     ("explicit_preview_rules", OptionType::BOOLEAN),
+    ("pylint_allow_magic_value_types", OptionType::ARRAY),
     ("pylint_max_args", OptionType::INTEGER),
     ("pylint_max_bool_expr", OptionType::INTEGER),
     ("pylint_max_branches", OptionType::INTEGER),

@@ -542,6 +542,60 @@ fn c901_is_selected_by_default_and_threshold_config_applies() {
     );
 }
 
+fn magic_value_diagnostics(allowed_types: Option<toml::Value>) -> Vec<(String, u32)> {
+    let src = make_src(
+        "m.py",
+        "def matches(value: int, name: str) -> bool:\n    if value == 42:\n        return True\n    return name == \"answer\"\n",
+    );
+    let mut cfg = engine_cfg();
+    cfg.options.insert("select".to_string(), code_array(&["PLR2004"]));
+    if let Some(types) = allowed_types {
+        cfg.options.insert("pylint_allow_magic_value_types".to_string(), types);
+    }
+
+    let mut diagnostics: Vec<_> = RuffEngine
+        .lint(&src, &cfg)
+        .unwrap()
+        .into_iter()
+        .map(|diagnostic| (diagnostic.code.unwrap(), diagnostic.span.unwrap().start_line))
+        .collect();
+    diagnostics.sort_unstable();
+    diagnostics
+}
+
+#[test]
+fn configured_magic_value_types_replace_the_default_allowlist() {
+    assert_eq!(magic_value_diagnostics(None), [("PLR2004".to_string(), 2)]);
+    assert_eq!(
+        magic_value_diagnostics(Some(code_array(&["int"]))),
+        [("PLR2004".to_string(), 4)]
+    );
+}
+
+#[test]
+fn empty_magic_value_types_clear_the_default_allowlist() {
+    assert_eq!(magic_value_diagnostics(None), [("PLR2004".to_string(), 2)]);
+    assert_eq!(
+        magic_value_diagnostics(Some(code_array(&[]))),
+        [("PLR2004".to_string(), 2), ("PLR2004".to_string(), 4)]
+    );
+}
+
+#[test]
+fn malformed_magic_value_types_keep_the_default_allowlist() {
+    assert_eq!(
+        magic_value_diagnostics(Some(code_array(&["int", "integer"]))),
+        [("PLR2004".to_string(), 2)]
+    );
+}
+
+#[test]
+fn table_magic_value_types_keep_the_default_allowlist() {
+    let mut fixture: toml::Table = toml::from_str("types = [{ int = {} }]").expect("valid TOML fixture");
+    let types = fixture.remove("types").expect("types fixture");
+    assert_eq!(magic_value_diagnostics(Some(types)), [("PLR2004".to_string(), 2)]);
+}
+
 /// The tuned-out rules stay off by default and come back with `extend_select`.
 ///
 /// Each was measured on the corpus and rejected as noise (see

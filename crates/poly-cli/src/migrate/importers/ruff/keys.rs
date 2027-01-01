@@ -93,6 +93,8 @@ pub(super) enum Kind {
     IntOrStr,
     Bool,
     List,
+    /// A list of Ruff's allowed constant types for PLR2004.
+    MagicValueTypes,
     /// A table whose values are strings or lists of strings.
     Table,
     /// Any TOML value built from strings, integers, booleans, lists and tables
@@ -105,6 +107,12 @@ pub(super) enum Kind {
 pub(super) const PLUGIN_KEYS: &[(&str, &str, &str, Kind)] = &[
     ("pydocstyle", "convention", "pydocstyle_convention", Kind::Str),
     ("mccabe", "max-complexity", "mccabe_max_complexity", Kind::Int),
+    (
+        "pylint",
+        "allow-magic-value-types",
+        "pylint_allow_magic_value_types",
+        Kind::MagicValueTypes,
+    ),
     ("pylint", "max-args", "pylint_max_args", Kind::Int),
     ("pylint", "max-bool-expr", "pylint_max_bool_expr", Kind::Int),
     ("pylint", "max-branches", "pylint_max_branches", Kind::Int),
@@ -657,11 +665,19 @@ pub(super) fn carry(value: &toml::Value, kind: Kind) -> Option<Item> {
         Kind::Bool => value.as_bool().map(bool_item),
         Kind::Table => table_item(value.as_table()?),
         Kind::Any => value_item(value).map(Item::Value),
-        Kind::List => {
+        Kind::List | Kind::MagicValueTypes => {
             let items: Option<Vec<String>> = value
                 .as_array()?
                 .iter()
-                .map(|v| v.as_str().map(str::to_string))
+                .map(|value| {
+                    let name = value.as_str()?;
+                    if matches!(kind, Kind::MagicValueTypes)
+                        && !matches!(name, "bytes" | "complex" | "float" | "int" | "str")
+                    {
+                        return None;
+                    }
+                    Some(name.to_string())
+                })
                 .collect();
             items.map(|items| str_array(&items))
         }
