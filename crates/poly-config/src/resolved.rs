@@ -13,7 +13,7 @@ use std::sync::Arc;
 pub struct ResolvedTable {
     /// The merged, normalized table.
     pub table: toml::Table,
-    /// The config file's directory, or the base directory of an in-memory config.
+    /// The config file's directory as an absolute path, or the base directory of an in-memory config.
     pub dir: PathBuf,
 }
 
@@ -22,8 +22,8 @@ pub(crate) fn capture(table: &toml::Table, dir: &Path) -> Arc<ResolvedTable> {
     let mut table = table.clone();
     crate::overrides::apply_run_overrides(&mut table);
     crate::normalize_effective_table(&mut table);
-    Arc::new(ResolvedTable {
-        table,
-        dir: dir.to_path_buf(),
-    })
+    // Absolute, so the identity does not depend on how the config path was spelled. The `.` stands
+    // in for the empty parent of a bare file name, which `absolute` refuses.
+    let dir = std::path::absolute(dir.join(".")).unwrap_or_else(|_| dir.to_path_buf());
+    Arc::new(ResolvedTable { table, dir })
 }

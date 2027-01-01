@@ -48,3 +48,30 @@ fn an_explicit_config_reports_the_hash_of_its_policy() {
     std::fs::write(&trusted, "[discovery]\nforce_exclude = false\n").expect("edit explicit config");
     assert_ne!(config_hash(dir.path(), &explicit), discovered);
 }
+
+/// The identity is the file's policy, so neither the spelling of its path nor `./` in a rule directory moves it.
+#[test]
+fn the_hash_does_not_depend_on_how_the_config_path_is_spelled() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let shared = dir.path().join("policy");
+    std::fs::create_dir_all(shared.join("policy/rules")).expect("create rule directory");
+    std::fs::write(dir.path().join("sample.py"), "import pathlib\n").expect("write source");
+    for policy in [
+        "[rules]\ndirs = [\"policy/rules\"]\n",
+        "[engines.astgrep]\nrule_dirs = [\"./policy/rules\"]\n",
+    ] {
+        let file = shared.join("poly.toml");
+        std::fs::write(&file, policy).expect("write config");
+        let absolute = config_hash(dir.path(), &["--config", file.to_str().expect("utf-8 path")]);
+        assert_eq!(config_hash(dir.path(), &["--config", "policy/poly.toml"]), absolute);
+
+        std::fs::copy(&file, dir.path().join("poly.toml")).expect("copy config");
+        assert_eq!(
+            config_hash(dir.path(), &["--config", "poly.toml"]),
+            absolute,
+            "{policy}"
+        );
+        assert_eq!(config_hash(dir.path(), &[]), absolute, "{policy}");
+        std::fs::remove_file(dir.path().join("poly.toml")).expect("remove config");
+    }
+}
