@@ -2522,7 +2522,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ast-grep-core-0.51.4-engine-6+tslp2.2.0+builtin-pack-5",
+          "version": "ast-grep-core-0.51.4-engine-6+tslp2.4.0+builtin-pack-5",
           "option_keys": [
             {
               "table": "Lint",
@@ -2594,7 +2594,7 @@
             "fix": true,
             "project": false
           },
-          "version": "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse2",
+          "version": "uncomment-3.13.0+tslp2.4.0+map3-codeonly+prose3-blocks+cols1+shared-parse3",
           "option_keys": [
             {
               "table": "Lint",

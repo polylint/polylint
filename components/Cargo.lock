@@ -7791,7 +7791,7 @@ dependencies = [
  "toml_edit 0.25.22+spec-1.1.0",
  "tracing",
  "tree-sitter",
- "tree-sitter-language-pack 2.2.0",
+ "tree-sitter-language-pack",
  "ureq",
  "which",
  "zip 9.10.0",
@@ -8062,7 +8062,6 @@ dependencies = [
  "poly-grammar",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
- "tree-sitter-language-pack 2.2.0",
  "uncomment",
 ]
 
@@ -8140,7 +8139,7 @@ dependencies = [
  "sha2 0.11.3",
  "tar",
  "thiserror 2.0.21",
- "tree-sitter-language-pack 2.2.0",
+ "tree-sitter-language-pack",
  "zstd",
 ]
 
@@ -11627,9 +11626,9 @@ checksum = "d0af592be68c579aa78a16846bd19422978c3c52e438523d45ff5d1bff1f9d4a"
 
 [[package]]
 name = "tree-sitter-language-pack"
-version = "1.29.0"
+version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c951b5e84dab54398862305320652652706bf8fea9fdd488af898fc584e3f5e0"
+checksum = "04fdd9c78c0307d9994d6f800a72a827184904d9607edf0e514c3127d1ec687e"
 dependencies = [
  "ahash",
  "cc",
@@ -11638,31 +11637,7 @@ dependencies = [
  "getrandom 0.4.4",
  "libloading 0.9.1",
  "memchr",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tar",
- "thiserror 2.0.21",
- "tracing",
- "tree-sitter",
- "tree-sitter-language",
- "ureq",
- "zstd",
-]
-
-[[package]]
-name = "tree-sitter-language-pack"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9a1620fbf3d00c2c6d941a318d27c6261a9b3963892b1c64e92037878ec26555"
-dependencies = [
- "ahash",
- "cc",
- "dirs 7.0.0",
- "fd-lock",
- "getrandom 0.4.4",
- "libloading 0.9.1",
- "memchr",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -11977,33 +11952,23 @@ checksum = "8f20bdbfc9915686faa18fb5bbe8b4552778505defbf9f12289beefbc44092a6"
 
 [[package]]
 name = "uncomment"
-version = "3.12.2"
+version = "3.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10a9747a05a6791cbb6509919205e08ab5423d75dc2b088e0bc19689fc8ec80f"
+checksum = "48044262f8da85310f5eb00d4a7d2f5ebb8e2cdf0c9e6b6be1dd6e0cfb2db36a"
 dependencies = [
  "ahash",
  "anstream",
  "anyhow",
- "blake3",
- "clap 4.6.10",
  "dirs 7.0.0",
- "glob",
  "globset",
- "ignore",
- "indicatif",
- "libc",
  "memchr",
- "num_cpus",
  "once_cell",
  "owo-colors",
- "rayon",
  "regex",
  "serde",
- "serde_json",
  "toml 1.2.3+spec-1.1.0",
  "tree-sitter",
- "tree-sitter-language-pack 1.29.0",
- "walkdir 2.5.1",
+ "tree-sitter-language-pack",
 ]
 
 [[package]]

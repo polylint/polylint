@@ -174,7 +174,7 @@ impl Engine for TreeSitterEngine {
     }
 
     fn version(&self) -> &str {
-        "15+tslp2.2.0"
+        "15+tslp2.4.0"
     }
 
     fn run_context(&self, _cfg: &EngineConfig) -> String {

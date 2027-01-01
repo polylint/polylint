@@ -7,8 +7,19 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Changed
+
+- The `uncomment` engine is uncomment 3.13, and grammars come from tree-sitter-language-pack 2.4.0. An offline machine
+  needs its grammar archive refreshed to that version.
+
 ### Fixed
 
+- **The `uncomment` engine no longer passes a file it had no grammar for.** It resolves its grammar through poly, so
+  `--offline` and the grammar digest check apply to it, and a grammar poly cannot provide is an error on the file
+  (exit 2) instead of a clean result (#388).
+- `poly lint --fix` no longer joins two tokens when the comment between them is removed.
+- An engine that fails on a file no longer hides what the other engines found there: their findings are reported beside
+  the error. The file still counts as errored, and `--fix` leaves it alone.
 - **Component downloads trust the system certificates.** Behind a proxy that inspects TLS, every component failed
   with `download_failed` (`invalid peer certificate: UnknownIssuer`) because only the compiled-in Mozilla roots were
   trusted. Downloads are now verified against the operating system's trust store (on Linux, `SSL_CERT_FILE` and

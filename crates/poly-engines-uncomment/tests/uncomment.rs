@@ -38,18 +38,17 @@ fn src(path: &str, language: Language, content: &str) -> SourceFile {
     }
 }
 
-/// Apply every diagnostic's delete-edit (highest offset first so earlier offsets
-/// stay valid) to reproduce what `poly lint --fix` would write.
-fn apply_deletions(source: &str, diagnostics: &[Diagnostic]) -> String {
-    let mut ranges: Vec<(usize, usize)> = diagnostics
+/// Apply every diagnostic's edit (highest offset first so earlier offsets stay
+/// valid) to reproduce what `poly lint --fix` would write.
+fn apply_fixes(source: &str, diagnostics: &[Diagnostic]) -> String {
+    let mut edits: Vec<_> = diagnostics
         .iter()
         .flat_map(|diagnostic| diagnostic.fix.iter())
-        .map(|edit| (edit.start_byte, edit.end_byte))
         .collect();
-    ranges.sort_by_key(|range| std::cmp::Reverse(range.0));
+    edits.sort_by_key(|edit| std::cmp::Reverse(edit.start_byte));
     let mut output = source.to_owned();
-    for (start, end) in ranges {
-        output.replace_range(start..end, "");
+    for edit in edits {
+        output.replace_range(edit.start_byte..edit.end_byte, &edit.replacement);
     }
     output
 }
@@ -123,7 +122,7 @@ fn fix_strips_comments() {
             &cfg("enabled = true\ncode_only = false"),
         )
         .unwrap();
-    let stripped = apply_deletions(RUST_SAMPLE, &diagnostics);
+    let stripped = apply_fixes(RUST_SAMPLE, &diagnostics);
 
     assert!(!stripped.contains("standalone removable"));
     assert!(!stripped.contains("trailing removable"));
@@ -317,7 +316,7 @@ fn code_only_fixed(path: &str, language: Language, content: &str) -> String {
     let diagnostics = UncommentEngine
         .lint(&src(path, language, content), &cfg("enabled = true\n"))
         .expect("lint");
-    apply_deletions(content, &diagnostics)
+    apply_fixes(content, &diagnostics)
 }
 
 /// The reported data loss, verbatim: a three-line prose comment whose *middle*
@@ -481,4 +480,17 @@ fn span_columns_count_characters() {
     );
     assert_eq!((span.start_line, span.start_col as usize), (1, prefix_chars + 1));
     assert_eq!(span.end_col as usize, content.trim_end().chars().count() + 1);
+}
+
+#[test]
+fn removing_a_comment_between_two_tokens_keeps_them_apart() {
+    let source = "int/* static int y; */x;\n";
+    let diagnostics = UncommentEngine
+        .lint(
+            &src("main.c", Language::C, source),
+            &cfg("enabled = true\ncode_only = false"),
+        )
+        .unwrap();
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert_eq!(apply_fixes(source, &diagnostics), "int x;\n");
 }

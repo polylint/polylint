@@ -511,8 +511,8 @@ poly hooks install   # wires lint/format/cargo checks into git; they run on ever
 cargo test --workspace --no-fail-fast
 ```
 
-For an offline build of the core CLI, prewarm Cargo's cache and stage the `parser-sources-2.2.0.tar.zst`
-archive and its `.sha256` sidecar from the [locked language-pack release](https://github.com/xberg-io/tree-sitter-language-pack/releases/tag/v2.2.0).
+For an offline build of the core CLI, prewarm Cargo's cache and stage the `parser-sources-2.4.0.tar.zst`
+archive and its `.sha256` sidecar from the [locked language-pack release](https://github.com/xberg-io/tree-sitter-language-pack/releases/tag/v2.4.0).
 Keep both files together and point `TSLP_SOURCE_BUNDLE_URL` at the archive's absolute `file://` URL.
 The build verifies the checksum and embeds the structural queries from the archive.
 Leave `TSLP_OFFLINE` unset so the build reads the staged bundle, then build with the locked dependencies.

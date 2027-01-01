@@ -11,7 +11,9 @@
 //!
 //! Declared for zero languages (`languages() == &[]`); the registry appends it to
 //! every language so any file `uncomment` recognizes (by extension) is covered.
-//! Languages it does not recognize are a silent no-op — never an error.
+//! Languages it does not recognize are a silent no-op — never an error. A recognized one whose
+//! grammar poly cannot provide (offline and not cached, refused, failed to download) is an error on
+//! the file: an empty answer would read as a clean one.
 //!
 //! # Opt-in
 //!
@@ -59,8 +61,11 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
+use anyhow::Context;
 use uncomment::config::ResolvedConfig;
+use uncomment::languages::registry::LanguageRegistry;
 use uncomment::{Processor, Removal};
 
 use poly_engine_api::config::EngineConfig;
@@ -74,7 +79,7 @@ use poly_engine_api::options::OptionsExt;
 /// Cache-key version: the wrapped crate version plus a marker for this backend's
 /// own mapping logic. Bump whenever `uncomment` is updated OR the diagnostic/edit
 /// mapping below changes (either alters output and must bust the cache).
-const UNCOMMENT_VERSION: &str = "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse2";
+const UNCOMMENT_VERSION: &str = "uncomment-3.13.0+tslp2.4.0+map3-codeonly+prose3-blocks+cols1+shared-parse3";
 
 thread_local! {
     /// One `Processor` per rayon worker thread. The processor owns a reusable
@@ -82,6 +87,10 @@ thread_local! {
     /// registry, so we never build a parser per file on the hot path.
     static PROCESSOR: RefCell<Processor> = RefCell::new(Processor::new());
 }
+
+/// The languages uncomment knows, by path. The same built-in registry a [`Processor`] carries, which
+/// does not expose its own.
+static REGISTRY: LazyLock<LanguageRegistry> = LazyLock::new(LanguageRegistry::new);
 
 /// Opt-in tree-sitter comment-removal backend. See the module docs.
 pub struct UncommentEngine;
@@ -129,33 +138,25 @@ impl Engine for UncommentEngine {
             return Ok(Vec::new());
         }
 
+        let content = &src.content;
+        let Some(registered) = REGISTRY.detect_language_arc(&src.path) else {
+            return Ok(Vec::new());
+        };
+        // uncomment acquires its own grammar before it asks for a tree, through the pack's default
+        // instance. Resolving the same name through the host first applies poly's offline mode and digest
+        // gate, and leaves uncomment a grammar it finds loaded or cached rather than one it downloads.
+        let grammar = poly_grammar::try_language(&registered.tslp_name)
+            .with_context(|| format!("uncomment cannot check {}", registered.name))?;
         let resolved = resolved_config(cfg);
         // Another linked engine in this lint pass (quality, ast-grep) may already hold the tree (ADR 0057).
-        // uncomment 3.12 resolves its own tree-sitter-language-pack 1.x, whose grammar objects are not
-        // equal to the workspace pack's (2.x); parse with the workspace pack's grammar when it has one so
-        // the shared slot keys identically and the tree is compatible with the other engines.
-        let content = &src.content;
-        let grammar = tree_sitter_language_pack::detect_language(&src.path.to_string_lossy());
-        let workspace_language = grammar.and_then(poly_grammar::language);
-        let removals = PROCESSOR.with(|processor| {
-            processor
-                .borrow_mut()
-                .plan_removals_with(content, &src.path, &resolved, |language, parser| {
-                    let shared_language = workspace_language.as_ref().unwrap_or(language);
-                    if let Some(language) = &workspace_language {
-                        parser.set_language(language).ok()?;
-                    }
-                    poly_grammar::shared_tree(content, shared_language, || parser.parse(content.as_bytes(), None))
+        let removals = PROCESSOR
+            .with_borrow_mut(|processor| {
+                processor.plan_removals_with(content, &src.path, &resolved, |_, parser| {
+                    parser.set_language(&grammar).ok()?;
+                    poly_grammar::shared_tree(content, &grammar, || parser.parse(content.as_bytes(), None))
                 })
-        });
-
-        let removals = match removals {
-            Ok(removals) => removals,
-            Err(error) => {
-                tracing::debug!(path = %src.path.display(), "uncomment skipped: {error:#}");
-                return Ok(Vec::new());
-            }
-        };
+            })
+            .with_context(|| format!("uncomment cannot check {}", registered.name))?;
 
         // By default only genuinely *commented-out code* is reported. The wrapped
         // crate flags every non-preserved comment, which false-positives on
@@ -172,10 +173,13 @@ impl Engine for UncommentEngine {
             return Ok(Vec::new());
         }
 
+        // Deleting the ranges alone would join two tokens a comment was all that separated.
+        let edits = PROCESSOR.with_borrow(|processor| processor.removal_edits(&src.content, &src.path, &removals))?;
         let index = LineIndex::new(&src.content);
         let diagnostics = removals
             .into_iter()
-            .map(|removal| {
+            .zip(edits)
+            .map(|(removal, edit)| {
                 let code = if removal.is_documentation {
                     "doc-comment"
                 } else {
@@ -185,7 +189,7 @@ impl Engine for UncommentEngine {
                     .with_code(code.to_owned())
                     .with_description((!removal.preview.is_empty()).then(|| removal.preview.clone()))
                     .with_span(span_of(&index, removal.comment_start, removal.comment_end))
-                    .with_fix(vec![Edit::new(removal.remove_start, removal.remove_end, String::new())])
+                    .with_fix(vec![Edit::new(edit.start, edit.end, edit.replacement)])
             })
             .collect();
         Ok(diagnostics)
@@ -199,7 +203,7 @@ pub use poly_engine_api::host_hooks::uncomment_options::{ARRAY_OPTION_KEYS, BOOL
 ///
 /// Built from the two typed lists above rather than restated, so a key can
 /// never be declared under a type the merge does not read it as.
-pub(crate) static OPTION_KEYS: std::sync::LazyLock<Vec<(&'static str, OptionType)>> = std::sync::LazyLock::new(|| {
+pub(crate) static OPTION_KEYS: LazyLock<Vec<(&'static str, OptionType)>> = LazyLock::new(|| {
     BOOL_OPTION_KEYS
         .iter()
         .map(|key| (*key, OptionType::BOOLEAN))
