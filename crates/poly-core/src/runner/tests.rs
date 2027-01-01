@@ -238,7 +238,7 @@ mod panic_containment {
     fn a_lint_panic_becomes_an_error_naming_the_backend_and_the_file() {
         let directory = tempfile::tempdir().expect("tempdir");
         let bad = directory.path().join("bad.py");
-        let error = lint_content(
+        let message = lint_content(
             &discovered(&bad),
             &plans(),
             &Arc::from(TRIGGER),
@@ -250,9 +250,9 @@ mod panic_containment {
                 timings: None,
             },
         )
-        .expect_err("a panicking backend must surface as an error, not unwind");
+        .failure()
+        .expect("a panicking backend must surface as an error, not unwind");
 
-        let message = format!("{error:#}");
         assert!(message.contains("panicked"), "{message}");
         assert!(message.contains("panicking-parser"), "{message}");
         assert!(
@@ -292,6 +292,63 @@ mod panic_containment {
         assert!(message.contains("panicking-parser"), "{message}");
     }
 
+    /// The same engine under another name, for a neighbour that never panics.
+    struct Steady;
+
+    impl Engine for Steady {
+        fn name(&self) -> &'static str {
+            "steady"
+        }
+
+        fn languages(&self) -> &'static [Language] {
+            &[Language::Python]
+        }
+
+        fn capabilities(&self) -> Capabilities {
+            PanickingParser.capabilities()
+        }
+
+        fn version(&self) -> &str {
+            "test"
+        }
+
+        fn lint(&self, _src: &SourceFile, _cfg: &crate::config::EngineConfig) -> anyhow::Result<Vec<Diagnostic>> {
+            Ok(vec![finding()])
+        }
+    }
+
+    #[test]
+    fn the_other_engines_still_report_on_the_file_one_failed_on() {
+        let mut engines = plans();
+        engines.extend(plans().into_iter().map(|plan| EnginePlan {
+            engine: Box::new(Steady),
+            ..plan
+        }));
+        let pass = lint_content(
+            &discovered(std::path::Path::new("bad.py")),
+            &engines,
+            &Arc::from(TRIGGER),
+            &[],
+            PassInputs {
+                collect_debug: true,
+                keep: false,
+                prefilled: &LintPrefill::default(),
+                timings: None,
+            },
+        );
+
+        assert_eq!(pass.failures.len(), 1);
+        assert_eq!(pass.diagnostics.len(), 1, "the steady engine's finding survives");
+        let ran: Vec<String> = pass
+            .debug
+            .expect("debug was collected")
+            .engines
+            .iter()
+            .map(|engine| engine.engine.to_string())
+            .collect();
+        assert_eq!(ran, ["steady"], "the failed engine is no evidence of a check");
+    }
+
     /// The failure that costs a user: everything else in the repository
     /// disappearing. Run through rayon, which is what propagates a worker panic
     /// to the caller — and asserted on a neighbour with a real finding, so a run
@@ -320,8 +377,12 @@ mod panic_containment {
             })
             .collect();
 
-        assert!(outcomes[0].is_err(), "the panicking file is reported as a failure");
-        let pass = outcomes[1].as_ref().expect("the neighbour must still be linted");
+        assert!(
+            outcomes[0].failure().is_some(),
+            "the panicking file is reported as a failure"
+        );
+        let pass = &outcomes[1];
+        assert!(pass.failure().is_none(), "the neighbour must still be linted");
         assert_eq!(pass.diagnostics.len(), 1, "the neighbour's finding must survive");
     }
 }
@@ -478,7 +539,6 @@ mod lint_batching {
                     timings: None,
                 },
             )
-            .expect("lint")
             .diagnostics
         };
         assert_eq!(titles(&lint(0)), ["batched"]);
@@ -544,8 +604,7 @@ mod lint_batching {
                 prefilled: &prefilled,
                 timings: None,
             },
-        )
-        .expect("lint");
+        );
         assert_eq!(titles(&pass.diagnostics), ["per-file"]);
     }
 
@@ -665,7 +724,6 @@ mod shared_parse {
                 timings: None,
             },
         )
-        .expect("lint")
         .diagnostics
     }
 

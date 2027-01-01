@@ -293,13 +293,14 @@ pub struct LintResult {
     /// uncovered by any Kotlin rule. Reporting one does not retract the other.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
-    /// The engine failure that stopped this file being linted, when one did.
+    /// The engine failure on this file, when there was one.
     ///
     /// Deliberately a separate field from [`LintResult::skipped`]: a skip is poly
     /// correctly declining a file, an error is poly failing on one it accepted,
     /// and a consumer that cannot tell them apart is back to trusting a run that
-    /// checked less than it claimed. Populated on the synthetic entries the
-    /// JSON/TOON renderers append for [`LintRun::errors`].
+    /// checked less than it claimed. `diagnostics` beside it are what the other
+    /// engines found. Also populated on the synthetic entries the JSON/TOON
+    /// renderers append for [`LintRun::errors`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Index into the run's `configs` list: which resolved configuration
@@ -322,6 +323,13 @@ impl LintResult {
     #[must_use]
     pub fn has_engine_evidence(&self) -> bool {
         self.skipped.is_none() && self.debug.as_ref().is_some_and(|debug| !debug.engines.is_empty())
+    }
+
+    /// The run-level entry for the engine failure this result carries, when it carries one.
+    pub(super) fn engine_error(&self) -> Option<LintError> {
+        self.error
+            .as_ref()
+            .map(|message| LintError::new(self.path.clone(), message.clone()))
     }
 }
 

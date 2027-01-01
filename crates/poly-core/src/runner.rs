@@ -370,6 +370,10 @@ fn lint_files<'f>(
         // lookup that did not answer; `Unavailable` never asked the cache at all.
         let answer = cache_answer(&resolution);
         match lint_one(ctx, f, resolution) {
+            Ok(result) if result.error.is_some() => {
+                events::file_done(ctx.events, &f.path, FileOutcome::Errored);
+                Ok(result)
+            }
             Ok(result) => {
                 let outcome = file_outcome(result.skipped.as_deref(), answer);
                 events::file_done(ctx.events, &f.path, outcome);
@@ -390,20 +394,9 @@ fn lint_files<'f>(
             }
         }
     });
-    split_outcomes(outcomes)
-}
-
-/// Separate the per-file loop's successes from its failures.
-fn split_outcomes<T, E>(outcomes: Vec<Result<T, E>>) -> (Vec<T>, Vec<E>) {
-    let mut oks = Vec::with_capacity(outcomes.len());
-    let mut errs = Vec::new();
-    for outcome in outcomes {
-        match outcome {
-            Ok(value) => oks.push(value),
-            Err(error) => errs.push(error),
-        }
-    }
-    (oks, errs)
+    let (linted, mut errors) = schedule::split_outcomes(outcomes);
+    errors.extend(linted.iter().filter_map(LintResult::engine_error));
+    (linted, errors)
 }
 
 /// Whole-project engines run after the per-file tier, on the files as the fix passes left them,
@@ -825,7 +818,7 @@ fn format_files<'f>(
             }
         }
     });
-    split_outcomes(outcomes)
+    schedule::split_outcomes(outcomes)
 }
 
 fn assemble_format_run(

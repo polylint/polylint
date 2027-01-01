@@ -73,6 +73,19 @@ where
         .collect()
 }
 
+/// Separate the per-file loop's successes from its failures.
+pub(super) fn split_outcomes<T, E>(outcomes: Vec<Result<T, E>>) -> (Vec<T>, Vec<E>) {
+    let mut oks = Vec::with_capacity(outcomes.len());
+    let mut errs = Vec::new();
+    for outcome in outcomes {
+        match outcome {
+            Ok(value) => oks.push(value),
+            Err(error) => errs.push(error),
+        }
+    }
+    (oks, errs)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;

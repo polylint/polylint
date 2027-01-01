@@ -116,7 +116,9 @@ pub(super) fn lint_one<'f>(
     let probed = probe
         .as_ref()
         .map(|probe| (probe, ContentDigest::of(original.as_bytes())));
-    let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probed)?;
+    let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probed);
+
+    let error = linted.pass.failure();
 
     // Match `format_one`: protect hash-stamped bytes so rewriting cannot put
     // the generator's verifier into a regeneration loop. A bare `DO NOT EDIT`
@@ -125,7 +127,7 @@ pub(super) fn lint_one<'f>(
     let stamped = is_hash_stamped_source(&original);
     let generated = ctx.fix && !ctx.fix_generated && stamped;
     let mut fixed = 0usize;
-    let content: Cow<'_, str> = if ctx.fix && !generated {
+    let content: Cow<'_, str> = if ctx.fix && !generated && error.is_none() {
         let (applied, content) = apply_fixes(ctx, f, &filter, engine_plans, &original, &mut linted)?;
         fixed = applied;
         Cow::Owned(content)
@@ -137,6 +139,7 @@ pub(super) fn lint_one<'f>(
             diagnostics,
             debug,
             payloads,
+            ..
         },
         suppressed,
         directives,
@@ -157,7 +160,7 @@ pub(super) fn lint_one<'f>(
     }
     // A stamped file is never recorded: replaying it would have to reproduce the
     // `--fix` withholding, which is a property of the run, not of the bytes.
-    if fixed == 0 && !stamped && quality.may_record() {
+    if fixed == 0 && !stamped && error.is_none() && quality.may_record() {
         record_verdict(ctx, probed, payloads, directives.is_empty(), lines);
     }
 
@@ -168,8 +171,8 @@ pub(super) fn lint_one<'f>(
         suppressed,
         fix_withheld_generated,
         fixed,
-        skipped,
-        error: None,
+        skipped: skipped.filter(|_| error.is_none()),
+        error,
         debug,
     })
 }
@@ -297,7 +300,7 @@ fn run_engines(
     engine_plans: &[EnginePlan],
     original: &Arc<str>,
     probed: Option<(&Probe, ContentDigest)>,
-) -> anyhow::Result<Linted> {
+) -> Linted {
     let reuse = probed.map_or_else(Vec::new, |(probe, digest)| probe.reusable(digest));
     let mut pass = lint_content(
         f,
@@ -310,15 +313,15 @@ fn run_engines(
             prefilled: ctx.prefilled,
             timings: ctx.timings,
         },
-    )?;
+    );
     let mut suppressed: Vec<SuppressedDiagnostic> = Vec::new();
     let directives = Suppressions::parse(original);
     filter.apply(&directives, &mut pass.diagnostics, &mut suppressed);
-    Ok(Linted {
+    Linted {
         pass,
         suppressed,
         directives,
-    })
+    }
 }
 
 /// Apply autofixes, re-linting until stable, and write the result back.
@@ -363,7 +366,11 @@ fn apply_fixes(
                         prefilled: ctx.prefilled,
                         timings: ctx.timings,
                     },
-                )?;
+                );
+                // Nothing is written yet, so a pass that could not judge the rewrite discards it.
+                if let Some(failure) = next.failure() {
+                    anyhow::bail!(failure);
+                }
                 linted.pass.diagnostics = next.diagnostics;
                 filter.apply(
                     &Suppressions::parse(&content),
