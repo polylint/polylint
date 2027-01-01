@@ -2,15 +2,15 @@
   "source": "plugin/skills",
   "skill_count": 5,
   "files": {
-    "poly-lint-and-format/SKILL.md": "85f44de8c206cacfcd490e4ebdd039977619171fe4f89a02e9a2b9eddff7b70e",
-    "poly-lint-and-format/index.md": "44e27438a35034c0e2496dde7d47760f861942bac0063e8b874504d317e28b25",
-    "poly-mcp/SKILL.md": "40b88edb9914fc055afdcebccde9d9bd6780f2d0e92d41cd708abdffa020036e",
-    "poly-mcp/index.md": "8e4a05de8ad86f939bf27fd59ac9937306627177353d998b4c43a63ad345e1b6",
-    "poly-orchestrator/SKILL.md": "2595fd6ce620c7b6675985fc97b1e7e74789050953d6e5ea96aa64de24b1b1ce",
-    "poly-orchestrator/index.md": "f679fe00b3d61f36f43ab59ddbe4bc16bc7354377efb1e64e1fc16b2321c09d9",
-    "poly-overview/SKILL.md": "e824a21ee36279bb244679ea9f25f4910b140e79c729fc449ba221a6ef9a5f65",
-    "poly-overview/index.md": "6d44a706a2d3b5a51283500916d093708e98eed9ef576d36ce35dab89d7f727b",
-    "poly-tiers-and-scope/SKILL.md": "bda63f5ed5cb25f77efb3341fc7f0ec3007426f0c16613b234499b46847c3147",
-    "poly-tiers-and-scope/index.md": "6522ff7b7d8d68fbf9ba79fdb5b090555e8b7380f88b0e5c94d5c177e0bc21bc"
+    "poly-lint-and-format/SKILL.md": "44a9e760e1113429f4353a8714ce8c895dedf7910607b32d32153cd8d079cead",
+    "poly-lint-and-format/index.md": "df65a1a1578418f607930b3518932fd6ad795683fb8ee0c8babcfc7926790429",
+    "poly-mcp/SKILL.md": "6ec9823d31a2ed9b7cfa807e138f29da23c34dbd088eff01c0220f3dcdbce0c3",
+    "poly-mcp/index.md": "a0da74bac971de8d0b53f67d68b09630dc578c015363ae6cfa4fc9fa108b6065",
+    "poly-orchestrator/SKILL.md": "29ae2127125c8c296407f4206fb525eb8bf5aceb534d43fd511c9ca10ed04f26",
+    "poly-orchestrator/index.md": "54d6e7fa5eead95b5dc65b706d41d352c585b9b1ed18056edd70f0d6056dbc52",
+    "poly-overview/SKILL.md": "49243db211592a4e42cb9a4bf3ded18d26ee45196d852c4fc1f679d30b748b39",
+    "poly-overview/index.md": "65ddbf71b11764108b99589a11f0d6f260745b25b543db0c74211f61a661d6ab",
+    "poly-tiers-and-scope/SKILL.md": "a8a27f64393389d6c6a85ff07e340ff47693727bec7cc1dffe4bcd64424dcfa8",
+    "poly-tiers-and-scope/index.md": "d0a85387568dba620ff8937cee3c13bbd6390a2e9e83be11adc24811bbc64078"
   }
 }
