@@ -11,6 +11,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 - The `uncomment` engine is uncomment 3.13, and grammars come from tree-sitter-language-pack 2.4.0. An offline machine
   needs its grammar archive refreshed to that version.
+- Upgraded engines: mago 1.74.1 (PHP), jsonschema 0.68, hcl-edit 0.10.4, typos-dict 0.14.7, tsrs 7.1.2 (type-aware
+  JavaScript rules), and kingfisher-scanner 6.0.1 with kingfisher-rules 5.0.1 (secrets).
 
 ### Fixed
 

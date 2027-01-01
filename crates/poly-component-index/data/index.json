@@ -1875,7 +1875,7 @@
             "fix": true,
             "project": false
           },
-          "version": "mago-1.68.0+advisory-sev1+filename+fmt-fields",
+          "version": "mago-1.74.1+advisory-sev1+filename+fmt-fields",
           "option_keys": [
             {
               "table": "Lint",
@@ -2405,7 +2405,7 @@
             "fix": false,
             "project": false
           },
-          "version": "0.10.45+dict-0.14.6+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1",
+          "version": "0.10.45+dict-0.14.7+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2711,7 +2711,7 @@
             "fix": false,
             "project": false
           },
-          "version": "jsonschema-0.67.0+granit-parser-3.1.1+spans2",
+          "version": "jsonschema-0.68.0+granit-parser-3.1.1+spans2",
           "option_keys": [
             {
               "table": "Lint",
@@ -3148,7 +3148,7 @@
             "fix": false,
             "project": false
           },
-          "version": "hcl-edit 0.10.1 + hclwrite-format-v1",
+          "version": "hcl-edit 0.10.4 + hclwrite-format-v1",
           "option_keys": [
             {
               "table": "Lint",

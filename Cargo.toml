@@ -113,7 +113,7 @@ insta-cmd = "0.7.0"
 itertools = "0.16.0"
 json5 = "1.3.8"
 # No default features: they pull the HTTP client and TLS; the engine supplies its own offline retriever.
-jsonschema = { version = "0.67", default-features = false }
+jsonschema = { version = "0.68", default-features = false }
 libc = "0.2.192"
 liblzma = { version = "0.4.9", features = ["static"] }
 mago-allocator = { version = "1.68" }
@@ -216,7 +216,7 @@ serde-saphyr = { version = "3.1.0", default-features = false, features = ["deser
 serde_ignored = "0.1"
 serde_json = { version = "1", features = ["preserve_order"] }
 serde_stacker = "0.1.14"
-serde_toon_format = "0.3"
+serde_toon_format = "0.4"
 sha2 = "0.11"
 shlex = "2.0.1"
 similar = "3.3.0"
