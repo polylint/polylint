@@ -43,6 +43,12 @@ use, which is network-dependent, so warm its component cache with one `poly lint
 `bench:hyperfine` refuses any binary that prints `embeds no component lock` for the corpus unless
 `--allow-missing-components` is passed.
 
+It also lints and formats the corpus once before timing, in the environment the timed runs get, and refuses a
+binary that errors on any file or checks none. The throwaway `POLY_CACHE_HOME` starts without grammars, so an
+offline machine needs `POLY_GRAMMAR_CACHE` set to a populated cache, and formatting Rust needs `rustfmt` in the
+active toolchain. Findings are fine: exit codes 0 and 1 are complete runs, and any other recorded code fails the
+benchmark (2 is accepted with `--allow-missing-components`).
+
 ### Run
 
 ```sh

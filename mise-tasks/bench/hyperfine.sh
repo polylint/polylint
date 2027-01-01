@@ -16,9 +16,10 @@
 # delta) is written to OUT_DIR/summary.md. The corpus is scratch: the touched scenario rewrites every
 # file's mtime.
 #
-# A binary that cannot load its components (a core build with no embedded lock, a missing dev lock)
-# skips the tier-1 engines silently and benchmarks nothing useful, so the run is refused unless
-# --allow-missing-components is given. Build a binary with every engine linked: docs/benchmarking.md.
+# Before timing, each binary lints and formats the corpus once in the same environment. The run is refused when that
+# errors on a file (a missing grammar or formatter), checks none, or cannot load its components (a core build with no
+# embedded lock, a missing dev lock) without --allow-missing-components. Afterwards a recorded exit code other than 0
+# or 1 (findings) fails the run. Build a binary with every engine linked: docs/benchmarking.md.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -98,22 +99,105 @@ jobs_list="1,2,4,8,$cpus"
 
 hf=(hyperfine -N -i --warmup "$warmup" --runs "$runs")
 
-check_components() {
-  local poly="$1" log
+# Lint and format the corpus once, in the environment the timed runs get, and refuse a binary that errors on a
+# file or checks none: its timings would measure the failure.
+check_coverage() {
+  local poly="$1" kind code document log
+  document="$(mktemp)"
   log="$(mktemp)"
-  "$poly" lint --no-cache --workspace never "$corpus" >"$log" 2>&1 || true
-  if grep -q "embeds no component lock" "$log"; then
-    if [[ "$allow_missing" == true ]]; then
-      echo "warning: $poly embeds no component lock; tier-1 engines are not exercised" >&2
-    else
-      echo "error: $poly prints 'embeds no component lock' for $corpus: its downloadable engines cannot load," >&2
-      echo "so the numbers would skip them. Build a component-enabled binary (docs/benchmarking.md) or" >&2
-      echo "pass --allow-missing-components." >&2
-      rm -f "$log"
+  local -a command
+  for kind in lint fmt; do
+    command=("$poly" "$kind" --no-cache --format json)
+    [[ "$kind" == fmt ]] || command+=(--workspace never)
+    code=0
+    "${command[@]}" "$corpus" >"$document" 2>"$log" || code=$?
+    if grep -q "embeds no component lock" "$log"; then
+      if [[ "$allow_missing" == true ]]; then
+        echo "warning: $poly embeds no component lock; tier-1 engines are not exercised" >&2
+      else
+        echo "error: $poly prints 'embeds no component lock' for $corpus: its downloadable engines cannot load," >&2
+        echo "so the numbers would skip them. Build a component-enabled binary (docs/benchmarking.md) or" >&2
+        echo "pass --allow-missing-components." >&2
+        rm -f "$document" "$log"
+        exit 1
+      fi
+    fi
+    if ! python3 -I - "$document" "$poly $kind" "$code" "$allow_missing" <<'PY'
+import json, sys
+
+path, label, code, allow_missing = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4] == "true"
+try:
+    with open(path, encoding="utf-8") as file:
+        document = json.load(file)
+    checked, errored = document["summary"]["checked"], document["summary"]["errored"]
+except (ValueError, KeyError, TypeError):
+    sys.exit(f"error: {label} exited {code} without a coverage summary")
+print(f"{label}: {checked} files checked, {errored} errored, exit {code}")
+for tool in document.get("degraded") or []:
+    print(f"warning: {label}: {len(tool['files'])} {tool['language']} files handled without {tool['tool']}", file=sys.stderr)
+if errored:
+    for error in document["errors"][:3]:
+        print(f"  {error['path']}: {error['message']}", file=sys.stderr)
+    if not allow_missing:
+        sys.exit(f"error: {label} failed on {errored} files; the timings would measure the failures")
+if not checked:
+    sys.exit(f"error: {label} checked no file")
+if code not in ((0, 1, 2) if allow_missing else (0, 1)):
+    sys.exit(f"error: {label} exited {code}: 0 and 1 (findings) are the only complete runs")
+PY
+    then
+      cat "$log" >&2
+      rm -f "$document" "$log"
       exit 1
     fi
-  fi
-  rm -f "$log"
+  done
+  rm -f "$document" "$log"
+}
+
+# Refuse recorded runs that did not complete: hyperfine's -i lets ordinary findings (exit 1) through, and with them
+# every other failure.
+check_exit_codes() {
+  python3 -I - "$allow_missing" "$@" <<'PY'
+import json, sys
+
+allowed = {0, 1, 2} if sys.argv[1] == "true" else {0, 1}
+failed = False
+
+
+def exit_codes(node):
+    """Every exit code under a result: hyperfine 1 keeps one `exit_codes` list, hyperfine 2 a code per measurement.
+    A null is a run ended by a signal."""
+    if isinstance(node, list):
+        return [code for item in node for code in exit_codes(item)]
+    if not isinstance(node, dict):
+        return []
+    codes = list(node.get("exit_codes") or [])
+    if "exit_code" in node:
+        codes.append(node["exit_code"])
+    return codes + [code for value in node.values() if isinstance(value, (dict, list)) for code in exit_codes(value)]
+
+
+for path in sys.argv[2:]:
+    with open(path, encoding="utf-8") as file:
+        results = json.load(file)["results"]
+    for result in results:
+        bad = [code for code in exit_codes(result) if code not in allowed]
+        if bad:
+            failed = True
+            codes = ", ".join(sorted({str(code) for code in bad}))
+            print(f"error: {path}: {len(bad)} runs of `{result['command']}` exited {codes}", file=sys.stderr)
+sys.exit(failed)
+PY
+}
+
+# Fill the cache for a warm scenario. A run that did not complete leaves it cold, and the timings would say so nowhere.
+prime() {
+  local code=0
+  "$@" >/dev/null 2>&1 || code=$?
+  ((code <= 1)) || [[ "$allow_missing" == true && $code -eq 2 ]] || {
+    echo "error: priming the cache with '$*' exited $code" >&2
+    exit 1
+  }
 }
 
 peak_rss() {
@@ -130,9 +214,10 @@ peak_rss() {
 run_binary() {
   local label="$1" poly="$2" dir="$out/$1"
   mkdir -p "$dir"
+  rm -f "$dir"/*.json
   : >"$dir/rss.txt"
   echo "######## $label: $poly"
-  check_components "$poly"
+  check_coverage "$poly"
 
   echo "== startup"
   "${hf[@]}" --export-json "$dir/startup.json" "$poly --version" "$poly config show"
@@ -147,19 +232,20 @@ run_binary() {
   peak_rss "$dir/rss.txt" cold-fmt "$poly" fmt --no-cache "$corpus"
 
   echo "== warm lint"
-  rm -rf "${cache_home:?}"/*
-  "$poly" lint --workspace never "$corpus" >/dev/null 2>&1 || true
+  # Keep the grammars and components the coverage check loaded; only the results have to go.
+  find "${cache_home:?}" -mindepth 1 -maxdepth 1 ! -name grammars ! -name components -exec rm -rf {} +
+  prime "$poly" lint --workspace never "$corpus"
   "${hf[@]}" --export-json "$dir/warm-lint.json" "$poly lint --workspace never $corpus"
   peak_rss "$dir/rss.txt" warm-lint "$poly" lint --workspace never "$corpus"
 
   echo "== warm fmt"
-  "$poly" fmt "$corpus" >/dev/null 2>&1 || true
+  prime "$poly" fmt "$corpus"
   "${hf[@]}" --export-json "$dir/warm-fmt.json" "$poly fmt $corpus"
   peak_rss "$dir/rss.txt" warm-fmt "$poly" fmt "$corpus"
 
   # Same bytes, new mtime on every file: the stat fast path misses and the content digest decides.
   echo "== touched-but-identical lint"
-  "$poly" lint --workspace never "$corpus" >/dev/null 2>&1 || true
+  prime "$poly" lint --workspace never "$corpus"
   "${hf[@]}" --prepare "find $corpus -type f -not -path '*/.git/*' -exec touch {} +" \
     --export-json "$dir/touched-lint.json" "$poly lint --workspace never $corpus"
 
@@ -175,6 +261,8 @@ run_binary() {
   "${hf[@]}" --parameter-list jobs "$jobs_list" --export-json "$dir/threads.json" \
     "$poly lint --no-cache --workspace never -j {jobs} $corpus"
   peak_rss "$dir/rss.txt" "threads-$cpus" "$poly" lint --no-cache --workspace never -j "$cpus" "$corpus"
+
+  check_exit_codes "$dir"/*.json
 }
 
 [[ -z "$old" ]] || run_binary old "$old"
