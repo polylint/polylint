@@ -7,6 +7,14 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Component downloads trust the system certificates.** Behind a proxy that inspects TLS, every component failed
+  with `download_failed` (`invalid peer certificate: UnknownIssuer`) because only the compiled-in Mozilla roots were
+  trusted. Downloads are now verified against the operating system's trust store (on Linux, `SSL_CERT_FILE` and
+  `SSL_CERT_DIR` are honoured; on macOS and Windows, add the CA to the system store). A Linux image without CA
+  certificates now needs them installed to download components (ADR 0117).
+
 ## [0.40.1] - 2026-12-25
 
 ### Fixed

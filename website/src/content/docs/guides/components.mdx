@@ -271,6 +271,10 @@ archive against the digests the binary embeds (see [Grammars](#grammars)).
 | `POLY_GRAMMAR_CACHE` | Grammar cache root. Default: `grammars/` inside poly's cache home. It is created owner-only and vetted like `POLY_COMPONENT_CACHE`: a directory another user owns is refused, a shared one of yours is tightened. |
 | `POLY_OFFLINE` | Same as `--offline`. |
 
+Downloads are verified against the operating system's trust store, so a proxy that inspects TLS works once its CA is
+installed. On Linux, `SSL_CERT_FILE` and `SSL_CERT_DIR` are honoured; on macOS and Windows, add the CA to the system
+store.
+
 ```sh
 POLY_COMPONENT_MIRROR=https://artifacts.example.com/poly poly components sync .
 ```

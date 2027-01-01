@@ -113,6 +113,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0114](0114-core-ceiling-25-mib-ureq-3-6.md) | Raise the Core Ceiling to 25 MiB for ureq 3.6's aws-lc-rs | Accepted |
 | [0115](0115-rbcop-component-and-prism-split.md) | rbcop as Its Own Ruby Lint Component | Accepted |
 | [0116](0116-drop-pyrefly-ty-is-the-only-type-checker.md) | Drop pyrefly: ty Is the Only Python Type Checker | Accepted |
+| [0117](0117-component-downloads-use-the-platform-trust-store.md) | Component Downloads Use the Platform Trust Store | Accepted |
 
 ## Conventions
 

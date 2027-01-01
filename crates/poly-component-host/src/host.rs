@@ -8,7 +8,7 @@ use std::time::Duration;
 use alef_component_abi::AlefHostApiV1;
 use alef_component_runtime::{
     ArtifactCache, ComponentLock, ComponentManager, ComponentStatus, DownloadOptions, HostServices, ProgressCallback,
-    target::host_target,
+    RootCerts, target::host_target,
 };
 use anyhow::Context;
 use poly_component_protocol::{Describe, WireEngineDesc};
@@ -164,6 +164,16 @@ impl ManagerSettings {
     }
 }
 
+/// How the manager downloads a component: the server is verified against the operating system's
+/// trust store, so a CA installed on the machine (a TLS-inspecting proxy's) is accepted.
+fn download_options(progress: Option<ProgressCallback>) -> DownloadOptions {
+    let downloads = DownloadOptions::default().with_root_certs(RootCerts::PlatformVerifier);
+    match progress {
+        Some(progress) => downloads.with_progress(move |done, total| progress(done, total)),
+        None => downloads,
+    }
+}
+
 /// A manager over each store directory that only verifies and loads: offline, never trusting the
 /// stamp, and unable to install (see [`NO_INSTALL_URL`]).
 fn open_stores(
@@ -254,10 +264,7 @@ impl ComponentHost {
             Err(error) => (requested_cache, false, Some(format!("{error:#}"))),
         };
         let verifier = crate::integrity::verifier(&lock, cache_root.clone(), stamp);
-        let mut downloads = DownloadOptions::default();
-        if let Some(progress) = options.progress {
-            downloads = downloads.with_progress(move |done, total| progress(done, total));
-        }
+        let downloads = download_options(options.progress);
         let settings = ManagerSettings {
             services: options.services,
             sidecars: options.sidecars,
@@ -587,5 +594,15 @@ impl ComponentHost {
             .lock_sha256(component_id)
             .unwrap_or_else(|| NO_LOCK_DIGEST.to_owned());
         ComponentEngine::unavailable_declining(component_id, desc, &sha, reason)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_verify_downloads_against_the_platform_trust_store() {
+        assert_eq!(download_options(None).root_certs, RootCerts::PlatformVerifier);
     }
 }

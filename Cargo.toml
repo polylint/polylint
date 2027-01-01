@@ -60,7 +60,8 @@ documentation = "https://github.com/polylint/polylint"
 [workspace.dependencies]
 aho-corasick = "1.1.5"
 alef-component-abi = "=1.0.0"
-alef-component-runtime = "=1.0.0"
+# platform-verifier: component downloads trust the operating system store (TLS-inspecting proxies). ~keep
+alef-component-runtime = { version = "=1.0.0", features = ["platform-verifier"] }
 # alejandra — Nix formatter (UNLICENSE, pure Rust via rnix); chosen over
 alejandra = "6.1"
 annotate-snippets = "0.12.18"
@@ -180,6 +181,7 @@ pretty_graphql = "0.2.3"
 proptest = "1.12.0"
 quick-xml = "0.43"
 rand = "0.10.5"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 rayon = "1"
 regex = "1"
 rmcp = { version = "3.16.0", features = ["schemars"] }
@@ -194,6 +196,7 @@ ruff_python_semantic = "=0.0.25"
 ruff_text_size = "=0.0.25"
 rust-ini = { version = "0.21", features = ["inline-comment"] }
 rustc-hash = "2.1.5"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustix = { version = "1.1.6", features = ["pty", "process", "fs", "termios"] }
 # salsa: ruff_db 0.0.23 emits `lru` in `#[salsa::tracked]` and ty 0.0.23's `cycle_initial`
 # takes three arguments, both of which are 0.28.5 behaviour. Keep both salsa-macros and
