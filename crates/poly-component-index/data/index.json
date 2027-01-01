@@ -1622,7 +1622,7 @@
             "fix": false,
             "project": false
           },
-          "version": "kingfisher-scanner-5.0.2+rules-4.0.2+map1",
+          "version": "kingfisher-scanner-6.0.1+rules-5.0.1+map1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1692,7 +1692,7 @@
             "fix": false,
             "project": true
           },
-          "version": "tsrs-7.1.0+proj7",
+          "version": "tsrs-7.1.2+proj7",
           "option_keys": [
             {
               "table": "Lint",
