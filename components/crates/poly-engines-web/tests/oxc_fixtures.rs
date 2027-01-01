@@ -486,6 +486,33 @@ fn oxc_plugins_key_enables_a_plugin_rule_extend_select_cannot_reach() {
     );
 }
 
+/// Import rules read the parser's module record, which oxc builds only on request.
+#[test]
+fn oxc_import_rules_see_the_module_record() {
+    let options: toml::Table = toml::from_str(
+        r#"
+plugins = ["import"]
+extend_select = ["import/no-duplicates"]
+"#,
+    )
+    .expect("options");
+    let content = "import { a } from \"./mod\";\nimport { b } from \"./mod\";\n\na(b);\n";
+    let diags = OxcEngine
+        .lint(
+            &make_src(content, "dup.ts", Language::TypeScript),
+            &EngineConfig {
+                globals: GlobalDefaults::default(),
+                indent_width: 2,
+                options,
+            },
+        )
+        .expect("lint");
+    assert!(
+        diags.iter().any(|d| d.code.as_deref() == Some("import/no-duplicates")),
+        "two imports of one module must be reported; got: {diags:?}"
+    );
+}
+
 /// An unknown plugin name is a hard error, not a silent no-op: a typo in
 /// `plugins` would otherwise leave the user believing a rule set is live.
 #[test]

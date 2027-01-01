@@ -112,7 +112,7 @@ impl Engine for YamlEngine {
     }
 
     fn version(&self) -> &str {
-        "0.1.0+serde_yaml-0.9.34+oxc_formatter_yaml-826a5bc+tmplskip+oxfmtrc-scope-1+tmpl-parse-2"
+        "0.1.0+serde_yaml-0.9.34+oxc_formatter_yaml-244b7e9+tmplskip+oxfmtrc-scope-1+tmpl-parse-2"
     }
 
     /// The path-scoped oxfmt config (`overrides`, nested configs) shapes the output and the cache key.

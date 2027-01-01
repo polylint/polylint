@@ -214,7 +214,7 @@ extend_ignore_words = ["certifi"]
 [engines.typos.lang.toml.lint]
 extend_ignore_words = ["certifi", "markdwon", "restructredtext", "brightscripter", "teh", "inh", "tha"]
 # The `extend_ignore_re` entries below spell out the typos they allow.
-extend_ignore_re = ['(?m)^.*# ~keep deliberate typo$']
+extend_ignore_re = ["(?m)^.*# ~keep deliberate typo$"]
 
 [engines.typos.lang.markdown.lint]
 extend_ignore_words = ["markdwon", "restructredtext", "brightscripter"]
@@ -231,11 +231,11 @@ extend_ignore_re = [
   '\bselct\b', # ~keep deliberate typo
   '\bpyhton\b', # ~keep deliberate typo
   '# teh recieve\b', # ~keep deliberate typo
-  '// recieve the value', # ~keep deliberate typo
+  "// recieve the value", # ~keep deliberate typo
   '\\nopf = \\"opf', # ~keep deliberate typo
   '"opf"', # ~keep deliberate typo
   '\bcaf\\u\{e9\}', # ~keep deliberate typo
-  'a tpyo in a sentense', # ~keep deliberate typo
+  "a tpyo in a sentense", # ~keep deliberate typo
   '\ba_run_scope_installs_the_repositorys_tool_lock\b', # ~keep deliberate typo
 ]
 
