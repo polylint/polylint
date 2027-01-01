@@ -1,6 +1,6 @@
 //! End-to-end coverage of `--report-scope files|hunks|lines [--hunk-context N]` on `poly lint`.
 //!
-//! Every fixture is a real git repository whose Python file starts with eight unused imports, so
+//! The main fixture is a real git repository whose Python file starts with eight unused imports, so
 //! ruff reports one `F401` per line. A commit edits one of them, which makes "which findings are
 //! reported" observable by line number.
 #![cfg(unix)]
@@ -82,20 +82,20 @@ fn combined(output: &Output) -> String {
     )
 }
 
-/// A repository holding `name` with the base source, and the base commit's SHA.
-fn repo(name: &str) -> (TempDir, String) {
+/// A repository holding `name` with the given source, and the base commit's SHA.
+fn repo(name: &str, source: &str) -> (TempDir, String) {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path();
     git(root, &["init", "-q", "-b", "main"]);
     std::fs::write(root.join("poly.toml"), "").expect("write poly.toml");
-    std::fs::write(root.join(name), base_source()).expect("write source");
+    std::fs::write(root.join(name), source).expect("write source");
     let base = commit_all(root, "base");
     (dir, base)
 }
 
 /// The repository after the change commit: line 5 of `a.py` is edited.
 fn changed_repo() -> (TempDir, String) {
-    let (dir, base) = repo("a.py");
+    let (dir, base) = repo("a.py", &base_source());
     std::fs::write(dir.path().join("a.py"), edited_source()).expect("edit source");
     commit_all(dir.path(), "edit line 5");
     (dir, base)
@@ -218,7 +218,7 @@ fn hunks_without_context_reports_only_the_hunk() {
 #[cfg(feature = "all-engines")]
 #[test]
 fn a_renamed_and_partially_edited_file_maps_to_the_right_lines() {
-    let (dir, base) = repo("old.py");
+    let (dir, base) = repo("old.py", &base_source());
     let root = dir.path();
     git(root, &["mv", "old.py", "new.py"]);
     std::fs::write(root.join("new.py"), edited_source()).expect("edit source");
@@ -238,7 +238,7 @@ fn a_renamed_and_partially_edited_file_maps_to_the_right_lines() {
 #[cfg(feature = "all-engines")]
 #[test]
 fn a_run_with_every_finding_out_of_scope_exits_0_and_counts_them() {
-    let (dir, base) = repo("a.py");
+    let (dir, base) = repo("a.py", &base_source());
     let root = dir.path();
     std::fs::write(root.join("a.py"), base_source().replace("x = 1\n", "x = 2\n")).expect("edit source");
     commit_all(root, "edit the last line");
@@ -258,6 +258,51 @@ fn a_run_with_every_finding_out_of_scope_exits_0_and_counts_them() {
             .len() as u64,
         "every unscoped finding is counted"
     );
+}
+
+#[cfg(feature = "all-engines")]
+#[test]
+fn scoped_debug_retains_engine_evidence_when_every_finding_is_out_of_scope() {
+    let source = "import mod_1\n\nx = 1\n";
+    let (dir, base) = repo("a.py", source);
+    let root = dir.path();
+    std::fs::write(root.join("a.py"), source.replace("x = 1", "x = 2")).expect("edit source");
+    commit_all(root, "edit the last line");
+
+    let (output, unscoped) = lint_json(root, &base, &["--only", "ruff"]);
+    assert_eq!(unscoped["summary"]["checked"], 1, "{}", combined(&output));
+    assert_eq!(unused_import_lines(&unscoped), vec![("a.py".to_string(), 1)]);
+    assert_eq!(
+        unscoped["results"][0]["diagnostics"]
+            .as_array()
+            .expect("findings")
+            .len(),
+        1
+    );
+
+    let empty = serde_json::json!([]);
+    for mode in ["lines", "hunks"] {
+        let args = ["--only", "ruff", "--report-scope", mode];
+        let (output, compact) = lint_json(root, &base, &args);
+        assert_eq!(output.status.code(), Some(0), "{mode}: {}", combined(&output));
+        assert_eq!(compact["summary"]["checked"], 1, "{mode}: {}", combined(&output));
+        assert_eq!(out_of_scope(&compact), 1, "{mode}: {}", combined(&output));
+        assert_eq!(compact["results"], empty, "{mode}: {}", combined(&output));
+
+        let (output, debug) = lint_json(root, &base, &["--only", "ruff", "--report-scope", mode, "--debug"]);
+        assert_eq!(output.status.code(), Some(0), "{mode}: {}", combined(&output));
+        assert_eq!(debug["summary"], compact["summary"], "{mode}: {}", combined(&output));
+        assert_eq!(out_of_scope(&debug), 1, "{mode}: {}", combined(&output));
+        let results = debug["results"].as_array().expect("debug file results");
+        assert_eq!(results.len(), 1, "{mode}: {}", combined(&output));
+        let file = &results[0];
+        assert_eq!(file["path"], "a.py");
+        assert_eq!(file["diagnostics"], empty);
+        let engines = file["debug"]["engines"].as_array().expect("per-file engine executions");
+        assert_eq!(engines.len(), 1);
+        assert_eq!(engines[0]["engine"], "ruff");
+        assert_eq!(engines[0]["cache_hit"], false);
+    }
 }
 
 #[cfg(feature = "all-engines")]

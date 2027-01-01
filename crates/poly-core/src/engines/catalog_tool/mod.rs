@@ -452,6 +452,17 @@ impl CatalogToolEngine {
         self.mode == Mode::Lint
     }
 
+    /// Only schedule linters that can run. The constructor warns about unavailable tools.
+    fn can_lint(&self) -> bool {
+        self.is_lint()
+            && self.unavailable.is_none()
+            && if self.tool.recipe.is_some() {
+                self.recipe.is_some()
+            } else {
+                probe_binary(&self.tool.binary).is_some()
+            }
+    }
+
     /// Substitute the `$PATH` placeholder in the resolved argv with `path`.
     fn argv_with_path(&self, path: &str) -> Vec<String> {
         self.arguments
@@ -494,7 +505,7 @@ impl Engine for CatalogToolEngine {
 
     fn capabilities(&self) -> Capabilities {
         Capabilities {
-            lint: self.is_lint(),
+            lint: self.can_lint(),
             format: !self.is_lint(),
             fix: self.recipe.as_ref().is_some_and(RecipeTool::can_fix),
             project: false,
@@ -675,15 +686,9 @@ impl PlanPolicy for CatalogToolEngine {
 
     /// A catalog engine is built for the specific language it was matched to, so
     /// its empty [`Engine::languages`] does not mean "cross-cutting" here — a
-    /// linter enabled for Kotlin *is* Kotlin lint coverage. It only counts when
-    /// the binary is actually on `PATH`: an absent one is silently skipped at
-    /// lint time, and coverage claimed on a tool that never ran is the failure
-    /// this answer exists to report.
+    /// runnable Kotlin linter establishes Kotlin lint coverage.
     fn provides_language_lint(&self, _language: &Language, _cfg: &EngineConfig) -> bool {
-        if self.tool.recipe.is_some() {
-            return self.is_lint() && self.recipe.is_some();
-        }
-        self.is_lint() && probe_binary(&self.tool.binary).is_some()
+        self.can_lint()
     }
 }
 

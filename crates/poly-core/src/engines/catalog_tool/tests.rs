@@ -642,6 +642,10 @@ fn an_absent_enabled_linter_claims_no_coverage() {
     let tool = pydocstyle_with_binary("poly-test-absent-pydocstyle");
     let engine = lint_engine_default(tool, None, None).expect("the lint role still wires");
     assert!(
+        !engine.capabilities().lint,
+        "an absent tool must stay out of the lint plan"
+    );
+    assert!(
         !engine.provides_language_lint(&Language::Python, &cfg()),
         "an absent tool must not count as lint coverage"
     );

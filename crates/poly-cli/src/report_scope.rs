@@ -60,7 +60,7 @@ pub(crate) fn request(mode: Option<ReportScope>, context: Option<u32>) -> Result
 /// Drop the findings outside the requested scope from `run`, counting them.
 ///
 /// Findings with no span (project-level checks) are kept: without a location nothing can place
-/// them outside the change. A result the filter empties is dropped, as the runner drops a file with no finding.
+/// them outside the change. Keep debug evidence when filtering removes every finding from a file.
 pub(crate) fn apply(run: &mut LintRun, common: &CommonArgs, request: Request) -> Result<Applied, ExitCode> {
     let mut out_of_scope = 0;
     if request.mode != ReportScope::Files {
@@ -96,7 +96,7 @@ fn filter(run: &mut LintRun, hunks: &ChangedHunks, cwd: &Path, request: Request)
             .diagnostics
             .retain(|d| d.span.is_none_or(|span| intersects(&ranges, span)));
         dropped += before - result.diagnostics.len();
-        before == 0 || !result.diagnostics.is_empty()
+        before == 0 || !result.diagnostics.is_empty() || result.debug.is_some()
     });
     dropped
 }
