@@ -59,6 +59,11 @@ path = "tests/errors.rs"
 required-features = ["all-engines"]
 
 [[test]]
+name = "inventory"
+path = "tests/inventory.rs"
+required-features = ["all-engines"]
+
+[[test]]
 name = "requests"
 path = "tests/requests.rs"
 required-features = ["all-engines"]

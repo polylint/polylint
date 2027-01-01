@@ -143,11 +143,13 @@
 #![forbid(unsafe_code)]
 
 mod error;
+mod inventory;
 mod linter;
 mod request;
 mod run;
 
 pub use error::Error;
+pub use inventory::{FileDisposition, FileInventory, InventoryFile};
 pub use linter::{Linter, LinterBuilder};
 pub use request::{FormatRequest, LintRequest};
 

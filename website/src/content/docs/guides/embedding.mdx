@@ -38,6 +38,23 @@ Requests carry owned inputs, so they outlive the call: `root` stands in for the 
 directory, `config` names one explicit `poly.toml`, `overrides` takes the same `KEY=VALUE` layering
 as `--set`, and `control` stops the run through a `RunControl`.
 
+## Which files were checked
+
+`LintRun::results` names only files with something to report. When you need the clean ones too,
+`lint_with_inventory` returns a `FileInventory` beside the run: every discovered file as `Checked`,
+`Skipped` or `Errored`, sorted by path, with totals. The second argument bounds the list.
+
+```rust
+let request = LintRequest::new(["src"]).root("/work/repo");
+let (run, inventory) = linter.lint_with_inventory(request, 10_000)?;
+assert_eq!(inventory.checked, run.checked);
+if !inventory.is_complete() {
+    // More files than the limit (`omitted`), or a directory poly could not read (`unread`).
+}
+```
+
+An excluded path is never discovered, so it is in `run.discovery` and not in the inventory.
+
 ## Errors are variants
 
 Every failure is a `polylint_sdk::Error`, with `std::error::Error::source` where a layer below

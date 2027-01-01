@@ -4,18 +4,50 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use poly_config::LocalPathResolver;
-use poly_core::{Config, FormatRun, LintRun, RunOptions};
+use poly_core::{Config, FormatRun, LintRun, RunEvents, RunOptions};
 
 use crate::error::{Error, find};
+use crate::inventory::{Collector, FileInventory};
 use crate::linter::Inner;
 use crate::request::RunSpec;
 
 /// Lint `spec`; see [`Linter::lint`](crate::Linter::lint).
 pub(crate) fn lint(inner: &Inner, spec: &RunSpec, fix: bool, debug: bool) -> Result<LintRun, Error> {
+    lint_observed(inner, spec, fix, debug, None)
+}
+
+/// Lint `spec` and list its files; see [`Linter::lint_with_inventory`](crate::Linter::lint_with_inventory).
+pub(crate) fn lint_with_inventory(
+    inner: &Inner,
+    spec: &RunSpec,
+    fix: bool,
+    debug: bool,
+    limit: usize,
+) -> Result<(LintRun, FileInventory), Error> {
+    let collector = Arc::new(Collector::new(limit));
+    let run = lint_observed(
+        inner,
+        spec,
+        fix,
+        debug,
+        Some(Arc::clone(&collector) as Arc<dyn RunEvents>),
+    )?;
+    let inventory = collector.finish(&run, spec.root.as_deref());
+    Ok((run, inventory))
+}
+
+fn lint_observed(
+    inner: &Inner,
+    spec: &RunSpec,
+    fix: bool,
+    debug: bool,
+    events: Option<Arc<dyn RunEvents>>,
+) -> Result<LintRun, Error> {
     // The guard is taken first: preparing the run reads configs, which fills the same memos a run
     // does, so a failed prepare must restore the boundary too.
     let _memo = MemoReset;
-    let prepared = Prepared::new(inner, spec)?;
+    let mut prepared = Prepared::new(inner, spec)?;
+    prepared.options.events = events;
     let run =
         poly_core::lint_run(&prepared.paths, &prepared.config, &prepared.options, fix, debug).map_err(Error::run)?;
     check_components(&run.components)?;

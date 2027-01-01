@@ -7,6 +7,11 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Added
+
+- `polylint-sdk`: `Linter::lint_with_inventory` also returns every file the run discovered as checked, skipped or
+  errored, clean files included. A path limit bounds the list, which says when it is incomplete (#398).
+
 ### Changed
 
 - The `uncomment` engine is uncomment 3.13, and grammars come from tree-sitter-language-pack 2.4.0. An offline machine
