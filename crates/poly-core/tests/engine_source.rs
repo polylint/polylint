@@ -15,7 +15,7 @@ use std::thread;
 use poly_config::RunContext;
 use poly_config::trust::TrustMode;
 use poly_core::config::EngineConfig;
-use poly_core::engine::{EngineSource, EngineSourceBuilder, SourceFile};
+use poly_core::engine::{EngineSource, EngineSourceBuilder, PlanPolicy, SourceFile};
 use poly_core::{Capabilities, Config, Diagnostic, Engine, Language, LintRun, RunOptions, Severity, lint_run};
 
 const ENGINE: &str = "toy-check";
@@ -57,7 +57,7 @@ impl Engine for ToyCheck {
     }
 }
 
-/// A per-run source returning one fixed engine.
+/// A per-run source returning its engines for the languages they declare.
 struct Source {
     identity: String,
     engines: Vec<Arc<dyn Engine>>,
@@ -86,8 +86,12 @@ impl EngineSource for Source {
         &self.identity
     }
 
-    fn engines_for(&self, _language: &Language) -> Vec<Arc<dyn Engine>> {
-        self.engines.clone()
+    fn engines_for(&self, language: &Language) -> Vec<Arc<dyn Engine>> {
+        self.engines
+            .iter()
+            .filter(|engine| engine.languages().contains(language))
+            .cloned()
+            .collect()
     }
 }
 
@@ -142,6 +146,98 @@ fn lint(root: &Path, options: RunOptions) -> LintRun {
         None => Config::load(root).expect("load config"),
     };
     lint_run(&[root.to_path_buf()], &config, &options, false, false).expect("lint run")
+}
+
+#[derive(Debug)]
+struct MissingCheck(&'static str);
+
+impl Engine for MissingCheck {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Elixir]
+    }
+
+    fn capabilities(&self) -> Capabilities {
+        Capabilities {
+            lint: true,
+            ..Capabilities::default()
+        }
+    }
+
+    fn version(&self) -> &str {
+        "1"
+    }
+
+    fn plan_policy(&self) -> Option<&dyn PlanPolicy> {
+        Some(self)
+    }
+}
+
+impl PlanPolicy for MissingCheck {
+    fn provides_language_lint(&self, _language: &Language, _cfg: &EngineConfig) -> bool {
+        false
+    }
+
+    fn missing_tool(&self, _language: &Language, _cfg: &EngineConfig) -> Option<&'static str> {
+        Some("helper-bin")
+    }
+
+    fn applies_to_path(&self, path: &Path) -> bool {
+        path.file_name().is_some_and(|name| name == "a.ex")
+    }
+}
+
+fn missing_check_options() -> RunOptions {
+    let engines: Vec<Arc<dyn Engine>> = vec![
+        Arc::new(ToyCheck {
+            title: "checked by the fallback",
+            calls: Arc::new(AtomicUsize::new(0)),
+        }),
+        // The global selector recognizes `ruff`, but the built-in engine never serves Elixir.
+        Arc::new(MissingCheck("ruff")),
+        Arc::new(MissingCheck("another-check")),
+    ];
+    let mut opts = options(
+        Some(context(vec![Arc::new(Source::new("missing-checks/1", engines))], None)),
+        true,
+    );
+    opts.exclude = vec!["**/poly.toml".to_owned()];
+    opts
+}
+
+#[test]
+fn a_missing_shared_binary_only_degrades_the_engines_applicable_paths_once() {
+    let repo = repo();
+    fs::write(repo.path().join("excluded.ex"), "defmodule Excluded do\nend\n").unwrap();
+    let run = lint(repo.path(), missing_check_options());
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(run.checked, 2);
+    assert_eq!(titles(&run).len(), 2);
+    assert_eq!(run.degraded.len(), 1, "{:?}", run.degraded);
+    assert_eq!(run.degraded[0].tool, "helper-bin");
+    let files: Vec<_> = run.degraded[0]
+        .files
+        .iter()
+        .map(|path| path.file_name().unwrap())
+        .collect();
+    assert_eq!(files, ["a.ex"], "{:?}", run.degraded);
+}
+
+#[test]
+fn an_explicitly_selected_engine_without_its_binary_checks_nothing() {
+    let repo = repo();
+    let mut opts = missing_check_options();
+    opts.only = vec!["ruff".to_owned()];
+    let run = lint(repo.path(), opts);
+
+    assert!(run.errors.is_empty(), "{:?}", run.errors);
+    assert_eq!(run.checked, 0, "{run:?}");
+    assert_eq!(run.skipped.len(), 1, "{run:?}");
+    assert!(run.skipped[0].reason.starts_with("no lint rules for"), "{run:?}");
 }
 
 /// Two runs of two repos, in two threads, each with its own source, released together: each run

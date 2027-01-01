@@ -452,6 +452,10 @@ impl CatalogToolEngine {
         self.mode == Mode::Lint
     }
 
+    fn plain_tool_applies_to(&self, path: &Path) -> bool {
+        self.unavailable.is_none() && self.filter.matches(path)
+    }
+
     /// Substitute the `$PATH` placeholder in the resolved argv with `path`.
     fn argv_with_path(&self, path: &str) -> Vec<String> {
         self.arguments
@@ -569,10 +573,7 @@ impl Engine for CatalogToolEngine {
             }
             return recipe.lint_files(&[src]).pop().unwrap_or_else(|| Ok(Vec::new()));
         }
-        if self.unavailable.is_some() {
-            return Ok(Vec::new());
-        }
-        if !self.filter.matches(&src.path) {
+        if !self.plain_tool_applies_to(&src.path) {
             return Ok(Vec::new());
         }
         if probe_binary(&self.tool.binary).is_none() {
@@ -684,6 +685,18 @@ impl PlanPolicy for CatalogToolEngine {
             return self.is_lint() && self.recipe.is_some();
         }
         self.is_lint() && probe_binary(&self.tool.binary).is_some()
+    }
+
+    fn missing_tool(&self, _language: &Language, _cfg: &EngineConfig) -> Option<&'static str> {
+        (self.is_lint() && self.tool.recipe.is_none() && probe_binary(&self.tool.binary).is_none())
+            .then_some(self.tool.binary.as_str())
+    }
+
+    fn applies_to_path(&self, path: &Path) -> bool {
+        match &self.recipe {
+            Some(recipe) => recipe.applies_to(path),
+            None => self.plain_tool_applies_to(path),
+        }
     }
 }
 

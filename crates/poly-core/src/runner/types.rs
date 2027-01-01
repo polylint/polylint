@@ -226,6 +226,11 @@ pub struct EngineDebug {
     /// from the cache. Omitted from JSON when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub batched: bool,
+    /// Whether the engine was called but had nothing to check this file with: it
+    /// holds no rule that applies to it, its host tool is missing, or its own file
+    /// filter excludes the path. Omitted from JSON when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub idle: bool,
 }
 
 /// Per-file debug data surfaced under `--debug`: cache hit/miss and timing for
@@ -256,10 +261,8 @@ pub struct LintResult {
     /// Not serialized per file: every entry already names its own `path`, so
     /// the run-level [`LintRun::suppressed`] list carries the same information
     /// without repeating the record's path on each one. This field is the
-    /// per-file carrier the runner aggregates that list from — a file whose
-    /// every finding was suppressed has nothing left to report and is dropped
-    /// from `results` entirely, which is exactly the file whose suppressions a
-    /// reader most needs.
+    /// per-file carrier the runner aggregates that list from before it trims
+    /// empty file results.
     #[serde(skip)]
     pub suppressed: Vec<SuppressedDiagnostic>,
     /// Set when `--fix` was requested but withheld because the file announces
@@ -290,13 +293,14 @@ pub struct LintResult {
     /// uncovered by any Kotlin rule. Reporting one does not retract the other.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skipped: Option<String>,
-    /// The engine failure that stopped this file being linted, when one did.
+    /// The engine failure on this file, when there was one.
     ///
     /// Deliberately a separate field from [`LintResult::skipped`]: a skip is poly
     /// correctly declining a file, an error is poly failing on one it accepted,
     /// and a consumer that cannot tell them apart is back to trusting a run that
-    /// checked less than it claimed. Populated on the synthetic entries the
-    /// JSON/TOON renderers append for [`LintRun::errors`].
+    /// checked less than it claimed. `diagnostics` beside it are what the other
+    /// engines found. Also populated on the synthetic entries the JSON/TOON
+    /// renderers append for [`LintRun::errors`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Index into the run's `configs` list: which resolved configuration
@@ -311,6 +315,23 @@ pub struct LintResult {
     /// Debug data (cache hit/miss + timing), present only under `--debug`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub debug: Option<RunDebug>,
+}
+
+impl LintResult {
+    /// Whether `--debug` recorded which engines ran on this file, which keeps its record in the
+    /// results when there is nothing else to report about it. A skipped file keeps it too: the record
+    /// then shows which engines had nothing to check it with.
+    #[must_use]
+    pub fn has_engine_evidence(&self) -> bool {
+        self.debug.as_ref().is_some_and(|debug| !debug.engines.is_empty())
+    }
+
+    /// The run-level entry for the engine failure this result carries, when it carries one.
+    pub(super) fn engine_error(&self) -> Option<LintError> {
+        self.error
+            .as_ref()
+            .map(|message| LintError::new(self.path.clone(), message.clone()))
+    }
 }
 
 /// Per-file format outcome.
@@ -364,7 +385,7 @@ pub struct FormatResult {
 /// because everything was excluded" — the failure mode this type exists to fix.
 #[derive(Debug, Clone)]
 pub struct LintRun {
-    /// Per-file results, one per file that still has at least one diagnostic.
+    /// Per-file results with diagnostics, applied fixes or requested engine evidence.
     pub results: Vec<LintResult>,
     /// Files whose lint *failed* — an unreadable file, a backend that returned
     /// an error, a bad engine config.

@@ -1085,3 +1085,55 @@ fn a_staged_fmt_reports_drift_in_the_staged_content() {
     assert_eq!(std::fs::read_to_string(root.join("a.py")).unwrap(), "x = 1\n");
     assert_eq!(staged_blob(root, "a.py"), "x=1");
 }
+
+/// A snapshot holds the modes the index records, whatever umask the run inherits: a hook that
+/// verifies file modes fails on a `0700` copy of a `100755` entry. The second run reuses the first
+/// one's snapshot, which must not keep a narrower mode either.
+#[test]
+fn an_isolated_hook_sees_the_staged_file_modes_under_a_strict_umask() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let repo = init_repo();
+    let root = repo.path();
+    let cache = TempDir::new().expect("cache home");
+    write(
+        root,
+        "poly.toml",
+        r#"
+[hooks.pre-commit.commands.modes]
+run = "ls -l launch.sh data.txt | cut -c1-10"
+workspace = true
+show_output = true
+"#,
+    );
+    write(root, "launch.sh", "#!/bin/sh\nexit 0\n");
+    write(root, "data.txt", "data\n");
+    std::fs::set_permissions(root.join("launch.sh"), std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    git(root, &["add", "."]);
+
+    for umask in ["077", "022"] {
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "umask {umask}; exec \"$0\" hooks run pre-commit --all-files --no-cache"
+            ))
+            .arg(POLY)
+            .current_dir(root)
+            .env("POLY_CONFIG_HOME", config_home())
+            .env("POLY_CACHE_HOME", cache.path())
+            .env("POLY_TRUST", "1")
+            .output()
+            .expect("poly invocation");
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "umask {umask}:\n{report}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            report.contains("-rwxr-xr-x"),
+            "launch.sh under umask {umask}:\n{report}"
+        );
+        assert!(report.contains("-rw-r--r--"), "data.txt under umask {umask}:\n{report}");
+    }
+}

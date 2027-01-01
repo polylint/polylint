@@ -65,6 +65,63 @@ const BASE: Stub = Stub {
     run_context: "",
 };
 
+#[cfg(feature = "engine-quality")]
+#[test]
+fn explicit_zig_quality_requires_the_enabled_definition_family() {
+    let file = DiscoveredFile {
+        path: "sample.zig".into(),
+        language: Language::from_catalog_name("zig"),
+        config_id: 0,
+    };
+    let mut engine = engine_plan(BASE, &toml::Table::new());
+    engine.config.options = "file_too_long = false\nlazy_ignore = false\nuncollected_test_file = false\nfunction_too_long = false\ntoo_many_parameters = false\ntype_too_long = true".parse().unwrap();
+    assert!(
+        quality_check(&engine, &file, 24) == SelectedQuality::Idle,
+        "Zig's definitions query has no type captures"
+    );
+    engine
+        .config
+        .options
+        .insert("function_too_long".to_owned(), true.into());
+    assert!(
+        quality_check(&engine, &file, 24) == SelectedQuality::Checks,
+        "the same query measures Zig functions"
+    );
+}
+
+/// A run without the grammar leaves no record, so a later run that has it cannot replay a check
+/// that never happened, and a replayed record needs no grammar to prove its own.
+#[test]
+fn only_a_complete_selected_quality_check_may_be_recorded() {
+    assert!(SelectedQuality::Checks.may_record());
+    assert!(SelectedQuality::NotSelected.may_record());
+    assert!(!SelectedQuality::ChecksPartly.may_record());
+    assert!(!SelectedQuality::Idle.may_record());
+}
+
+#[test]
+fn an_absent_selected_native_tool_does_not_inherit_the_removed_engines_exemption() {
+    let file = DiscoveredFile {
+        path: "run.sh".into(),
+        language: Language::Shell,
+        config_id: 0,
+    };
+    let mut engine = engine_plan(BASE, &toml::Table::new());
+    engine.engine = Box::new(crate::engines::native_tool::NativeToolEngine::shell_lint());
+    engine.provides_language_lint = false;
+    let plan = RunPlan::serving(0, Language::Shell, vec![engine]).withdrawn(0, Language::Shell, Withdrawal::Only);
+    assert_eq!(
+        lint_skip_reason(&plan, &file, &[], SelectedQuality::NotSelected),
+        Some(Withdrawal::Only.reason())
+    );
+
+    let plan = plan.missing_tool(0, Language::Shell, "shellcheck");
+    let reason =
+        lint_skip_reason(&plan, &file, &[], SelectedQuality::NotSelected).expect("the selected tool did not run");
+    assert_eq!(reason, SkippedFile::no_lint_rules_reason(&Language::Shell));
+    assert!(!crate::is_withdrawal_reason(&reason));
+}
+
 #[test]
 fn an_engine_version_bump_changes_the_key() {
     let args = toml::Table::new();

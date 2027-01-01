@@ -68,6 +68,7 @@ mod walk;
 
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
+use std::path::Path;
 use tree_sitter::Parser;
 use tree_sitter_language_pack::detect_language;
 
@@ -83,7 +84,7 @@ use settings::Settings;
 /// Cache-key version. Bump whenever `tree-sitter-language-pack` is upgraded
 /// (grammars can change) or this engine's own detection/threshold logic
 /// changes in a way that alters output.
-const QUALITY_VERSION: &str = "quality-8+parse-limit+tslp2.2.0+no-rust-allow+max-in-title+no-prose-lazy-ignore+uncollected-test-file+cols1+measured-metadata";
+const QUALITY_VERSION: &str = "quality-9+parse-limit+tslp2.4.0+no-rust-allow+max-in-title+no-prose-lazy-ignore+uncollected-test-file+cols1+measured-metadata";
 
 /// A grammar's pooled parser and its kind-class table, both built once per thread,
 /// and the grammar itself, which keys the lint pass's shared tree (ADR 0057).
@@ -162,10 +163,7 @@ impl Engine for QualityEngine {
             &settings.test_files,
         )?);
 
-        if settings.allows_parse(src.content.len())
-            && let Some(grammar) = grammar_name(src)
-            && needs_parse_tree(&grammar, &settings)
-        {
+        if let Some(grammar) = structural_grammar(&src.path, &src.language, src.content.len(), &settings) {
             run_structural_rules(&grammar, src, &settings, &mut diagnostics);
         }
 
@@ -197,15 +195,11 @@ impl PlanPolicy for QualityEngine {
 /// grammar name [`PlanPolicy::provides_language_lint`] answers for — so the
 /// grammar a file is parsed with and the grammar coverage was claimed for
 /// can never disagree.
-fn grammar_name(src: &SourceFile) -> Option<String> {
-    if matches!(&src.language, Language::Other(name) if name == crate::language::PROGUARD) {
-        return Some(crate::language::PROGUARD.to_owned());
+fn grammar_name(path: &Path, language: &Language) -> String {
+    if matches!(language, Language::Other(name) if name == crate::language::PROGUARD) {
+        return crate::language::PROGUARD.to_owned();
     }
-    let path = src.path.to_string_lossy();
-    if let Some(name) = detect_language(&path) {
-        return Some(name.to_owned());
-    }
-    Some(coverage::grammar_for(&src.language).to_owned())
+    detect_language(&path.to_string_lossy()).map_or_else(|| coverage::grammar_for(language).to_owned(), str::to_owned)
 }
 
 /// Whether any enabled structural rule can say something about `grammar`.
@@ -215,8 +209,57 @@ fn grammar_name(src: &SourceFile) -> Option<String> {
 /// large file is the most expensive thing the engine does, is pure waste. The
 /// opt-in grammar-generic rules (`magic-number`, `law-of-demeter`) walk any tree
 /// and keep the parse alive when switched on.
-fn needs_parse_tree(grammar: &str, settings: &Settings) -> bool {
-    settings.magic_number || settings.law_of_demeter || definitions::has_query(grammar) || kinds::has_table(grammar)
+fn needs_parse_tree(grammar: &str, language: &Language, settings: &Settings) -> bool {
+    settings.magic_number
+        || settings.law_of_demeter
+        || coverage::has_applicable_structural_rule(grammar, language, settings)
+}
+
+fn structural_grammar(path: &Path, language: &Language, size: usize, settings: &Settings) -> Option<String> {
+    if !settings.allows_parse(size) {
+        return None;
+    }
+    let grammar = grammar_name(path, language);
+    needs_parse_tree(&grammar, language, settings).then_some(grammar)
+}
+
+#[derive(Default)]
+pub(crate) struct FileCoverage {
+    pub(crate) text_or_path: bool,
+    pub(crate) structural: bool,
+    /// An enabled structural rule models this file's grammar, and the grammar did not load.
+    pub(crate) grammar_missing: bool,
+}
+
+/// What an explicitly requested quality check can inspect in this file.
+pub(crate) fn file_coverage(path: &Path, language: &Language, size: usize, cfg: &EngineConfig) -> FileCoverage {
+    let settings = Settings::from_config(cfg);
+    if !settings.enabled {
+        return FileCoverage::default();
+    }
+    let text_or_path = (settings.file_too_long.enabled && metrics::file_length_applies(language))
+        || (settings.lazy_ignore && lazy_ignore::applies_to(language))
+        || test_files::classify(
+            poly_engine_api::run_root::relative(path),
+            language,
+            &settings.test_files,
+        )
+        .is_ok_and(|verdict| !matches!(verdict, test_files::Verdict::Disabled | test_files::Verdict::NotATest));
+    let structural = structural_grammar(path, language, size, &settings)
+        .is_some_and(|grammar| PARSERS.with_borrow_mut(|pool| grammar_state(pool, &grammar).is_some()));
+    // `structural_grammar` compiles the definitions query, so a grammar that did not load reads as
+    // one without rules there. The static tables still know that it has some.
+    let grammar_missing =
+        !structural && settings.allows_parse(size) && coverage::has_structural_rule(language, &settings) && {
+            let grammar = grammar_name(path, language);
+            (definitions::has_query(&grammar) || kinds::has_table(&grammar))
+                && poly_grammar::try_language(&grammar).is_err()
+        };
+    FileCoverage {
+        text_or_path,
+        structural,
+        grammar_missing,
+    }
 }
 
 /// This thread's pooled state for `grammar`, built on first use; `None` when the

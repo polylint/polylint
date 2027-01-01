@@ -11,7 +11,7 @@ use poly_cache::{ContentDigest, SourceLines, Verdict};
 
 use super::ctx::LintCtx;
 use super::edits::apply_edits;
-use super::fast::{Outcome, Probe, Resolution, lint_skip_reason, replayed_lint_result};
+use super::fast::{Outcome, Probe, Resolution, SelectedQuality, lint_skip_reason, replayed_lint_result};
 use super::generated::{invalid_utf8_result, lint_skip_result};
 use super::lint_pass::{LintPass, PassInputs, lint_content};
 use super::plan::EnginePlan;
@@ -109,29 +109,25 @@ pub(super) fn lint_one<'f>(
         ControlFlow::Break(result) => return Ok(result),
         ControlFlow::Continue(original) => original,
     };
-    let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted);
+    let quality = SelectedQuality::of(ctx.plan, f, original.len());
+    let skipped = lint_skip_reason(ctx.plan, f, ctx.externally_linted, quality);
     let engine_plans = ctx.plan.engines(f.config_id, &f.language);
     // One hash: reusing recorded segments and recording the verdict both key on the digest.
     let probed = probe
         .as_ref()
         .map(|probe| (probe, ContentDigest::of(original.as_bytes())));
-    let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probed)?;
+    let mut linted = run_engines(ctx, f, &filter, engine_plans, &original, probed);
 
-    // Report on a hash-stamped file but never rewrite it — the same question
-    // `format_one` asks, deliberately, so the two phases cannot disagree about
-    // one file. A bare `DO NOT EDIT` banner is *not* enough: it announces
-    // provenance, not a checksum, so a fix there breaks no verify step, and
-    // withholding it left a file `poly fmt` reformats unfixable by `poly lint
-    // --fix` in the same repository. A stamp is a claim about the bytes, and
-    // reformatting them puts the generator's verify step into a regen loop.
+    let error = linted.pass.failure();
+
+    // Match `format_one`: protect hash-stamped bytes so rewriting cannot put
+    // the generator's verifier into a regeneration loop. A bare `DO NOT EDIT`
+    // banner only announces provenance and has no checksum to preserve.
     // `--fix-generated` opts back in.
     let stamped = is_hash_stamped_source(&original);
     let generated = ctx.fix && !ctx.fix_generated && stamped;
-    if generated {
-        tracing::debug!(path = %f.path.display(), "skipping --fix on generated file");
-    }
     let mut fixed = 0usize;
-    let content: Cow<'_, str> = if ctx.fix && !generated {
+    let content: Cow<'_, str> = if ctx.fix && !generated && error.is_none() {
         let (applied, content) = apply_fixes(ctx, f, &filter, engine_plans, &original, &mut linted)?;
         fixed = applied;
         Cow::Owned(content)
@@ -143,10 +139,18 @@ pub(super) fn lint_one<'f>(
             diagnostics,
             debug,
             payloads,
+            ..
         },
         suppressed,
         directives,
     } = linted;
+    let fix_withheld_generated = generated
+        && diagnostics
+            .iter()
+            .any(|d| !d.applicable_edits(ctx.unsafe_fixes).is_empty());
+    if fix_withheld_generated {
+        tracing::debug!(path = %f.path.display(), "skipping --fix on generated file");
+    }
     // The lines this run's findings point at, taken from the content it judged rather than read
     // back from disk: stamping needs the text of each finding's first line, and the run either has
     // the file (it just linted it) or the record it replayed has the lines.
@@ -156,7 +160,7 @@ pub(super) fn lint_one<'f>(
     }
     // A stamped file is never recorded: replaying it would have to reproduce the
     // `--fix` withholding, which is a property of the run, not of the bytes.
-    if fixed == 0 && !stamped {
+    if fixed == 0 && !stamped && error.is_none() && quality.may_record() {
         record_verdict(ctx, probed, payloads, directives.is_empty(), lines);
     }
 
@@ -165,10 +169,10 @@ pub(super) fn lint_one<'f>(
         config: f.config_id,
         diagnostics,
         suppressed,
-        fix_withheld_generated: generated,
+        fix_withheld_generated,
         fixed,
-        skipped,
-        error: None,
+        skipped: skipped.filter(|_| error.is_none()),
+        error,
         debug,
     })
 }
@@ -201,7 +205,12 @@ fn probe_cache<'f>(
                     f,
                     diagnostics,
                     suppressed,
-                    lint_skip_reason(ctx.plan, f, ctx.externally_linted),
+                    lint_skip_reason(
+                        ctx.plan,
+                        f,
+                        ctx.externally_linted,
+                        SelectedQuality::of_record(ctx.plan, f),
+                    ),
                 ));
             }
             ControlFlow::Continue(fast.probe(f))
@@ -291,7 +300,7 @@ fn run_engines(
     engine_plans: &[EnginePlan],
     original: &Arc<str>,
     probed: Option<(&Probe, ContentDigest)>,
-) -> anyhow::Result<Linted> {
+) -> Linted {
     let reuse = probed.map_or_else(Vec::new, |(probe, digest)| probe.reusable(digest));
     let mut pass = lint_content(
         f,
@@ -304,15 +313,15 @@ fn run_engines(
             prefilled: ctx.prefilled,
             timings: ctx.timings,
         },
-    )?;
+    );
     let mut suppressed: Vec<SuppressedDiagnostic> = Vec::new();
     let directives = Suppressions::parse(original);
     filter.apply(&directives, &mut pass.diagnostics, &mut suppressed);
-    Ok(Linted {
+    Linted {
         pass,
         suppressed,
         directives,
-    })
+    }
 }
 
 /// Apply autofixes, re-linting until stable, and write the result back.
@@ -357,7 +366,11 @@ fn apply_fixes(
                         prefilled: ctx.prefilled,
                         timings: ctx.timings,
                     },
-                )?;
+                );
+                // Nothing is written yet, so a pass that could not judge the rewrite discards it.
+                if let Some(failure) = next.failure() {
+                    anyhow::bail!(failure);
+                }
                 linted.pass.diagnostics = next.diagnostics;
                 filter.apply(
                     &Suppressions::parse(&content),

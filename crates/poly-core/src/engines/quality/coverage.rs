@@ -59,7 +59,7 @@
 
 use super::family::{self, Rule};
 use super::settings::Settings;
-use super::{definitions, kinds};
+use super::{definitions, definitions::DefKind, kinds};
 use crate::language::Language;
 
 /// The grammar `quality`'s structural rules run under for `language`.
@@ -96,6 +96,30 @@ fn structural_rules(settings: &Settings) -> [(Rule, bool); 5] {
         (Rule::NestingTooDeep, settings.nesting_too_deep.enabled),
         (Rule::CyclomaticComplexity, settings.cyclomatic_complexity.enabled),
     ]
+}
+
+/// Whether an enabled structural rule is left to `quality` for `language`, whatever its grammar models.
+pub(super) fn has_structural_rule(language: &Language, settings: &Settings) -> bool {
+    settings.magic_number
+        || settings.law_of_demeter
+        || structural_rules(settings)
+            .into_iter()
+            .any(|(rule, enabled)| enabled && !family::is_deferred(rule, language))
+}
+
+pub(super) fn has_applicable_structural_rule(grammar: &str, language: &Language, settings: &Settings) -> bool {
+    structural_rules(settings).into_iter().any(|(rule, enabled)| {
+        enabled
+            && !family::is_deferred(rule, language)
+            && match rule {
+                Rule::FunctionTooLong | Rule::TooManyParameters => {
+                    definitions::query_captures(grammar, DefKind::Function)
+                }
+                Rule::TypeTooLong => definitions::query_captures(grammar, DefKind::Type),
+                Rule::NestingTooDeep | Rule::CyclomaticComplexity => kinds::has_table(grammar),
+                Rule::FileTooLong | Rule::LazyIgnore | Rule::MagicNumber | Rule::LawOfDemeter => false,
+            }
+    })
 }
 
 /// Whether `quality` structurally models `language`: the engine is on, the

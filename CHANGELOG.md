@@ -7,13 +7,38 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+### Changed
+
+- The `uncomment` engine is uncomment 3.13, and grammars come from tree-sitter-language-pack 2.4.0. An offline machine
+  needs its grammar archive refreshed to that version.
+- Upgraded engines: mago 1.74.1 (PHP), jsonschema 0.68, hcl-edit 0.10.4, typos-dict 0.14.7, tsrs 7.1.2 (type-aware
+  JavaScript rules), and kingfisher-scanner 6.0.1 with kingfisher-rules 5.0.1 (secrets).
+
 ### Fixed
 
+- **The `uncomment` engine no longer passes a file it had no grammar for.** It resolves its grammar through poly, so
+  `--offline` and the grammar digest check apply to it, and a grammar poly cannot provide is an error on the file
+  (exit 2) instead of a clean result (#388).
+- `poly lint --fix` no longer joins two tokens when the comment between them is removed.
+- An engine that fails on a file no longer hides what the other engines found there: their findings are reported beside
+  the error. The file still counts as errored, and `--fix` leaves it alone.
 - **Component downloads trust the system certificates.** Behind a proxy that inspects TLS, every component failed
   with `download_failed` (`invalid peer certificate: UnknownIssuer`) because only the compiled-in Mozilla roots were
   trusted. Downloads are now verified against the operating system's trust store (on Linux, `SSL_CERT_FILE` and
   `SSL_CERT_DIR` are honoured; on macOS and Windows, add the CA to the system store). A Linux image without CA
   certificates now needs them installed to download components (ADR 0117).
+- `poly lint --only quality` counts files the quality engine checks, including files with no regular
+  language linter in the plan. These files no longer consume the skip budget of an explicit quality run.
+  Files outside every active quality rule still consume that budget.
+- A selected native linter that is absent still consumes the skip budget when no remaining engine checks the file.
+- `too-many-parameters` counts parameters in regular and external Gleam functions.
+- **A file counts as checked only when a selected engine could check it.** `--only <tool>` no longer counts a path the
+  tool's own `files` / `exclude` setting leaves out, nor `--only astgrep` a file no active rule covers. Both are charged
+  to `--deny-skips` (#383, #389).
+- `--debug` JSON keeps the record of a clean file, with the engines that checked it, also under `--report-scope`. An
+  engine that had nothing to check the file with is marked `idle` (#385, #389).
+- **Hook snapshots keep the staged file modes.** Under a `077` umask an isolated hook saw `0700` for a file the index
+  records as `100755`, and a later run reused that copy (#387).
 
 ## [0.40.1] - 2026-12-25
 

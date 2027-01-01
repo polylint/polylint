@@ -78,6 +78,21 @@ class ReleaseLogicTests(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         self.assertIn("oxc_linter", notices[0])
 
+    def test_partly_published_upstream_is_notice_until_every_crate_is_released(self) -> None:
+        blocked = {"biome_analyze": "0.5.7", "biome_graphql_analyze": None}
+        state = {"biome_analyze": [("0.5.7", False), ("0.7.3", False)]}
+        errors, notices = watch.check(blocked, state.get)
+        self.assertEqual(errors, [])
+        self.assertEqual(
+            notices,
+            ["biome_analyze 0.7.3 is published on crates.io; still waiting for biome_graphql_analyze"],
+        )
+
+        state["biome_graphql_analyze"] = [("0.7.3", False)]
+        errors, notices = watch.check(blocked, state.get)
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(notices, [])
+
 
 class FetchTests(unittest.TestCase):
     """fetch_versions through a patched urlopen."""

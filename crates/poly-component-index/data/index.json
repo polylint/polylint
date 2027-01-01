@@ -1622,7 +1622,7 @@
             "fix": false,
             "project": false
           },
-          "version": "kingfisher-scanner-5.0.2+rules-4.0.2+map1",
+          "version": "kingfisher-scanner-6.0.1+rules-5.0.1+map1",
           "option_keys": [
             {
               "table": "Lint",
@@ -1692,7 +1692,7 @@
             "fix": false,
             "project": true
           },
-          "version": "tsrs-7.1.0+proj7",
+          "version": "tsrs-7.1.2+proj7",
           "option_keys": [
             {
               "table": "Lint",
@@ -1875,7 +1875,7 @@
             "fix": true,
             "project": false
           },
-          "version": "mago-1.68.0+advisory-sev1+filename+fmt-fields",
+          "version": "mago-1.74.1+advisory-sev1+filename+fmt-fields",
           "option_keys": [
             {
               "table": "Lint",
@@ -2405,7 +2405,7 @@
             "fix": false,
             "project": false
           },
-          "version": "0.10.45+dict-0.14.6+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1",
+          "version": "0.10.45+dict-0.14.7+guards1+cfg3+warn-noautofix+builtins2+rulecodes2+cols1+extcase1",
           "option_keys": [
             {
               "table": "Lint",
@@ -2522,7 +2522,7 @@
             "fix": true,
             "project": false
           },
-          "version": "ast-grep-core-0.51.4-engine-6+tslp2.2.0+builtin-pack-5",
+          "version": "ast-grep-core-0.51.4-engine-6+tslp2.4.0+builtin-pack-5",
           "option_keys": [
             {
               "table": "Lint",
@@ -2594,7 +2594,7 @@
             "fix": true,
             "project": false
           },
-          "version": "uncomment-3.12.2+map2-codeonly+prose3-blocks+cols1+shared-parse2",
+          "version": "uncomment-3.13.0+tslp2.4.0+map3-codeonly+prose3-blocks+cols1+shared-parse3",
           "option_keys": [
             {
               "table": "Lint",
@@ -2711,7 +2711,7 @@
             "fix": false,
             "project": false
           },
-          "version": "jsonschema-0.67.0+granit-parser-3.1.1+spans2",
+          "version": "jsonschema-0.68.0+granit-parser-3.1.1+spans2",
           "option_keys": [
             {
               "table": "Lint",
@@ -3148,7 +3148,7 @@
             "fix": false,
             "project": false
           },
-          "version": "hcl-edit 0.10.1 + hclwrite-format-v1",
+          "version": "hcl-edit 0.10.4 + hclwrite-format-v1",
           "option_keys": [
             {
               "table": "Lint",

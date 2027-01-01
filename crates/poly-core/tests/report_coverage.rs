@@ -9,10 +9,10 @@
 //! is right to read that as done.
 #![cfg(feature = "all-engines")]
 
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
-use poly_core::report::{LintDocument, RunSummary};
-use poly_core::{Config, LintRun, RunOptions};
+use poly_core::report::{LintDocument, RunSummary, VerdictReasonKind, VerdictStatus};
+use poly_core::{Config, LintRun, MemTree, NEEDS_FILESYSTEM_SKIP, RunOptions};
 
 fn options() -> RunOptions {
     RunOptions {
@@ -111,4 +111,54 @@ fn a_clean_run_still_reports_its_coverage() {
     assert!(document.errors.is_empty());
     assert!(document.skipped.is_empty());
     assert_eq!(document.summary.checked, 1);
+}
+
+#[test]
+fn clean_lint_debug_preserves_the_project_skip_on_the_same_file() {
+    let path = Path::new("late-project/app.py");
+    let tree = MemTree::new().with(path, "value = 1\n");
+    let config = Config {
+        lint: toml::from_str("[python.python-types]\nbackend = \"ty\"\n").expect("enable the project checker"),
+        ..Config::default()
+    };
+    let opts = RunOptions {
+        source_tree: Some(Arc::new(tree)),
+        ..options()
+    };
+    let run = poly_core::lint_run(&[path.to_path_buf()], &config, &opts, false, true).expect("lint run with debug");
+    let document = LintDocument::from_run_with_budget(&run, Some(0));
+
+    assert!(document.errors.is_empty());
+    assert_eq!(document.summary.checked, 1, "Ruff checked the file");
+    assert_eq!(document.summary.skipped, 1, "ty needs the filesystem");
+    let [skip] = document.skipped.as_slice() else {
+        panic!("expected one top-level project skip");
+    };
+    assert_eq!(skip.path, path);
+    assert_eq!(skip.reason, NEEDS_FILESYSTEM_SKIP);
+    assert_eq!(document.verdict.status, VerdictStatus::NotVerified);
+    assert!(!document.verdict.findings);
+    let [reason] = document.verdict.reasons.as_slice() else {
+        panic!("the skipped project check must be the only cause");
+    };
+    assert_eq!(reason.kind, VerdictReasonKind::SkipsOverBudget);
+    assert_eq!(reason.count, Some(1));
+
+    let [result] = document.results.as_slice() else {
+        panic!("expected one file record with debug evidence and a skip");
+    };
+    assert_eq!(result.path, path);
+    assert!(result.diagnostics.is_empty());
+    let debug = result.debug.as_ref().expect("Ruff execution evidence");
+    assert!(
+        debug
+            .engines
+            .iter()
+            .any(|entry| entry.engine == "ruff" && !entry.cache_hit)
+    );
+    assert_eq!(
+        result.skipped.as_deref(),
+        Some(NEEDS_FILESYSTEM_SKIP),
+        "Ruff debug evidence must preserve the project skip on the file record"
+    );
 }

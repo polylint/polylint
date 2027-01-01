@@ -16,6 +16,9 @@ use polylint_js_types::{arena_bytes_in_use, arena_peak_bytes};
 
 const RUNS: usize = 50;
 
+/// A leak grows the count on every run; the allocator's own variation does not keep growing this long.
+const MAX_GROWING_RUNS: usize = 5;
+
 #[test]
 fn repeated_analyses_free_their_arenas() {
     if arena_peak_bytes().is_none() {
@@ -30,11 +33,24 @@ fn repeated_analyses_free_their_arenas() {
         ..Options::default()
     };
     let mut after_first = None;
+    let mut previous = usize::MAX;
+    let mut growing_runs = 0;
     for run_index in 0..RUNS {
         let facts = try_run(&generated.workspace, &generated.packages, &generated.query, options()).unwrap();
         assert_eq!(facts.reads, generated.reads, "reads of run {run_index}");
         let in_use = arena_bytes_in_use();
         let first = *after_first.get_or_insert(in_use);
-        assert_eq!(in_use, first, "arena bytes in use after run {run_index}");
+        // Less is fine: the allocator may hand back part of what the first run left behind.
+        assert!(
+            in_use <= first,
+            "{in_use} arena bytes in use after run {run_index}, {first} after the first"
+        );
+        // Usage that first fell can leak for a while before it passes the first sample.
+        growing_runs = if in_use > previous { growing_runs + 1 } else { 0 };
+        assert!(
+            growing_runs < MAX_GROWING_RUNS,
+            "arena bytes in use grew on each of the last {growing_runs} runs, to {in_use} after run {run_index}"
+        );
+        previous = in_use;
     }
 }

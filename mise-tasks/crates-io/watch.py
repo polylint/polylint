@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 # MISE description="Fail when a crate that blocks the crates.io-only core gets a real release"
-"""Fail when a crate that blocks poly's crates.io-only core gets a real release.
+"""Fail when the crates that block poly's crates.io-only core get real releases.
 
-Exit codes: 0 all still blocked, 1 a blocked crate has a real release, 2 crates.io could not be queried.
+Crates of one upstream leave the git pin together: cargo treats a registry crate and a git crate as
+distinct instances, so a partial migration does not compile (ADR 0003). A release is an error only
+once every watched crate of its upstream has one, and a notice until then.
+
+Exit codes: 0 all still blocked, 1 every watched crate of an upstream has a real release, 2 crates.io could not be queried.
 """
 
 # poly: allow-file[T201] a CI watch script reports on stdout as GitHub workflow commands; there is no logger.
@@ -45,6 +49,9 @@ BLOCKED: dict[str, str | None] = {
     "air_workspace": None,
     "jarl-core": None,
 }
+
+# Watched crates whose name does not start with their upstream's name.
+UPSTREAM: dict[str, str] = {"jarl-core": "air"}
 
 _VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$")
 
@@ -99,21 +106,32 @@ def real_releases(versions: list[tuple[str, bool]], baseline: str | None) -> tup
     return real, pre
 
 
+def upstream(name: str) -> str:
+    """Name the group of crates that must leave the git pin together with this one."""
+    return UPSTREAM.get(name, name.partition("_")[0])
+
+
 def check(
     blocked: dict[str, str | None], fetch: Callable[[str], list[tuple[str, bool]] | None] = fetch_versions
 ) -> tuple[list[str], list[str]]:
     """Return (errors, notices). Raises Unreachable if any crate cannot be queried."""
-    errors: list[str] = []
     notices: list[str] = []
+    released: dict[str, str] = {}
+    waiting: dict[str, list[str]] = {}
     for name, baseline in blocked.items():
-        versions = fetch(name)
-        if versions is None:
-            continue
-        real, pre = real_releases(versions, baseline)
+        real, pre = real_releases(fetch(name) or [], baseline)
         if real:
-            errors.append(f"{name} {real[0]} is published on crates.io; switch its bridge crate off the git pin")
-        elif pre:
+            released[name] = real[0]
+            continue
+        waiting.setdefault(upstream(name), []).append(name)
+        if pre:
             notices.append(f"{name} has prerelease {pre[0]} on crates.io; not counted as a release")
+    errors: list[str] = []
+    for name, version in released.items():
+        if missing := waiting.get(upstream(name)):
+            notices.append(f"{name} {version} is published on crates.io; still waiting for {', '.join(missing)}")
+        else:
+            errors.append(f"{name} {version} is published on crates.io; switch its bridge crate off the git pin")
     return errors, notices
 
 

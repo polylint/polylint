@@ -35,6 +35,7 @@ use poly_cache::{
 use poly_engine_api::desc::hooks;
 use rustc_hash::FxHashMap;
 use std::cell::OnceCell;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -42,7 +43,7 @@ use crate::discover::DiscoveredFile;
 use crate::engine::{Diagnostic, SourceFile};
 use crate::language::Language;
 
-use super::plan::{EnginePlan, RunPlan, provides_language_lint};
+use super::plan::{EnginePlan, RunPlan};
 use super::skips::{
     FILTERED_LINT_SKIP, NEEDS_FILESYSTEM_SKIP, QUALITY_ONLY_SKIP_SUFFIX, SizeLimits, SkippedFile, Withdrawal,
 };
@@ -93,6 +94,11 @@ struct Slot<'a> {
 
 /// Tags the lint cache salt within an engine key, so it can never stand in for a file context.
 const LINT_CACHE_SALT_PART: &str = "lint_cache_salt";
+
+/// Key part of a `quality` segment written by a run that selected the engine by name. Ordinary
+/// lint records a file whose grammar is missing, which is no evidence of a check, so the two never
+/// share a segment.
+const SELECTED_QUALITY_PART: &str = "selected-quality";
 
 /// The file being resolved, read at most once and only when something needs its bytes: a salted
 /// engine's key or the content check of a touched file.
@@ -254,7 +260,15 @@ impl<'a> FastPath<'a> {
                     engines: engines.as_slice(),
                     bases: engines
                         .iter()
-                        .map(|engine| base_key(namespace, language, engine))
+                        .map(|engine| {
+                            let key = base_key(namespace, language, engine);
+                            if namespace == Namespace::Lint && plan.selected_only() && engine.engine.name() == "quality"
+                            {
+                                key.extended([SELECTED_QUALITY_PART])
+                            } else {
+                                key
+                            }
+                        })
                         .collect(),
                     salted: engines.iter().map(|engine| salted(namespace, engine)).collect(),
                 },
@@ -620,9 +634,61 @@ pub(super) fn flush_stat_indexes(cache: &dyn CacheStore) {
     }
 }
 
+/// What an explicitly selected `quality` engine can do for one file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum SelectedQuality {
+    /// The run does not name its engines, or `quality` is not among them.
+    NotSelected,
+    /// Some rule applies to the file, and nothing those rules need is missing.
+    Checks,
+    /// Some rule applies, but the grammar the structural rules need is unavailable.
+    // Only the linked quality engine can tell a partial check apart.
+    #[cfg_attr(not(feature = "engine-quality"), allow(dead_code))]
+    ChecksPartly,
+    /// No rule applies to the file, or none can run.
+    Idle,
+}
+
+impl SelectedQuality {
+    /// Decide for a file about to be linted. Ask before the engines run: a grammar that loads here
+    /// stays loaded, so the answer holds for the run that follows.
+    pub(super) fn of(plan: &RunPlan, f: &DiscoveredFile, size: usize) -> Self {
+        if !plan.selected_only() {
+            return Self::NotSelected;
+        }
+        plan.engines(f.config_id, &f.language)
+            .iter()
+            .find(|entry| entry.engine.name() == "quality")
+            .map_or(Self::NotSelected, |entry| quality_check(entry, f, size))
+    }
+
+    /// The answer for a file served from its record. A selected `quality` run records only a
+    /// complete check (see [`Self::may_record`]), so the record itself is the evidence, and
+    /// replaying it neither loads a grammar nor asks again whether one is available.
+    pub(super) fn of_record(plan: &RunPlan, f: &DiscoveredFile) -> Self {
+        let selected = plan.selected_only()
+            && plan
+                .engines(f.config_id, &f.language)
+                .iter()
+                .any(|entry| entry.engine.name() == "quality");
+        if selected { Self::Checks } else { Self::NotSelected }
+    }
+
+    /// Whether the verdict may be recorded. An incomplete one must be recomputed: the grammar can
+    /// be installed by the next run, which would then replay a check that never happened.
+    pub(super) fn may_record(self) -> bool {
+        matches!(self, Self::NotSelected | Self::Checks)
+    }
+}
+
 /// Why a file that was read and found clean still does not count as linted, if
 /// it does not.
-pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_linted: &[Language]) -> Option<String> {
+pub(super) fn lint_skip_reason(
+    plan: &RunPlan,
+    f: &DiscoveredFile,
+    externally_linted: &[Language],
+    quality: SelectedQuality,
+) -> Option<String> {
     let engine_plans = plan.engines(f.config_id, &f.language);
     // A run over an in-memory tree planned no engine that can read a path only it holds. Say so
     // before "no lint rules": poly does have rules for the language, it just cannot reach a path
@@ -651,11 +717,31 @@ pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_li
     if let Some(Withdrawal::ComponentMissing(reason)) = withdrawal {
         return Some(reason.clone());
     }
-    // An explicit `--only` asks whether the named engines ran, even if they only measure quality.
-    if matches!(withdrawal, Some(Withdrawal::Only)) && !engine_plans.is_empty() {
+    if lints_file(engine_plans, &f.path) || externally_linted.contains(&f.language) {
         return None;
     }
-    (!provides_language_lint(engine_plans) && !externally_linted.contains(&f.language)).then(|| match withdrawal {
+    let missing_tools = plan.missing_tools(f.config_id, &f.language);
+    if plan.selected_only() {
+        let withdrew_lint = matches!(withdrawal, Some(Withdrawal::Only));
+        if matches!(quality, SelectedQuality::Checks | SelectedQuality::ChecksPartly)
+            || (withdrew_lint
+                && engine_plans.iter().any(|entry| {
+                    !declines_file(entry, &f.path)
+                        && entry.engine.name() != "quality"
+                        && !entry.engine.self_manages_enabled()
+                        && !missing_tools.iter().any(|tool| tool.engine_name == entry.engine.name())
+                }))
+        {
+            return None;
+        }
+        // A named engine that had nothing to check with is charged to the skip budget. The
+        // exemption below is for files the selection left without an engine.
+        if quality == SelectedQuality::Idle || engine_plans.iter().any(|entry| declines_file(entry, &f.path)) {
+            return Some(SkippedFile::no_lint_rules_reason(&f.language));
+        }
+    }
+    Some(match withdrawal {
+        Some(Withdrawal::Only) if !missing_tools.is_empty() => SkippedFile::no_lint_rules_reason(&f.language),
         Some(Withdrawal::Skip) if !engine_plans.is_empty() => {
             if quality_models(engine_plans, &f.language) {
                 format!("{FILTERED_LINT_SKIP} {QUALITY_ONLY_SKIP_SUFFIX}")
@@ -667,6 +753,36 @@ pub(super) fn lint_skip_reason(plan: &RunPlan, f: &DiscoveredFile, externally_li
         None if quality_models(engine_plans, &f.language) => SkippedFile::quality_only_reason(&f.language),
         None => SkippedFile::no_lint_rules_reason(&f.language),
     })
+}
+
+/// Whether some planned engine holds lint rules for the language and applies them to this file.
+fn lints_file(engine_plans: &[EnginePlan], path: &Path) -> bool {
+    engine_plans
+        .iter()
+        .any(|entry| entry.provides_language_lint && entry.engine.applies_to_path(path))
+}
+
+/// Whether a planned engine checks nothing in this file: its own file filter excludes the path, or
+/// it holds no rule for the language.
+fn declines_file(entry: &EnginePlan, path: &Path) -> bool {
+    !entry.engine.applies_to_path(path) || entry.runs_no_rules()
+}
+
+#[cfg(feature = "engine-quality")]
+pub(super) fn quality_check(entry: &EnginePlan, file: &DiscoveredFile, size: usize) -> SelectedQuality {
+    let coverage = crate::engines::quality::file_coverage(&file.path, &file.language, size, &entry.config);
+    if !(coverage.text_or_path || coverage.structural) {
+        SelectedQuality::Idle
+    } else if coverage.grammar_missing {
+        SelectedQuality::ChecksPartly
+    } else {
+        SelectedQuality::Checks
+    }
+}
+
+#[cfg(not(feature = "engine-quality"))]
+pub(super) fn quality_check(_entry: &EnginePlan, _file: &DiscoveredFile, _size: usize) -> SelectedQuality {
+    SelectedQuality::Idle
 }
 
 /// Whether the `quality` tier ran a structural model over `language` in this plan, so an

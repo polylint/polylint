@@ -5,6 +5,7 @@
 //! with `PATH` pointed at an empty directory, so every native tool is absent whatever the host has.
 #![cfg(all(unix, feature = "all-engines"))]
 
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -138,6 +139,190 @@ fn a_missing_shellcheck_names_the_shell_files_linted_without_it() {
     assert!(
         stderr.contains("shellcheck not found on PATH: 1 Shell file linted without it"),
         "the json run echoes the note on stderr:\n{stderr}"
+    );
+}
+
+#[test]
+fn only_shellcheck_does_not_count_disabled_or_missing_tools() {
+    for (enabled, degraded) in [(false, false), (true, true)] {
+        let config = format!("[lint.shell.shellcheck]\nenabled = {enabled}\n");
+        let repo = repo(&[("run.sh", "#!/bin/sh\necho \"$1\"\n"), ("poly.toml", &config)]);
+        for pass in ["first", "cached"] {
+            let output = repo.without_tools(&[
+                "lint",
+                "--workspace",
+                "never",
+                "--only",
+                "shellcheck",
+                "--format",
+                "json",
+                "run.sh",
+            ]);
+            let json = document(&output);
+            assert_eq!(json["summary"]["checked"], 0, "{pass}, {enabled}: {json}");
+            assert_eq!(json["summary"]["skipped"], 1, "{pass}, {enabled}: {json}");
+            assert_eq!(
+                json["degraded"][0]["tool"] == "shellcheck",
+                degraded,
+                "{pass}, {enabled}: {json}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_pylint_denies_skips_when_the_catalog_binary_is_missing() {
+    let repo = repo(&[
+        ("main.py", "value = 1\n"),
+        ("poly.toml", "[tools.pylint]\nenabled = true\n"),
+    ]);
+    let args = [
+        "lint",
+        "--workspace",
+        "never",
+        "--offline",
+        "--only",
+        "pylint",
+        "--deny-skips",
+        "--format",
+        "json",
+        "main.py",
+    ];
+    for pass in ["cold", "cached"] {
+        let output = repo.without_tools(&args);
+        let json = document(&output);
+        assert_eq!(json["summary"]["checked"], 0, "{pass}: {json}");
+        assert_eq!(json["summary"]["skipped"], 1, "{pass}: {json}");
+        assert_eq!(json["degraded"][0]["tool"], "pylint", "{pass}: {json}");
+        assert_eq!(output.status.code(), Some(2), "{pass}: {json}");
+    }
+
+    let tools = tempfile::tempdir().expect("tool directory");
+    let executable = tools.path().join("pylint");
+    std::fs::write(
+        &executable,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then\n    printf 'fixture pylint 1\\n'\nelse\n    printf 'checked\\n' > pylint-ran\nfi\n",
+    )
+    .expect("write Pylint fixture");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).expect("make Pylint executable");
+    for pass in ["installed", "cached"] {
+        let output = repo.run(&args, Some(tools.path()));
+        let json = document(&output);
+        assert_eq!(json["summary"]["checked"], 1, "{pass}: {json}");
+        assert_eq!(json["summary"]["skipped"], 0, "{pass}: {json}");
+        assert!(json.get("degraded").is_none(), "{pass}: {json}");
+        assert_eq!(output.status.code(), Some(0), "{pass}: {json}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(repo.dir.path().join("pylint-ran")).unwrap(),
+        "checked\n"
+    );
+}
+
+/// The selected tool is installed, and its own `files` filter decides which paths it checks.
+#[test]
+fn only_pylint_does_not_count_a_file_its_filter_excludes() {
+    let repo = repo(&[
+        ("allowed.py", "value = 1\n"),
+        ("excluded.py", "value = 1\n"),
+        (
+            "poly.toml",
+            "[tools.pylint]\nenabled = true\nfiles = [\"allowed.py\"]\n",
+        ),
+    ]);
+    let tools = tempfile::tempdir().expect("tool directory");
+    let executable = tools.path().join("pylint");
+    std::fs::write(
+        &executable,
+        "#!/bin/sh\nif [ \"$1\" = --version ]; then\n    printf 'fixture pylint 1\\n'\nfi\n",
+    )
+    .expect("write Pylint fixture");
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).expect("make Pylint executable");
+
+    let lint = ["lint", "--workspace", "never", "--offline", "--only", "pylint"];
+    for (file, checked, code) in [("allowed.py", 1, 0), ("excluded.py", 0, 2)] {
+        for pass in ["cold", "cached"] {
+            let args = [lint.as_slice(), &["--deny-skips", "--format", "json", file]].concat();
+            let output = repo.run(&args, Some(tools.path()));
+            let json = document(&output);
+            assert_eq!(json["summary"]["checked"], checked, "{file} {pass}: {json}");
+            assert_eq!(json["summary"]["skipped"], 1 - checked, "{file} {pass}: {json}");
+            assert_eq!(output.status.code(), Some(code), "{file} {pass}: {json}");
+        }
+    }
+}
+
+#[test]
+fn a_missing_catalog_alias_reports_the_binary_name() {
+    let repo = repo(&[
+        ("main.php", "<?php\n$value = 1;\n"),
+        (
+            "poly.toml",
+            "[tools.easy-coding-standard]\nenabled = true\nargs = ['check', '$PATH', '--no-interaction']\n",
+        ),
+    ]);
+    let output = repo.without_tools(&[
+        "lint",
+        "--workspace",
+        "never",
+        "--offline",
+        "--trust",
+        "--only",
+        "easy-coding-standard",
+        "--deny-skips",
+        "--format",
+        "json",
+        "main.php",
+    ]);
+    let json = document(&output);
+    assert_eq!(json["errors"], serde_json::json!([]), "{json}");
+    assert_eq!(json["summary"]["checked"], 0, "{json}");
+    assert_eq!(json["summary"]["skipped"], 1, "{json}");
+    assert_eq!(output.status.code(), Some(2), "{json}");
+    assert_eq!(
+        json["degraded"],
+        serde_json::json!([{
+            "tool": "ecs",
+            "language": "php",
+            "reason": "not found on PATH",
+            "kind": "missing_native_tool",
+            "files": ["main.php"],
+        }]),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_missing_catalog_tool_only_degrades_files_it_would_check() {
+    let repo = repo(&[
+        ("checked.py", "value = 1\n"),
+        ("excluded.py", "value = 1\n"),
+        ("outside.py", "value = 1\n"),
+        (
+            "poly.toml",
+            "[tools.pylint]\nenabled = true\nfiles = ['checked.py', 'excluded.py']\nexclude = ['excluded.py']\n",
+        ),
+    ]);
+    let output = repo.without_tools(&[
+        "lint",
+        "--workspace",
+        "never",
+        "--offline",
+        "--format",
+        "json",
+        "--skip",
+        "astgrep",
+        "checked.py",
+        "excluded.py",
+        "outside.py",
+    ]);
+    let json = document(&output);
+    assert_eq!(json["summary"]["checked"], 3, "{json}");
+    assert_eq!(json["degraded"][0]["tool"], "pylint", "{json}");
+    assert_eq!(
+        json["degraded"][0]["files"],
+        serde_json::json!(["checked.py"]),
+        "{json}"
     );
 }
 

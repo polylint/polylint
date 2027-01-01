@@ -39,7 +39,7 @@ fn the_embedded_digests_are_readable_and_well_formed() {
 #[test]
 fn embedded_lock_matches_the_locked_pack() {
     let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock")).unwrap();
-    // Cargo.lock can hold more than one copy (uncomment pulls an older pack); poly-grammar uses
+    // Cargo.lock can hold more than one copy (a dependency may pull another release); poly-grammar uses
     // the workspace requirement, the highest version resolved in the lock.
     let mut versions: Vec<u32> = Vec::new();
     let mut lines = lock.lines();

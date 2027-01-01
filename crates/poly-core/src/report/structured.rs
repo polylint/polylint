@@ -6,6 +6,8 @@
 //! render just the per-file records, and exist for callers that already hold a
 //! result set rather than a run.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::RenderError;
 use super::document::{FormatDocument, LintDocument};
 use super::render::{render_json, render_toon};
@@ -33,12 +35,24 @@ pub fn report_lint_toon(results: &[LintResult]) -> Result<String, RenderError> {
 /// one team to reconstruct the set from a heuristic and scrape the human
 /// summary for it. The appended entries carry `path` plus `skipped` *or*
 /// `error` — never both, since a file poly declined and a file poly failed on are
-/// different outcomes — with an empty `diagnostics` list, so every file the run
-/// touched has a record whether or not it produced findings.
+/// different outcomes. A debug-only row carries the outcome on its existing
+/// record when a later stage reported a skip or error for that path.
 pub(super) fn lint_results_for_output(run: &LintRun) -> Vec<LintResult> {
     let mut results = run.results.clone();
-    let mut known: std::collections::BTreeSet<&std::path::Path> =
-        run.results.iter().map(|r| r.path.as_path()).collect();
+    let mut known = BTreeSet::new();
+    let mut debug_only = BTreeMap::new();
+    for (index, result) in run.results.iter().enumerate() {
+        let path = result.path.as_path();
+        known.insert(path);
+        if result.debug.is_some()
+            && result.diagnostics.is_empty()
+            && result.fixed == 0
+            && result.skipped.is_none()
+            && result.error.is_none()
+        {
+            debug_only.insert(path, index);
+        }
+    }
     let synthetic = |path: &std::path::Path, skipped: Option<String>, error: Option<String>| LintResult {
         suppressed: Vec::new(),
         path: path.to_path_buf(),
@@ -55,12 +69,16 @@ pub(super) fn lint_results_for_output(run: &LintRun) -> Vec<LintResult> {
     // Errors first: a file that failed is reported as failed even if some other
     // stage also listed it, never downgraded to a skip.
     for error in &run.errors {
-        if known.insert(error.path.as_path()) {
+        if let Some(index) = debug_only.remove(error.path.as_path()) {
+            results[index].error = Some(error.message.clone());
+        } else if known.insert(error.path.as_path()) {
             results.push(synthetic(&error.path, None, Some(error.message.clone())));
         }
     }
     for entry in &run.skipped {
-        if known.insert(entry.path.as_path()) {
+        if let Some(index) = debug_only.remove(entry.path.as_path()) {
+            results[index].skipped = Some(entry.reason.clone());
+        } else if known.insert(entry.path.as_path()) {
             results.push(synthetic(&entry.path, Some(entry.reason.clone()), None));
         }
     }

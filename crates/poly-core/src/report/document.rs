@@ -35,9 +35,8 @@ use crate::timings::TimingsReport;
 /// What a run actually did, in three numbers.
 ///
 /// **These cannot be derived from `results`, which is why the run states them.**
-/// `results` holds only files with something to report, so a file that was
-/// checked and found clean appears in no record at all — `checked` counts files
-/// that are simply absent from the list. In the other direction a file can be
+/// A checked file with nothing to report can be absent from `results`. Debug
+/// lint reports can also include the engines that ran on a clean file. A file can be
 /// both a result and a skip, since the cross-cutting backends (spell-check,
 /// ast-grep, the quality tier) still run over a file whose *language* nothing
 /// holds lint rules for, so it can carry findings while not counting as linted.
@@ -161,8 +160,8 @@ pub struct LintDocument {
     /// Version of the `poly` build that produced the document. Always present. It differs between
     /// releases for the same input, so a golden test or baseline must mask it.
     pub poly_version: &'static str,
-    /// Per-file results, including synthetic entries for files the run failed
-    /// on or declined, which carry no diagnostics of their own.
+    /// Per-file results, including requested engine evidence and synthetic
+    /// entries for files the run failed on or declined.
     pub results: Vec<LintResult>,
     /// Files the run **failed** on. Redundant with the `error`-carrying entries
     /// in `results` on purpose: the defect this closes is a consumer reading a

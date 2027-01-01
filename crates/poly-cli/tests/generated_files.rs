@@ -155,6 +155,50 @@ fn a_hash_stamped_file_is_reported_but_never_rewritten() {
     );
 }
 
+#[cfg(feature = "all-engines")]
+#[test]
+fn clean_hash_stamped_file_keeps_debug_evidence_without_a_withheld_fix() {
+    let dir = repo(None);
+    let (header, _) = STAMPED.split_once("import asyncio").expect("stamped header");
+    let source = format!("{header}x = 1\n");
+    std::fs::write(dir.path().join("stamped.py"), &source).expect("write clean stamped file");
+
+    let mut args = vec![
+        "lint",
+        "--fix",
+        "--debug",
+        "--offline",
+        "--no-cache",
+        "--workspace",
+        "never",
+        "--only",
+        "ruff",
+        "stamped.py",
+    ];
+    let output = poly(dir.path(), &args);
+    assert!(output.status.success(), "got:\n{}", combined(&output));
+
+    args.extend(["--format", "json"]);
+    let json = poly(dir.path(), &args);
+    assert!(json.status.success(), "got:\n{}", combined(&json));
+    let document: serde_json::Value = serde_json::from_slice(&json.stdout).expect("lint JSON");
+    assert_eq!(document["summary"]["checked"], 1);
+    let rows = document["results"].as_array().expect("file results");
+    assert_eq!(rows.len(), 1, "keep the clean file's engine evidence");
+    let row = &rows[0];
+    assert_eq!(row["path"], "stamped.py");
+    assert_eq!(row["diagnostics"], serde_json::json!([]));
+    let engines = row["debug"]["engines"].as_array().expect("engine evidence");
+    assert_eq!(engines.len(), 1);
+    assert_eq!(engines[0]["engine"], "ruff");
+    assert_eq!(engines[0]["cache_hit"], false);
+    assert!(row.get("fix_withheld_generated").is_none(), "got: {row}");
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(!text.contains("not fixed because"), "got:\n{text}");
+    assert_eq!(read(dir.path(), "stamped.py"), source);
+}
+
 /// `[discovery] generated = false` reaches both phases from one key, and the
 /// files it removes are reported as skipped rather than dropped.
 #[test]

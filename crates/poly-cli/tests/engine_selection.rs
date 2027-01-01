@@ -255,3 +255,238 @@ fn a_file_the_selected_engine_ran_on_is_counted_as_checked() {
     assert_eq!(document["summary"]["checked"], 1, "{document}");
     assert_eq!(document["summary"]["skipped"], 0, "{document}");
 }
+
+#[test]
+fn only_quality_counts_files_with_a_reported_finding() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("poly.toml"), "[engines.quality]\nfile_too_long_lines = 2\n").expect("write config");
+    std::fs::write(root.join("app.py"), "def total():\n    a = 1\n    return a\n").expect("write Python fixture");
+    let output = poly(
+        root,
+        &[
+            "lint",
+            "--workspace",
+            "never",
+            "--offline",
+            "--no-cache",
+            "--only",
+            "quality",
+            "--deny-skips",
+            "--format",
+            "json",
+            "app.py",
+        ],
+    );
+    let document = summary(&output);
+    let diagnostics = document["results"][0]["diagnostics"].as_array().expect("diagnostics");
+    assert!(
+        diagnostics.iter().any(|entry| entry["code"] == "file-too-long"),
+        "quality must run and report its finding: {document}"
+    );
+    assert_eq!(output.status.code(), Some(0), "{}", combined(&output));
+    assert_eq!(document["summary"]["checked"], 1, "{document}");
+    assert_eq!(document["summary"]["skipped"], 0, "{document}");
+}
+
+#[cfg(feature = "all-engines")]
+#[test]
+fn only_quality_counts_c_without_upgrading_default_lint_coverage() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("a.c"), "int main(void) { return 0; }\n").expect("write C fixture");
+    let lint = ["lint", "--workspace", "never", "--no-cache", "--format", "json"];
+    let default = summary(&poly(root, &[lint.as_slice(), &["a.c"]].concat()));
+    assert_eq!(default["summary"]["checked"], 0, "{default}");
+    assert_eq!(default["summary"]["skipped"], 1, "{default}");
+
+    let output = poly(
+        root,
+        &[lint.as_slice(), &["--only", "quality", "--deny-skips", "a.c"]].concat(),
+    );
+    let selected = summary(&output);
+    assert_eq!(output.status.code(), Some(0), "{}", combined(&output));
+    assert_eq!(selected["summary"]["checked"], 1, "{selected}");
+    assert_eq!(selected["summary"]["skipped"], 0, "{selected}");
+}
+
+#[test]
+fn only_quality_denies_skips_when_no_rule_can_check_the_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(
+        root.join("poly.toml"),
+        "[engines.quality]\nmax_parse_bytes = 16\nfile_too_long = false\nlazy_ignore = false\nuncollected_test_file = false\n",
+    )
+    .expect("write config");
+    std::fs::write(root.join("large.c"), "int main(void) { return 0; }\n").expect("write C fixture");
+    // The index only trusts a recorded stat after the fixture's mtime and ctime age past its racy window.
+    std::thread::sleep(std::time::Duration::from_millis(2_300));
+
+    let args = [
+        "lint",
+        "--workspace",
+        "never",
+        "--offline",
+        "--only",
+        "quality",
+        "--deny-skips",
+        "--format",
+        "json",
+        "large.c",
+    ];
+    for pass in ["cold", "cached"] {
+        let output = Command::new(POLY)
+            .args(args)
+            .current_dir(root)
+            .env("POLY_CACHE_HOME", root.join("cache"))
+            .env("RUST_LOG", "poly_core=debug")
+            .output()
+            .expect("run poly");
+        let document = summary(&output);
+        assert_eq!(document["summary"]["checked"], 0, "{pass}: {document}");
+        assert_eq!(document["summary"]["skipped"], 1, "{pass}: {document}");
+        assert_eq!(output.status.code(), Some(2), "{pass}: {}", combined(&output));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // A run that checked nothing leaves no record a later run could count as a check.
+        let hits = "stat_hits=0";
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.contains("stat index resolution") && line.contains(hits)),
+            "{pass}: {stderr}"
+        );
+    }
+}
+
+/// Naming ast-grep when every rule source is off selects an engine that returns before parsing, so
+/// the file was not checked; with a rule for the language it was, clean or not.
+#[cfg(feature = "all-engines")]
+#[test]
+fn only_astgrep_counts_a_file_only_when_a_rule_covers_its_language() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("example.py"), "x = 1\n").expect("write Python fixture");
+    let cache = root.join("cache");
+    let lint = |config: &str| {
+        std::fs::write(root.join("poly.toml"), config).expect("write config");
+        let args = ["lint", "--workspace", "never", "--only", "astgrep", "--deny-skips"];
+        let output = Command::new(POLY)
+            .args(args)
+            .args(["--debug", "--format", "json", "example.py"])
+            .current_dir(root)
+            .env("POLY_CACHE_HOME", &cache)
+            .output()
+            .expect("run poly");
+        (output.status.code(), summary(&output))
+    };
+
+    for pass in ["cold", "cached"] {
+        let (code, document) = lint("[engines.astgrep]\nbuiltin_pack = false\nrule_dirs = []\n");
+        assert_eq!(document["summary"]["checked"], 0, "{pass}: {document}");
+        assert_eq!(document["summary"]["skipped"], 1, "{pass}: {document}");
+        assert_eq!(code, Some(2), "{pass}: {document}");
+        let engine = &document["results"][0]["debug"]["engines"][0];
+        assert_eq!(engine["engine"], "astgrep", "{pass}: {document}");
+        assert_eq!(engine["idle"], true, "{pass}: {document}");
+    }
+
+    std::fs::create_dir(root.join("rules")).expect("rules directory");
+    std::fs::write(
+        root.join("rules/no-print.yml"),
+        "id: no-print\nlanguage: python\nseverity: warning\nmessage: no print\nrule:\n  pattern: print($VALUE)\n",
+    )
+    .expect("write rule");
+    let with_rule = "[engines.astgrep]\nbuiltin_pack = false\nrule_dirs = [\"rules\"]\n";
+    let (code, document) = lint(with_rule);
+    assert_eq!(document["summary"]["checked"], 1, "{document}");
+    assert_eq!(code, Some(0), "{document}");
+    let engine = &document["results"][0]["debug"]["engines"][0];
+    assert_eq!(engine["engine"], "astgrep", "{document}");
+    assert!(engine.get("idle").is_none(), "{document}");
+
+    std::fs::write(root.join("example.py"), "print(1)\n").expect("write finding");
+    let (_, document) = lint(with_rule);
+    assert_eq!(
+        document["results"][0]["diagnostics"][0]["code"], "no-print",
+        "{document}"
+    );
+}
+
+/// Beside an engine that did check the file, the debug record still tells the two apart.
+#[cfg(feature = "all-engines")]
+#[test]
+fn debug_marks_an_engine_that_had_nothing_to_check_the_file_with() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("example.py"), "x = 1\n").expect("write Python fixture");
+    std::fs::write(
+        root.join("poly.toml"),
+        "[engines.astgrep]\nbuiltin_pack = false\nrule_dirs = []\n",
+    )
+    .expect("write config");
+    let args = ["lint", "--workspace", "never", "--no-cache", "--only", "astgrep,ruff"];
+    let output = poly(
+        root,
+        &[
+            args.as_slice(),
+            &["--deny-skips", "--debug", "--format", "json", "example.py"],
+        ]
+        .concat(),
+    );
+    let document = summary(&output);
+    assert_eq!(output.status.code(), Some(0), "{document}");
+    assert_eq!(document["summary"]["checked"], 1, "{document}");
+    let engines = document["results"][0]["debug"]["engines"].as_array().expect("engines");
+    let marked: Vec<_> = engines
+        .iter()
+        .map(|entry| (entry["engine"].as_str().expect("name"), entry["idle"] == true))
+        .collect();
+    assert!(marked.contains(&("astgrep", true)), "{document}");
+    assert!(marked.contains(&("ruff", false)), "{document}");
+}
+
+/// `quality` holds rules for Python, yet none of those left switched on can check this file.
+#[cfg(feature = "all-engines")]
+#[test]
+fn debug_marks_quality_idle_when_its_settings_leave_it_nothing_to_check() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    std::fs::write(root.join("main.py"), "x = 1\n").expect("write Python fixture");
+    for (text_rule, expected_idle) in [(false, true), (true, false)] {
+        std::fs::write(
+            root.join("poly.toml"),
+            format!(
+                "[engines.quality]\nmax_parse_bytes = 1\nfile_too_long = {text_rule}\nlazy_ignore = false\n\
+                 uncollected_test_file = false\n"
+            ),
+        )
+        .expect("write config");
+        let output = poly(
+            root,
+            &[
+                "lint",
+                "--workspace",
+                "never",
+                "--no-cache",
+                "--only",
+                "quality,ruff",
+                "--debug",
+                "--format",
+                "json",
+                "main.py",
+            ],
+        );
+        let document = summary(&output);
+        let engines = document["results"][0]["debug"]["engines"].as_array().expect("engines");
+        let idle = |name: &str| {
+            let entry = engines
+                .iter()
+                .find(|entry| entry["engine"] == name)
+                .expect("engine ran");
+            entry["idle"] == true
+        };
+        assert_eq!(idle("quality"), expected_idle, "{document}");
+        assert!(!idle("ruff"), "{document}");
+    }
+}

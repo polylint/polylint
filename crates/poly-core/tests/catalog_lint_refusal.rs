@@ -74,6 +74,7 @@ fn lint_capturing(dir: &Path, config: &Config) -> Run {
         .iter()
         .flat_map(|result| result.debug.iter())
         .flat_map(|debug| debug.engines.iter())
+        .filter(|engine| !engine.idle)
         .map(|engine| engine.engine.clone())
         .collect();
     let logged = buffer.0.lock().expect("log buffer poisoned").clone();

@@ -5,7 +5,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-# Cargo.lock can hold more than one copy (uncomment pulls an older pack); poly-grammar uses the
+# Cargo.lock can hold more than one copy (a dependency may pull another release); poly-grammar uses the
 # workspace requirement, which is the highest version resolved in the lock.
 version="$(awk '/^name = "tree-sitter-language-pack"$/ { getline; gsub(/[^0-9.]/, "", $3); print $3 }' "${root}/Cargo.lock" | sort -V | tail -1)"
 if [[ -z "$version" ]]; then

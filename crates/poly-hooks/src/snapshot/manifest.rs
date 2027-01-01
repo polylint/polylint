@@ -90,13 +90,66 @@ fn matches_staged_mode(metadata: &std::fs::Metadata, entry: &git::StagedEntry) -
     {
         use std::os::unix::fs::PermissionsExt as _;
 
-        same_kind && (entry.is_symlink || (metadata.permissions().mode() & 0o111 != 0) == entry.is_executable)
+        same_kind && (entry.is_symlink || metadata.permissions().mode() & 0o777 == staged_permissions(entry))
     }
     #[cfg(not(unix))]
     {
         same_kind
     }
 }
+
+/// The permissions git's index mode names for a regular file: `0755` or `0644`.
+#[cfg(unix)]
+fn staged_permissions(entry: &git::StagedEntry) -> u32 {
+    if entry.is_executable { 0o755 } else { 0o644 }
+}
+
+/// Give each freshly checked-out path the permissions its index mode names.
+///
+/// `git checkout-index` narrows them by the umask, so a `077` umask leaves `0700` where the index
+/// records `100755`, and a hook that verifies file modes then fails on staged content that is
+/// right. The wider mode would let other users read staged content, so the snapshot directory is made
+/// owner-only first, and when it cannot be the files keep the checkout's own mode.
+///
+/// Only paths just written from the index may be passed: a mirrored file shares its inode with the
+/// worktree, whose permissions are not the snapshot's to change. A filesystem that refuses the
+/// change keeps the checkout's own mode.
+#[cfg(unix)]
+pub(super) fn apply_staged_permissions(dir: &Path, checked_out: &[PathBuf], entries: &[git::StagedEntry]) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let checked_out: std::collections::HashSet<&PathBuf> = checked_out.iter().collect();
+    let mut is_private = false;
+    for entry in entries
+        .iter()
+        .filter(|entry| !entry.is_symlink && checked_out.contains(&entry.path))
+    {
+        let path = dir.join(&entry.path);
+        let is_stale = std::fs::symlink_metadata(&path)
+            .is_ok_and(|metadata| metadata.is_file() && !matches_staged_mode(&metadata, entry));
+        if !is_stale {
+            continue;
+        }
+        if !is_private {
+            if let Err(error) = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)) {
+                tracing::warn!(
+                    path = %dir.display(), %error,
+                    "could not make the snapshot owner-only; its files keep the modes the checkout gave them"
+                );
+                return;
+            }
+            is_private = true;
+        }
+        if let Err(error) = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(staged_permissions(entry)))
+        {
+            tracing::warn!(path = %path.display(), %error, "could not set the staged file mode in the snapshot");
+        }
+    }
+}
+
+/// Windows has no permission bits to restore.
+#[cfg(not(unix))]
+pub(super) fn apply_staged_permissions(_dir: &Path, _checked_out: &[PathBuf], _entries: &[git::StagedEntry]) {}
 
 /// Remove snapshot files from the previous manifest that are no longer staged.
 /// Restricting deletion to the manifest means tool caches written into the
@@ -230,5 +283,34 @@ mod tests {
         let legacy = parse_manifest_record(b"abc123 a.rs").expect("parse legacy");
         assert_eq!(legacy.0, PathBuf::from("a.rs"));
         assert_eq!(legacy.1.stat, None);
+    }
+
+    /// What a checkout under a `077` umask leaves in a snapshot directory an older poly made.
+    #[cfg(unix)]
+    #[test]
+    fn a_staged_file_is_widened_only_inside_an_owner_only_snapshot() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let set_mode = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let snapshot = tempfile::tempdir().unwrap();
+        let script = snapshot.path().join("launch.sh");
+        std::fs::write(&script, "exit 0\n").unwrap();
+        let entries = [git::StagedEntry {
+            oid: "abc123".to_owned(),
+            path: PathBuf::from("launch.sh"),
+            is_symlink: false,
+            is_executable: true,
+            skip_worktree: false,
+        }];
+
+        set_mode(&script, 0o700);
+        set_mode(snapshot.path(), 0o755);
+        apply_staged_permissions(snapshot.path(), &[PathBuf::from("launch.sh")], &entries);
+
+        assert_eq!(mode(&script), 0o755);
+        assert_eq!(mode(snapshot.path()), 0o700);
     }
 }

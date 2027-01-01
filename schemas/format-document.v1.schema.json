@@ -158,6 +158,10 @@
         "batched": {
           "description": "Whether the result came from one batched invocation covering many files\n(a recipe tool's per-module run), computed in this run rather than read\nfrom the cache. Omitted from JSON when false.",
           "type": "boolean"
+        },
+        "idle": {
+          "description": "Whether the engine was called but had nothing to check this file with: it\nholds no rule that applies to it, its host tool is missing, or its own file\nfilter excludes the path. Omitted from JSON when false.",
+          "type": "boolean"
         }
       },
       "required": ["engine", "version", "duration_ms", "cache_hit"]
@@ -428,7 +432,7 @@
       "required": ["path", "depth"]
     },
     "RunSummary": {
-      "description": "What a run actually did, in three numbers.\n\n**These cannot be derived from `results`, which is why the run states them.**\n`results` holds only files with something to report, so a file that was\nchecked and found clean appears in no record at all — `checked` counts files\nthat are simply absent from the list. In the other direction a file can be\nboth a result and a skip, since the cross-cutting backends (spell-check,\nast-grep, the quality tier) still run over a file whose *language* nothing\nholds lint rules for, so it can carry findings while not counting as linted.\nA consumer asking \"was everything checked\" should compare\n[`checked`](Self::checked) against the file count it expected.",
+      "description": "What a run actually did, in three numbers.\n\n**These cannot be derived from `results`, which is why the run states them.**\nA checked file with nothing to report can be absent from `results`. Debug\nlint reports can also include the engines that ran on a clean file. A file can be\nboth a result and a skip, since the cross-cutting backends (spell-check,\nast-grep, the quality tier) still run over a file whose *language* nothing\nholds lint rules for, so it can carry findings while not counting as linted.\nA consumer asking \"was everything checked\" should compare\n[`checked`](Self::checked) against the file count it expected.",
       "type": "object",
       "properties": {
         "checked": {

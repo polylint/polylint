@@ -52,9 +52,13 @@ pub(super) type WithdrawnMap = FxHashMap<(usize, Language), Withdrawal>;
 /// The `(config, language)` pairs whose plan holds a native tool that is wanted and absent, and
 /// which tools ([`PlanPolicy::missing_tool`](crate::engine::PlanPolicy::missing_tool)).
 ///
-/// Answered once per plan, beside it rather than on each [`EnginePlan`]: the per-file loop never
-/// asks, only the report does, and only for pairs where a tool is missing.
-type MissingToolMap = FxHashMap<(usize, Language), Vec<&'static str>>;
+/// Probed once per plan. Keep the engine identity for path applicability and coverage accounting.
+type MissingToolMap = FxHashMap<(usize, Language), Vec<MissingTool>>;
+
+pub(super) struct MissingTool {
+    pub(super) engine_name: &'static str,
+    pub(super) tool_name: &'static str,
+}
 
 /// A run's engine plans, and why any `(config, language)` pair has none.
 ///
@@ -65,6 +69,8 @@ type MissingToolMap = FxHashMap<(usize, Language), Vec<&'static str>>;
 pub(super) struct RunPlan {
     plans: PlanMap,
     withdrawn: WithdrawnMap,
+    /// The caller asked to check only named engines, independently of any coverage they withdrew.
+    selected_only: bool,
     missing_tools: MissingToolMap,
     /// The `(config, language)` pairs whose every engine that would have covered them needs a real
     /// filesystem path, so a run over an in-memory tree has nothing left to run (ADR 0102).
@@ -101,6 +107,11 @@ impl RunPlan {
         self.withdrawn.get(&(config_id, language.clone()))
     }
 
+    /// Whether this run checks just the named engines.
+    pub(super) fn selected_only(&self) -> bool {
+        self.selected_only
+    }
+
     /// Whether every engine that would have covered this pair needs a real filesystem path, so a
     /// run over an in-memory tree has nothing left that can check it (ADR 0102).
     pub(super) fn fs_withdrawn(&self, config_id: usize, language: &Language) -> bool {
@@ -108,7 +119,7 @@ impl RunPlan {
     }
 
     /// The wanted native tools this pair's plan found absent, or an empty slice when none.
-    pub(super) fn missing_tools(&self, config_id: usize, language: &Language) -> &[&'static str] {
+    pub(super) fn missing_tools(&self, config_id: usize, language: &Language) -> &[MissingTool] {
         self.missing_tools
             .get(&(config_id, language.clone()))
             .map_or(&[], Vec::as_slice)
@@ -128,35 +139,7 @@ impl RunPlan {
 }
 
 #[cfg(test)]
-impl RunPlan {
-    /// A plan serving one `(config, language)` pair with `engines`, for tests
-    /// that need to drive the pipeline with an engine of their own.
-    pub(super) fn serving(config_id: usize, language: Language, engines: Vec<EnginePlan>) -> Self {
-        let mut plans = PlanMap::default();
-        plans.insert((config_id, language), engines);
-        Self {
-            plans,
-            withdrawn: WithdrawnMap::default(),
-            missing_tools: MissingToolMap::default(),
-            fs_withdrawn: FxHashSet::default(),
-            components: ComponentsReport::default(),
-            resolved: ResolvedComponents::default(),
-        }
-    }
-
-    /// Record `withdrawal` as what narrowed the pair's plan, as planning does for `--only`.
-    pub(super) fn withdrawn(mut self, config_id: usize, language: Language, withdrawal: Withdrawal) -> Self {
-        self.withdrawn.insert((config_id, language), withdrawal);
-        self
-    }
-
-    /// Record `tool` as wanted and absent for the pair, as planning does for a native tool the
-    /// host lacks.
-    pub(super) fn missing_tool(mut self, config_id: usize, language: Language, tool: &'static str) -> Self {
-        self.missing_tools.entry((config_id, language)).or_default().push(tool);
-        self
-    }
-}
+mod testing;
 
 /// One engine paired with its resolved config and once-serialised cache args.
 ///
@@ -192,6 +175,13 @@ impl EnginePlan {
             Some(salt) => std::borrow::Cow::Owned(format!("{}+{salt}", self.engine.version())),
             None => std::borrow::Cow::Borrowed(self.engine.version()),
         }
+    }
+
+    /// Whether this is ast-grep planned for a language no active rule covers. Its
+    /// `provides_language_lint` is the rule lookup its `lint` performs, so `false` means it returns
+    /// before parsing; no other engine promises that.
+    pub(super) fn runs_no_rules(&self) -> bool {
+        !self.provides_language_lint && self.engine.name() == "astgrep"
     }
 
     /// Whether the project's own formatter config excludes `path` from formatting.
@@ -957,9 +947,14 @@ pub(super) fn plan_by_config_language(
         if let Some(withdrawal) = withdrawal {
             withdrawn.insert(key.clone(), withdrawal);
         }
-        let missing: Vec<&'static str> = plan
+        let missing: Vec<MissingTool> = plan
             .iter()
-            .filter_map(|engine| engine.engine.missing_tool(&f.language, &engine.config))
+            .filter_map(|entry| {
+                Some(MissingTool {
+                    engine_name: entry.engine.name(),
+                    tool_name: entry.engine.missing_tool(&f.language, &entry.config)?,
+                })
+            })
             .collect();
         if !missing.is_empty() {
             missing_tools.insert(key.clone(), missing);
@@ -969,6 +964,7 @@ pub(super) fn plan_by_config_language(
     Ok(RunPlan {
         plans,
         withdrawn,
+        selected_only: !selection.only().is_empty(),
         missing_tools,
         fs_withdrawn,
         components: resolved.report().clone(),

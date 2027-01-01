@@ -27,15 +27,14 @@ use serde::{Deserialize, Serialize};
 /// [`Language::id`](poly_engine_api::language::Language::id) is poly's own vocabulary: it
 /// keys `[lint.<lang>.<tool>]` config tables, the `engine`/language fields of a
 /// report, and the cache key, so it cannot be redefined to whatever TSLP happens
-/// to call a grammar. Five ids differ from any grammar name, and ast-grep needs
+/// to call a grammar. Five ids are not the grammar their rules are written for, and ast-grep needs
 /// the grammar — for the rule-map lookup as much as for parsing, since a rule's
 /// `language:` deserializes to a *validated* [`TslpLanguage`] and is therefore
 /// always stored under a grammar name.
 ///
-/// Without the mapping those five languages have no ast-grep coverage that any
-/// configuration can restore: no rule can be keyed to `jsx` (`language: jsx`
-/// fails to deserialize), and a rule keyed `javascript` is never looked up for a
-/// `.jsx` file.
+/// Without the mapping a rule keyed `javascript` is never looked up for a `.jsx`
+/// file. A rule's own `language:` goes through the same mapping, so `language: jsx`
+/// names those rules too.
 ///
 /// Each entry, and why that grammar:
 ///
@@ -51,8 +50,11 @@ use serde::{Deserialize, Serialize};
 ///   declared extension is `hbs`), and Handlebars is a superset of Mustache.
 ///
 /// A poly id that *is* a grammar name (or a TSLP alias, such as `shell` →
-/// `bash`) must not be listed here; `every_language_id_resolves_to_a_grammar`
+/// `bash`) must not be listed here, with two exceptions; `every_language_id_resolves_to_a_grammar`
 /// is the guard that the list stays complete.
+///
+/// The exceptions are `jsonc` and `mdx`: TSLP 2.4 has a grammar for each, but JSON and Markdown
+/// rules have to keep applying to those files.
 const GRAMMAR_FOR_LANGUAGE_ID: &[(&str, &str)] = &[
     ("jsx", "javascript"),
     ("jsonc", "json"),
@@ -112,7 +114,7 @@ impl TslpLanguage {
 impl<'de> Deserialize<'de> for TslpLanguage {
     fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
         let raw = String::deserialize(de)?;
-        TslpLanguage::try_new(&raw).map_err(|error| match error {
+        TslpLanguage::try_new(grammar_for_language_id(&raw.to_lowercase())).map_err(|error| match error {
             poly_grammar::GrammarError::Unknown(_) => serde::de::Error::custom(format!(
                 "unknown language '{raw}': not found in tree-sitter-language-pack"
             )),
@@ -217,10 +219,14 @@ mod tests {
     use super::*;
 
     /// The inverse guard: an entry whose id TSLP *does* know would silently
-    /// redirect a language away from its own grammar.
+    /// redirect a language away from its own grammar. `jsonc` and `mdx` are redirected on
+    /// purpose, so that JSON and Markdown rules apply to them.
     #[test]
     fn no_mapping_shadows_a_real_grammar() {
-        for (id, grammar) in GRAMMAR_FOR_LANGUAGE_ID {
+        for (id, grammar) in GRAMMAR_FOR_LANGUAGE_ID
+            .iter()
+            .filter(|(id, _)| !matches!(*id, "jsonc" | "mdx"))
+        {
             assert!(
                 TslpLanguage::new(id).is_none(),
                 "{id:?} is a grammar name in its own right; mapping it to {grammar:?} hides it"

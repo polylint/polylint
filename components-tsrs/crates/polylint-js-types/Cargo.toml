@@ -2,7 +2,7 @@
 name = "polylint-js-types"
 # The crate's own version, not poly's lock-step one: it is a library with an API of its own, published to crates.io
 # (ADR 0081), and it moves when that API, the tsrs pin or the polylint-tsrs version does.
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -29,17 +29,17 @@ plain-ptrs = ["polylint-tsrs/plain-ptrs", "tsrs_core/plain-ptrs"]
 # registry version: a published crate cannot take them from the workspace table, whose `tsrs_core` and
 # `polylint-tsrs` turn `plain-ptrs` on.
 [dependencies]
-polylint-tsrs = { path = "../polylint-tsrs", version = "0.1.0" }
+polylint-tsrs = { path = "../polylint-tsrs", version = "0.2.0" }
 rayon = "1.12.0"
 rustc-hash = "2.1.5"
 thiserror = "2.0.21"
-tsrs_ast = { version = "=7.1.0", default-features = false }
-tsrs_checker = { version = "=7.1.0", default-features = false }
-tsrs_compiler = { version = "=7.1.0", default-features = false }
-tsrs_core = { version = "=7.1.0", default-features = false }
-tsrs_scanner = { version = "=7.1.0", default-features = false }
-tsrs_tsoptions = { version = "=7.1.0", default-features = false }
-tsrs_vfs = { version = "=7.1.0", default-features = false }
+tsrs_ast = { version = "=7.1.2", default-features = false }
+tsrs_checker = { version = "=7.1.2", default-features = false }
+tsrs_compiler = { version = "=7.1.2", default-features = false }
+tsrs_core = { version = "=7.1.2", default-features = false }
+tsrs_scanner = { version = "=7.1.2", default-features = false }
+tsrs_tsoptions = { version = "=7.1.2", default-features = false }
+tsrs_vfs = { version = "=7.1.2", default-features = false }
 
 [dev-dependencies]
 tempfile = "3.27.0"

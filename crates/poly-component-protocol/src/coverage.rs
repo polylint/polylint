@@ -81,6 +81,10 @@ pub const ENGINE_METHODS: &[(&str, Coverage)] = &[
         ),
     ),
     (
+        "applies_to_path",
+        Coverage::HostSide("only the host's catalog tools carry a file filter of their own"),
+    ),
+    (
         "batching",
         Coverage::HostSide("facet accessor; a component engine exposes every facet and serves its methods"),
     ),
