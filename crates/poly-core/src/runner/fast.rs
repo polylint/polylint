@@ -642,6 +642,8 @@ pub(super) enum SelectedQuality {
     /// Some rule applies to the file, and nothing those rules need is missing.
     Checks,
     /// Some rule applies, but the grammar the structural rules need is unavailable.
+    // Only the linked quality engine can tell a partial check apart.
+    #[cfg_attr(not(feature = "engine-quality"), allow(dead_code))]
     ChecksPartly,
     /// No rule applies to the file, or none can run.
     Idle,
