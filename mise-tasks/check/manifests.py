@@ -40,7 +40,7 @@ def source(dependency: object) -> Manifest:
     """What decides which release of a dependency is used; features and local paths may differ by workspace."""
     if not isinstance(dependency, dict):
         return {"version": dependency}
-    return {key: dependency[key] for key in ("version", "git", "rev", "tag", "branch", "package") if key in dependency}
+    return {key: dependency[key] for key in ("version", "git", "rev", "tag", "branch") if key in dependency}
 
 
 def check_package(path: str, manifest: Manifest, shared: Manifest) -> list[str]:
@@ -83,7 +83,8 @@ def check_workspaces(workspaces: dict[str, Manifest], members: dict[str, Manifes
         for name, dependency in workspace.get("dependencies", {}).items():
             if name not in used:
                 problems.append(f"{path}: no crate uses the workspace dependency `{name}`")
-            other, expected = first.setdefault(name, (path, source(dependency)))
+            package = dependency.get("package", name) if isinstance(dependency, dict) else name
+            other, expected = first.setdefault(package, (path, source(dependency)))
             if source(dependency) != expected:
                 problems.append(f"{path}: `{name}` is {source(dependency)}, but {expected} in {other}")
     return problems

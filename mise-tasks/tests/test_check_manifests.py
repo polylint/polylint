@@ -3,6 +3,7 @@
 import importlib.util
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +70,17 @@ class CheckManifestsTests(unittest.TestCase):
     def test_should_accept_manifests_that_agree(self) -> None:
         """Features, a self dev-dependency and generated crates are not drift."""
         self.assertEqual(self.problems(), [])
+
+    def test_should_compare_a_renamed_dependency_by_its_package(self) -> None:
+        """An alias neither hides drift nor is drift itself."""
+        original = VALID["other/Cargo.toml"]
+        member = VALID["other/crates/member/Cargo.toml"].replace("serde.workspace", "alias.workspace")
+        for version, count in [("1", 0), ("1.1", 1)]:
+            alias = original.replace('serde = { version = "1"', f'alias = {{ package = "serde", version = "{version}"')
+            self.assertNotEqual(alias, original)
+            changed = {"other/Cargo.toml": alias, "other/crates/member/Cargo.toml": member}
+            with self.subTest(version=version), unittest.mock.patch.dict(VALID, changed):
+                self.assertEqual(len(self.problems()), count)
 
     def test_should_report_each_kind_of_drift(self) -> None:
         """One replacement gives exactly one problem, naming the manifest and the value."""
