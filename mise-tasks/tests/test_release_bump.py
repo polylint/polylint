@@ -57,6 +57,11 @@ class ReleaseBumpTests(unittest.TestCase):
         shutil.copy2(source / "crates/polylint/Cargo.toml", self.root / "crates/polylint/Cargo.toml")
         (self.root / "components-tsrs").mkdir()
         shutil.copy2(source / "components-tsrs/Cargo.toml", self.root / "components-tsrs/Cargo.toml")
+        for crate in ["polylint-tsrs", "polylint-js-types"]:
+            directory = Path("components-tsrs/crates") / crate
+            (self.root / directory).mkdir(parents=True)
+            for filename in ["Cargo.toml", "README.md"]:
+                shutil.copy2(source / directory / filename, self.root / directory / filename)
 
     def run_bump(self, version: str) -> subprocess.CompletedProcess[str]:
         """Use the actual CLI with Cargo dependency updates deliberately disabled."""
@@ -94,6 +99,13 @@ class ReleaseBumpTests(unittest.TestCase):
             self.assertEqual(manifest["workspace"]["package"]["version"], "0.29.1", workspace)
         shim = tomllib.loads((self.root / "crates/polylint/Cargo.toml").read_text())
         self.assertEqual(shim["package"]["version"], "0.29.1")
+        crates = self.root / "components-tsrs/crates"
+        for crate in ["polylint-tsrs", "polylint-js-types"]:
+            published = tomllib.loads((crates / crate / "Cargo.toml").read_text())
+            self.assertEqual(published["package"]["version"], {"workspace": True}, crate)
+            self.assertIn(f'\n{crate} = "0.29"\n', (crates / crate / "README.md").read_text())
+        tsrs = tomllib.loads((self.root / "components-tsrs/Cargo.toml").read_text())
+        self.assertEqual(tsrs["workspace"]["dependencies"]["polylint-tsrs"]["version"], "0.29.1")
         hermes = tomllib.loads((self.root / "plugin/.hermes/package/pyproject.toml").read_text())
         self.assertEqual(hermes["project"]["version"], "0.29.1")
         hermes_init = (self.root / "plugin/.hermes/package/src/poly_hermes_plugin/__init__.py").read_text()

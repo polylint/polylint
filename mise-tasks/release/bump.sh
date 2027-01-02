@@ -23,7 +23,10 @@
 #   components/Cargo.toml                 [workspace.package] version (poly-bundled and the poly-engines-* crates
 #                                         inherit it); components/Cargo.lock is refreshed with the root lock.
 #   components-secrets/Cargo.toml         the same for the secret-scanning workspace and its lock.
-#   components-tsrs/Cargo.toml            the same for the TypeScript type-checking workspace and its lock.
+#   components-tsrs/Cargo.toml            the same for the TypeScript type-checking workspace and its lock. The published
+#                                         crates polylint-tsrs and polylint-js-types inherit it (ADR 0118); the version
+#                                         the `polylint-tsrs` workspace dependency requires moves with it, and so does the
+#                                         install line of their READMEs, except for a pre-release.
 #   components-r/Cargo.toml               the same for the R (air and jarl) workspace and its lock.
 #   components-rbcop/Cargo.toml           the same for the rbcop workspace and its lock.
 #   crates/polylint/Cargo.toml            [package] version of the `cargo binstall polylint` shim (standalone, so
@@ -109,6 +112,14 @@ if ! grep -qxF "version = \"$VERSION\"" components-tsrs/Cargo.toml; then
   echo "error: components-tsrs/Cargo.toml [workspace.package] version bump did not apply" >&2
   exit 1
 fi
+# After a patch bump a requirement left behind still builds here, and the published crate would accept the old release.
+echo "→ components-tsrs/Cargo.toml polylint-tsrs requirement → $VERSION"
+sed -i.bak -E "s/^(polylint-tsrs = \{ path = \"[^\"]+\", version = \")[^\"]+\"/\1$VERSION\"/" components-tsrs/Cargo.toml
+rm components-tsrs/Cargo.toml.bak
+if ! grep -qE "^polylint-tsrs = \{ path = \"[^\"]+\", version = \"${VERSION//./\\.}\"" components-tsrs/Cargo.toml; then
+  echo "error: components-tsrs/Cargo.toml polylint-tsrs requirement bump did not apply" >&2
+  exit 1
+fi
 
 # The alef-generated component crates pin their own version and their poly-engines dependency, so
 # regenerate them before resolving: otherwise neither lockfile can resolve the bumped workspace.
@@ -189,6 +200,11 @@ else
       -e "s/poly ${semver} \\((release|dev) build v${semver}/poly ${VERSION} (\\1 build v${VERSION}/g" \
       "$doc"
     rm "$doc.bak"
+  done
+  # The README of a published library crate ships inside the crate, so its install line cannot be corrected later.
+  for crate in polylint-tsrs polylint-js-types; do
+    sed -i.bak -E "s/^${crate} = \"[0-9]+\.[0-9]+\"$/${crate} = \"${VERSION%.*}\"/" "components-tsrs/crates/$crate/README.md"
+    rm "components-tsrs/crates/$crate/README.md.bak"
   done
   # The JSON examples in the reference carry the running binary's version as `"poly_version"`.
   # They are hand-written, so they are rewritten here and asserted with the other doc pins below.
@@ -307,6 +323,8 @@ if [[ "$VERSION" != *-* ]]; then
     "$DOC_CLI:poly ${VERSION} (dev build v${VERSION}-"
     "$DOC_CLI:\"poly_version\": \"${VERSION}\""
     "$DOC_BASELINES:\"poly_version\": \"${VERSION}\""
+    "components-tsrs/crates/polylint-tsrs/README.md:polylint-tsrs = \"${VERSION%.*}\""
+    "components-tsrs/crates/polylint-js-types/README.md:polylint-js-types = \"${VERSION%.*}\""
   )
   for entry in "${DOC_PINS[@]}"; do
     file="${entry%%:*}"

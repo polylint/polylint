@@ -17,3 +17,6 @@ name = "poly_buildinfo"
 path = "src/lib.rs"
 
 [dependencies]
+
+[lints]
+workspace = true

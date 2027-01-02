@@ -22,7 +22,7 @@ TypeScript type check on, published so that other hosts of tsrs can share it.
 
 ```toml
 [dependencies]
-polylint-tsrs = "0.2"
+polylint-tsrs = "0.41"
 ```
 
 ```rust
@@ -64,7 +64,7 @@ drop(program_files);
 
 ## tsrs version and features
 
-The crate depends on the tsrs crates alone, held to one exact version (`=7.1.0-beta.tsrs2`), and tsrs types appear in
+The crate depends on the tsrs crates alone, held to one exact version (`=7.1.2`), and tsrs types appear in
 its API: a dependent pins the same version of the tsrs crates it names. It reads no environment variable and does no
 I/O beyond the file system it is given.
 

@@ -209,6 +209,11 @@ run = "mise run check:deps"
 files = ["Cargo.lock", "deny.toml"]
 workspace = true
 
+[hooks.pre-commit.commands.manifests]
+run = "mise run check:manifests"
+files = ["Cargo.toml", "**/Cargo.toml"]
+workspace = true
+
 [engines.typos]
 enabled = true
 

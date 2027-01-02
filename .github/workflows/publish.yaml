@@ -316,6 +316,18 @@ jobs:
             exit 1
           fi
 
+          # polylint-tsrs and polylint-js-types are published from that workspace (ADR 0118). After a patch bump a
+          # requirement left behind still builds here, and crates.io never lets a published crate be corrected.
+          cargo metadata --locked --no-deps --format-version 1 --manifest-path components-tsrs/Cargo.toml |
+            jq -e --arg v "$target_version" '
+              [.packages[] | select(.name == "polylint-tsrs" or .name == "polylint-js-types")] as $published
+              | ($published | length == 2) and all($published[]; .version == $v)
+              and all(.packages[].dependencies[] | select(.name == "polylint-tsrs"); .req == "^" + $v)
+            ' >/dev/null || {
+            echo "::error::polylint-tsrs, polylint-js-types or a requirement on polylint-tsrs is not at $target_version"
+            exit 1
+          }
+
           plugin_version="$(jq -r '.version' plugin/package.json)"
           if [ "$plugin_version" != "$target_version" ]; then
             echo "::error::Agent plugin version mismatch: expected $target_version, got $plugin_version"
@@ -2653,14 +2665,14 @@ jobs:
           skip-existing: true
 
   publish_crate:
-    name: Publish crates.io (polylint)
+    name: Publish crates.io (polylint, polylint-tsrs, polylint-js-types)
     needs: [meta, finalize_release]
     # The shim's binstall metadata resolves release archives, so it publishes only once they are final.
     if: >-
       always() && !inputs.plugins-only && needs.finalize_release.result == 'success'
     runs-on: ubuntu-latest
-    # crates.io's trusted publisher for `polylint` names this workflow file and environment; they
-    # must agree or the OIDC exchange is refused.
+    # Each crate's trusted publisher on crates.io names this workflow file and environment; they must
+    # agree or crates.io refuses the token for that crate.
     environment: crates-io
     permissions:
       contents: read
@@ -2679,30 +2691,47 @@ jobs:
           crate="$(grep -E '^version = "' crates/polylint/Cargo.toml | head -1 | cut -d'"' -f2)"
           [ "$crate" = "$VERSION" ] || { echo "::error::polylint is $crate but the release is $VERSION"; exit 1; }
 
-      - name: Check whether this version is already published
-        id: existing
+      - name: Find the crates this version still has to publish
+        id: pending
         env:
           VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
-          code="$(curl -sS -o /dev/null -w '%{http_code}' -A 'polylint-release (+https://github.com/polylint/polylint)' \
-            "https://crates.io/api/v1/crates/polylint/$VERSION")"
-          case "$code" in
-            200) echo "published=true" >> "$GITHUB_OUTPUT" ;;
-            404) echo "published=false" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::crates.io answered $code"; exit 1 ;;
-          esac
+          libraries=()
+          shim=false
+          for crate in polylint polylint-tsrs polylint-js-types; do
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -A 'polylint-release (+https://github.com/polylint/polylint)' \
+              "https://crates.io/api/v1/crates/$crate/$VERSION")"
+            case "$code" in
+              200) echo "$crate $VERSION is already published" ;;
+              404) if [ "$crate" = polylint ]; then shim=true; else libraries+=(-p "$crate"); fi ;;
+              *) echo "::error::crates.io answered $code for $crate"; exit 1 ;;
+            esac
+          done
+          echo "shim=$shim" >> "$GITHUB_OUTPUT"
+          echo "libraries=${libraries[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Mint a crates.io token via trusted publishing
-        if: steps.existing.outputs.published != 'true'
+        if: steps.pending.outputs.shim == 'true' || steps.pending.outputs.libraries != ''
         id: auth
         uses: rust-lang/crates-io-auth-action@v1
 
       - name: Publish the polylint shim
-        if: steps.existing.outputs.published != 'true'
+        if: steps.pending.outputs.shim == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish --locked --manifest-path crates/polylint/Cargo.toml
+
+      # One invocation: cargo builds both, then uploads polylint-tsrs before polylint-js-types, which depends on it.
+      - name: Publish polylint-tsrs and polylint-js-types
+        if: steps.pending.outputs.libraries != ''
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          LIBRARIES: ${{ steps.pending.outputs.libraries }}
+        run: |
+          set -euo pipefail
+          read -ra libraries <<< "$LIBRARIES"
+          cargo publish --locked --manifest-path components-tsrs/Cargo.toml "${libraries[@]}"
 
   update_major_tag:
     name: Move the major version tag

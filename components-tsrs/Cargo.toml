@@ -22,20 +22,29 @@ poly-component-index = { path = "../crates/poly-component-index" }
 poly-component-protocol = { path = "../crates/poly-component-protocol" }
 poly-engine-api = { path = "../crates/poly-engine-api" }
 poly-engines = { path = "../crates/poly-engines", default-features = false }
-poly-engines-tsrs = { path = "crates/poly-engines-tsrs" }
-# The published program layer (ADR 0078), versioned on its own; `plain-ptrs` as for `tsrs_core` below.
-polylint-tsrs = { path = "crates/polylint-tsrs", version = "0.2.0", features = ["plain-ptrs"] }
+# The published program layer (ADR 0078), with the version its published dependents require.
+polylint-tsrs = { path = "crates/polylint-tsrs", version = "0.41.0" }
+rayon = "1.12.0"
+rustc-hash = "2.1.5"
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
-toml = "1"
+thiserror = "2.0.21"
+toml = "1.2"
 tracing = "0.1"
 # tsrs, the Rust port of the TypeScript 7 compiler: an exact pin on every crate, like the other unsemvered
-# internals (ADR 0051). `plain-ptrs` avoids the fixed 32 GiB address-space reservation of its compressed pointers.
+# internals (ADR 0051). `plain-ptrs` is not set here: the published crates inherit these entries and leave that
+# feature to the binary that links them.
 tsrs_ast = { version = "=7.1.2", default-features = false }
+tsrs_binder = { version = "=7.1.2", default-features = false }
+tsrs_checker = { version = "=7.1.2", default-features = false }
 tsrs_compiler = { version = "=7.1.2", default-features = false }
-tsrs_core = { version = "=7.1.2", default-features = false, features = ["plain-ptrs"] }
+tsrs_contentmapper = { version = "=7.1.2", default-features = false }
+tsrs_core = { version = "=7.1.2", default-features = false }
 tsrs_diagnostics = { version = "=7.1.2", default-features = false }
+tsrs_module = { version = "=7.1.2", default-features = false }
+tsrs_scanner = { version = "=7.1.2", default-features = false }
 tsrs_tsoptions = { version = "=7.1.2", default-features = false }
+tsrs_vfs = { version = "=7.1.2", default-features = false }
 
 [profile.release]
 lto = "fat"

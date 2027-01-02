@@ -50,6 +50,10 @@ current workflow: its third-party-licenses job needs `mise-tasks/release/third-p
 `verify_ci` expects today's check-run names, so older commits fail or never match. Use the workflow file from the
 old tag, or publish by hand, and set `skip_ci_check` if a dispatch is still attempted.
 
+v0.41.0 and earlier cannot be re-dispatched from `main` either: `meta` requires `polylint-tsrs` and
+`polylint-js-types` at the release's version, and at those tags they have versions of their own (ADR 0118). Dispatch
+with the tag as the ref, which runs the tag's own workflow file.
+
 ## npm dist-tags
 
 `latest` only moves for the newest stable `vX.Y.Z` tag. Re-running an older stable tag publishes the umbrella,

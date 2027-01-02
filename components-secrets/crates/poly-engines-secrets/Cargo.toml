@@ -50,5 +50,5 @@ poly-core = { workspace = true, features = [
 serde_json.workspace = true
 tempfile.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

@@ -32,7 +32,6 @@ use std::path::Path;
 
 use poly_core::engine::Engine;
 use poly_core::engines::astgrep::AstGrepEngine;
-use poly_core::engines::dockerfile::DockerfileEngine;
 use poly_core::engines::dotenv::DotenvEngine;
 use poly_core::engines::graphql::GraphQlEngine;
 use poly_core::engines::harper::HarperEngine;
@@ -120,7 +119,6 @@ fn engine_versions_track_cargo_lock() {
         check("sqruff", SqruffEngine.version(), vec!["sqruff-lib"]),
         check("typos", TyposEngine.version(), vec!["typos", "typos-dict"]),
         check("hcl", HclEngine.version(), vec!["hcl-edit"]),
-        check("dockerfile", DockerfileEngine.version(), vec!["dockerfile-parser"]),
         // `NixFmtEngine::name()` is `"alejandra"` (the wrapped formatter it is
         // named after), not `"nixfmt"` — label matches the real name so the
         // exhaustiveness guard above can find this check.

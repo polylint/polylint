@@ -27,7 +27,7 @@ is freed, a project file until the last program that read it is.
 
 ```toml
 [dependencies]
-polylint-js-types = "0.2"
+polylint-js-types = "0.41"
 ```
 
 ```rust
@@ -61,7 +61,7 @@ assert_eq!(read, ["width"]);
 
 ## tsrs version and features
 
-The crate depends on `polylint-tsrs` and the tsrs crates it pins, held to one exact version (`=7.1.0-beta.tsrs2`).
+The crate depends on `polylint-tsrs` and the tsrs crates it pins, held to one exact version (`=7.1.2`).
 It reads no environment variable and does no I/O beyond the file system it is given.
 
 The `plain-ptrs` feature, off by default, turns on `plain-ptrs` in `polylint-tsrs` and `tsrs_core`: tsrs then uses

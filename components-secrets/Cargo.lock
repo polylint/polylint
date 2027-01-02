@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "dockerfile-parser"
-version = "0.10.0"
+version = "0.41.0"
 dependencies = [
  "enquote",
  "pest",

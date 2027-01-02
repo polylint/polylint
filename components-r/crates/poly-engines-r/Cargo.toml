@@ -33,5 +33,5 @@ poly-component-index.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true
