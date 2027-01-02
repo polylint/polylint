@@ -7,7 +7,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
-## [0.41.0] - 2027-01-01
+## [0.41.0] - 2027-01-02
 
 ### Added
 
