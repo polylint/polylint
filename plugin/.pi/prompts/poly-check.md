@@ -5,7 +5,7 @@ description: Lint and check formatting with poly — apply no fixes; summarize f
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
 Content-Hash: blake3:4b9fdcf9e061ef6cf6779e0283e970a70d95778313772694b258140b0086cc29
-Source-Hash: blake3:7bdf7cdcda78d42fb42665e3759a0003103be408e40b6e2cbdd6af87e57a546d
+Source-Hash: blake3:0d47a19d94b2eb2314c21ca0fa568ba88118380dc4725f2e2c70fd3718d7d807
 Schema-Version: v1
 -->
 

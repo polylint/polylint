@@ -5,7 +5,7 @@ description: Apply poly lint --fix and fmt --fix, then re-check and report what 
 <!--
 AI-RULEZ :: GENERATED FILE — DO NOT EDIT
 Content-Hash: blake3:d6c24ee1f1f1d58a60c104b8e234b5b96a145adc7f431b65107ff11825e1d6ce
-Source-Hash: blake3:7bdf7cdcda78d42fb42665e3759a0003103be408e40b6e2cbdd6af87e57a546d
+Source-Hash: blake3:0d47a19d94b2eb2314c21ca0fa568ba88118380dc4725f2e2c70fd3718d7d807
 Schema-Version: v1
 -->
 

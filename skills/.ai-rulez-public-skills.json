@@ -2,15 +2,15 @@
   "source": "plugin/skills",
   "skill_count": 5,
   "files": {
-    "poly-lint-and-format/SKILL.md": "44a9e760e1113429f4353a8714ce8c895dedf7910607b32d32153cd8d079cead",
-    "poly-lint-and-format/index.md": "df65a1a1578418f607930b3518932fd6ad795683fb8ee0c8babcfc7926790429",
-    "poly-mcp/SKILL.md": "6ec9823d31a2ed9b7cfa807e138f29da23c34dbd088eff01c0220f3dcdbce0c3",
-    "poly-mcp/index.md": "a0da74bac971de8d0b53f67d68b09630dc578c015363ae6cfa4fc9fa108b6065",
-    "poly-orchestrator/SKILL.md": "29ae2127125c8c296407f4206fb525eb8bf5aceb534d43fd511c9ca10ed04f26",
-    "poly-orchestrator/index.md": "54d6e7fa5eead95b5dc65b706d41d352c585b9b1ed18056edd70f0d6056dbc52",
-    "poly-overview/SKILL.md": "49243db211592a4e42cb9a4bf3ded18d26ee45196d852c4fc1f679d30b748b39",
-    "poly-overview/index.md": "65ddbf71b11764108b99589a11f0d6f260745b25b543db0c74211f61a661d6ab",
-    "poly-tiers-and-scope/SKILL.md": "a8a27f64393389d6c6a85ff07e340ff47693727bec7cc1dffe4bcd64424dcfa8",
-    "poly-tiers-and-scope/index.md": "d0a85387568dba620ff8937cee3c13bbd6390a2e9e83be11adc24811bbc64078"
+    "poly-lint-and-format/SKILL.md": "394158abab76f30e770f8e1ba0e0515bdca5e74468baa31d8a7ba058d11bacea",
+    "poly-lint-and-format/index.md": "34041bd5feaac5c23bbaebce1a2da16c57b1a3a2462f6062b630d8c77fd050d3",
+    "poly-mcp/SKILL.md": "02a9b8310041729174c081be42ddd66fc4ec879945c8ccc2b4457cf1b9dde929",
+    "poly-mcp/index.md": "735798a173fe39dd19321be0e05f5d6e2cc337a878d19d86b602ce8e1c4756cc",
+    "poly-orchestrator/SKILL.md": "fa09695a0774a273a4a9142b199115b32dd7a444a8f673a77b2180da5e561134",
+    "poly-orchestrator/index.md": "5b72015853553084e3572b76399c066a1f0d6d03847610085d0d558dd21764ad",
+    "poly-overview/SKILL.md": "c676a59457279f0b053d0a1db6e64b0b9f14929751a833e9522cc5505796d1f7",
+    "poly-overview/index.md": "450b1faacf3aa7d9e9cc1719275b60c59db31b2e667632c9715339cdc8da0472",
+    "poly-tiers-and-scope/SKILL.md": "e15471b4921647df9318f730a194b78947c55c0e8a70f019d7d6fce6a0609573",
+    "poly-tiers-and-scope/index.md": "2946d9aa296ee790a69dde35ced240670ca2caa223aff350ffa4da60bb1fcbb3"
   }
 }
