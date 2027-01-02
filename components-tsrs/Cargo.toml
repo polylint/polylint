@@ -7,7 +7,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.41.0"
+version = "0.41.1"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -23,7 +23,7 @@ poly-component-protocol = { path = "../crates/poly-component-protocol" }
 poly-engine-api = { path = "../crates/poly-engine-api" }
 poly-engines = { path = "../crates/poly-engines", default-features = false }
 # The published program layer (ADR 0078), with the version its published dependents require.
-polylint-tsrs = { path = "crates/polylint-tsrs", version = "0.41.0" }
+polylint-tsrs = { path = "crates/polylint-tsrs", version = "0.41.1" }
 rayon = "1.12.0"
 rustc-hash = "2.1.5"
 serde_json = { version = "1", features = ["preserve_order"] }
