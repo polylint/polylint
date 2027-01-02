@@ -54,6 +54,12 @@ ADR 0114 raises that ceiling to 25 MiB (26,214,400 bytes). The 0.38.0 dependency
 `x86_64-unknown-linux-gnu` core measures 22,688,696 bytes before the refresh and 24,961,912 after it (CI agrees),
 with the alef 0.135.2 component runtime adding about 66 KB.
 
+ADR 0119 optimizes the crates that run once per invocation for size. The 0.41.0 release binary was 26,231,544 bytes and
+failed the gate. On one Linux machine, without the
+component lock and the dependency list a release embeds, the stripped core went from 26,040,736 to 21,847,368 bytes.
+CPU time, the minimum of 8 runs: `poly lint --no-cache --only quality crates` 4.80 s before and after, `poly fmt
+--no-cache crates/poly-core/src` 3.12 s and 3.11 s.
+
 Stripped bytes, `poly-cli --no-default-features --features core`, macOS 27 / aarch64 unless noted
 (rustc 1.99.1). Each row is a separate full build:
 

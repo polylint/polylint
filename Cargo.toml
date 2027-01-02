@@ -262,3 +262,38 @@ lto = "fat"
 codegen-units = 1
 strip = true
 opt-level = 3
+
+# Argument parsing, configuration and downloads run once per invocation, not per file: optimizing them for size takes
+# 4 MB off the core at no measured cost (ADR 0119).
+[profile.core.package.alef-component-runtime]
+opt-level = "s"
+
+[profile.core.package.aws-lc-sys]
+opt-level = "s"
+
+[profile.core.package.clap_builder]
+opt-level = "s"
+
+[profile.core.package.poly-cli]
+opt-level = "s"
+
+[profile.core.package.poly-config]
+opt-level = "s"
+
+[profile.core.package.rustls]
+opt-level = "s"
+
+[profile.core.package.schemars]
+opt-level = "s"
+
+[profile.core.package.toml]
+opt-level = "s"
+
+[profile.core.package.toml_edit]
+opt-level = "s"
+
+[profile.core.package.ureq]
+opt-level = "s"
+
+[profile.core.package.ureq-proto]
+opt-level = "s"
