@@ -32,7 +32,7 @@ vendor, with one exception: the archived upstream `dockerfile-parser` is maintai
 `crates/dockerfile-parser` workspace crate (ADR 0003 amendment, `ATTRIBUTIONS.md`). We do **not**
 publish poly's crates to crates.io — the binary is distributed as prebuilt release artifacts plus
 an installer (see release-versioning); the exception is the `components-tsrs/crates/polylint-*` libraries
-(ADR 0078/0081), versioned on their own.
+(ADR 0078/0081), published by every release at its version (ADR 0118).
 
 ## Workspace root
 

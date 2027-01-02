@@ -23,7 +23,9 @@
 #   components/Cargo.toml                 [workspace.package] version (poly-bundled and the poly-engines-* crates
 #                                         inherit it); components/Cargo.lock is refreshed with the root lock.
 #   components-secrets/Cargo.toml         the same for the secret-scanning workspace and its lock.
-#   components-tsrs/Cargo.toml            the same for the TypeScript type-checking workspace and its lock.
+#   components-tsrs/Cargo.toml            the same for the TypeScript type-checking workspace and its lock. The published
+#                                         crates polylint-tsrs and polylint-js-types inherit it (ADR 0118); the version
+#                                         each `polylint-tsrs` path dependency requires moves with it.
 #   components-r/Cargo.toml               the same for the R (air and jarl) workspace and its lock.
 #   components-rbcop/Cargo.toml           the same for the rbcop workspace and its lock.
 #   crates/polylint/Cargo.toml            [package] version of the `cargo binstall polylint` shim (standalone, so
@@ -109,6 +111,16 @@ if ! grep -qxF "version = \"$VERSION\"" components-tsrs/Cargo.toml; then
   echo "error: components-tsrs/Cargo.toml [workspace.package] version bump did not apply" >&2
   exit 1
 fi
+# After a patch bump a requirement left behind still builds here, and the published crate would accept the old release.
+for manifest in components-tsrs/Cargo.toml components-tsrs/crates/polylint-js-types/Cargo.toml; do
+  echo "→ $manifest polylint-tsrs requirement → $VERSION"
+  sed -i.bak -E "s/^(polylint-tsrs = \{ path = \"[^\"]+\", version = \")[^\"]+\"/\1$VERSION\"/" "$manifest"
+  rm "$manifest.bak"
+  if ! grep -qE "^polylint-tsrs = \{ path = \"[^\"]+\", version = \"${VERSION//./\\.}\"" "$manifest"; then
+    echo "error: $manifest polylint-tsrs requirement bump did not apply" >&2
+    exit 1
+  fi
+done
 
 # The alef-generated component crates pin their own version and their poly-engines dependency, so
 # regenerate them before resolving: otherwise neither lockfile can resolve the bumped workspace.
