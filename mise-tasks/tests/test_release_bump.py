@@ -58,9 +58,10 @@ class ReleaseBumpTests(unittest.TestCase):
         (self.root / "components-tsrs").mkdir()
         shutil.copy2(source / "components-tsrs/Cargo.toml", self.root / "components-tsrs/Cargo.toml")
         for crate in ["polylint-tsrs", "polylint-js-types"]:
-            manifest = Path("components-tsrs/crates") / crate / "Cargo.toml"
-            (self.root / manifest).parent.mkdir(parents=True)
-            shutil.copy2(source / manifest, self.root / manifest)
+            directory = Path("components-tsrs/crates") / crate
+            (self.root / directory).mkdir(parents=True)
+            for filename in ["Cargo.toml", "README.md"]:
+                shutil.copy2(source / directory / filename, self.root / directory / filename)
 
     def run_bump(self, version: str) -> subprocess.CompletedProcess[str]:
         """Use the actual CLI with Cargo dependency updates deliberately disabled."""
@@ -102,6 +103,7 @@ class ReleaseBumpTests(unittest.TestCase):
         for crate in ["polylint-tsrs", "polylint-js-types"]:
             published = tomllib.loads((crates / crate / "Cargo.toml").read_text())
             self.assertEqual(published["package"]["version"], {"workspace": True}, crate)
+            self.assertIn(f'\n{crate} = "0.29"\n', (crates / crate / "README.md").read_text())
         for dependencies in [
             tomllib.loads((self.root / "components-tsrs/Cargo.toml").read_text())["workspace"]["dependencies"],
             tomllib.loads((crates / "polylint-js-types/Cargo.toml").read_text())["dependencies"],

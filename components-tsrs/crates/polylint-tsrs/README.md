@@ -22,7 +22,7 @@ TypeScript type check on, published so that other hosts of tsrs can share it.
 
 ```toml
 [dependencies]
-polylint-tsrs = "0.2"
+polylint-tsrs = "0.41"
 ```
 
 ```rust

@@ -27,7 +27,7 @@ is freed, a project file until the last program that read it is.
 
 ```toml
 [dependencies]
-polylint-js-types = "0.2"
+polylint-js-types = "0.41"
 ```
 
 ```rust
