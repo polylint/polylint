@@ -22,7 +22,6 @@ poly-component-index = { path = "../crates/poly-component-index" }
 poly-component-protocol = { path = "../crates/poly-component-protocol" }
 poly-engine-api = { path = "../crates/poly-engine-api" }
 poly-engines = { path = "../crates/poly-engines", default-features = false }
-poly-engines-rbcop = { path = "crates/poly-engines-rbcop" }
 # An exact pin: upstream asks hosts to pin a 0.x release.
 rbcop = { package = "polylint-rbcop", version = "=0.4.2" }
 serde_json = { version = "1", features = ["preserve_order"] }

@@ -82,6 +82,7 @@ class CheckManifestsTests(unittest.TestCase):
             ("other/Cargo.toml", '"1.2.3"', '"1.2.2"', "[workspace.package]"),
             ("other/Cargo.toml", 'version = "1" ', 'version = "1.1" ', "`serde`"),
             ("other/Cargo.toml", "serde =", 'unused = "1"\nserde =', "`unused`"),
+            ("Cargo.toml", "serde =", 'abi = "=1.0.0"\nserde =', "`abi`"),
         ]
         for path, old, new, expected in cases:
             with self.subTest(path=path, new=new):

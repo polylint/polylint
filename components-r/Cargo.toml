@@ -24,7 +24,6 @@ poly-component-index = { path = "../crates/poly-component-index" }
 poly-component-protocol = { path = "../crates/poly-component-protocol" }
 poly-engine-api = { path = "../crates/poly-engine-api" }
 poly-engines = { path = "../crates/poly-engines", default-features = false }
-poly-engines-r = { path = "crates/poly-engines-r" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 toml = "1.2"

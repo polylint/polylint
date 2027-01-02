@@ -77,7 +77,8 @@ def check_workspaces(workspaces: dict[str, Manifest], members: dict[str, Manifes
             name
             for member, content in members.items()
             if owner(member, workspaces) == directory
-            for name, _ in dependencies(content)
+            for name, dependency in dependencies(content)
+            if inherits(dependency)
         }
         for name, dependency in workspace.get("dependencies", {}).items():
             if name not in used:
