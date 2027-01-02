@@ -18,6 +18,9 @@ of the release workflow, which already publishes the `polylint` crate through tr
   to poly's. The version they require of each other moves with it.
 - **`publish.yaml` publishes them in the job that publishes the `polylint` crate**, after the GitHub release is final.
   A re-run skips what crates.io already has.
+- **Every other crate has that version too**, the vendored `dockerfile-parser` included. Members inherit the version,
+  edition, license, authors, repository and every dependency from their workspace. Cargo shares nothing between the
+  six workspaces, so `mise run check:manifests` fails when their tables disagree.
 - **A breaking change of their API needs a minor release of poly**, never a patch. Moving the tsrs pin is one, because
   tsrs types appear in the API of `polylint-tsrs`.
 

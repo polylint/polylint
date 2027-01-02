@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
+documentation.workspace = true
 description = "Vendored tool-catalog registry (tool → binary → argv/$PATH/stdin → languages) derived from mdsf, for poly's native-tool backends and hooks"
 publish = false
 
@@ -17,5 +19,5 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

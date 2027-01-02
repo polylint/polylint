@@ -104,11 +104,8 @@ class ReleaseBumpTests(unittest.TestCase):
             published = tomllib.loads((crates / crate / "Cargo.toml").read_text())
             self.assertEqual(published["package"]["version"], {"workspace": True}, crate)
             self.assertIn(f'\n{crate} = "0.29"\n', (crates / crate / "README.md").read_text())
-        for dependencies in [
-            tomllib.loads((self.root / "components-tsrs/Cargo.toml").read_text())["workspace"]["dependencies"],
-            tomllib.loads((crates / "polylint-js-types/Cargo.toml").read_text())["dependencies"],
-        ]:
-            self.assertEqual(dependencies["polylint-tsrs"]["version"], "0.29.1")
+        tsrs = tomllib.loads((self.root / "components-tsrs/Cargo.toml").read_text())
+        self.assertEqual(tsrs["workspace"]["dependencies"]["polylint-tsrs"]["version"], "0.29.1")
         hermes = tomllib.loads((self.root / "plugin/.hermes/package/pyproject.toml").read_text())
         self.assertEqual(hermes["project"]["version"], "0.29.1")
         hermes_init = (self.root / "plugin/.hermes/package/src/poly_hermes_plugin/__init__.py").read_text()

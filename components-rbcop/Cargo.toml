@@ -27,7 +27,10 @@ poly-engines-rbcop = { path = "crates/poly-engines-rbcop" }
 rbcop = { package = "polylint-rbcop", version = "=0.4.2" }
 serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
-toml = "1"
+toml = "1.2"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
 
 [profile.release]
 lto = "fat"

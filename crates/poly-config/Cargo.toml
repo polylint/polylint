@@ -5,6 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
+documentation.workspace = true
 description = "Unified poly.toml configuration schema shared by poly lint, poly fmt, poly hooks, and poly commit"
 publish = false
 

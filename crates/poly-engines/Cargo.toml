@@ -65,5 +65,5 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 poly-component-index.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

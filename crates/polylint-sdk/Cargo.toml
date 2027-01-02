@@ -77,5 +77,5 @@ required-features = ["all-engines"]
 name = "shape"
 path = "tests/shape.rs"
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

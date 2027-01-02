@@ -65,8 +65,11 @@ skif = { version = "0.9.6", default-features = false, features = ["manifest", "j
 sort-package-json = "1.0.0"
 taplo = "0.14"
 tempfile = "3"
-toml = "1"
+toml = "1.2"
 tracing = "0.1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
 
 [profile.release]
 lto = "fat"

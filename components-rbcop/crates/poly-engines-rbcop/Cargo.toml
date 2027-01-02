@@ -29,5 +29,5 @@ serde_json.workspace = true
 tempfile.workspace = true
 toml.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

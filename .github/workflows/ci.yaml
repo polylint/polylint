@@ -844,6 +844,10 @@ jobs:
         env:
           MISE_TASK_RUN_AUTO_INSTALL: "false"
         run: mise run check:deps
+      - name: crate manifests share one version and inherit shared values
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run check:manifests
 
   # The released core ships on every download, so its size is gated on the largest native triple
   # (ADR 0039, ADR 0043, ADR 0114): a fat-LTO `--profile core` build must stay under 25 MiB.

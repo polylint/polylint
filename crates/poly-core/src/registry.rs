@@ -668,8 +668,10 @@ pub(crate) mod tests {
     /// this traversal and need no entry here.
     /// Backends that wrap nothing at all: their behaviour is poly's own code,
     /// so there is no upstream version for `tests/version_audit.rs` to check.
-    /// `polyconfig`'s `version()` tracks poly's own config-key schema instead.
-    const POLY_OWNED_ENGINES: &[&str] = &["polyconfig"];
+    /// `polyconfig`'s `version()` tracks poly's own config-key schema instead, and
+    /// `dockerfile`'s the parser in `crates/dockerfile-parser`, which carries poly's
+    /// version and is changed in this repository only.
+    const POLY_OWNED_ENGINES: &[&str] = &["dockerfile", "polyconfig"];
 
     /// A component engine names its languages by `Language::id()` on the wire, and the host reads them back
     /// with `Language::from_catalog_name`. An id that comes back as `Language::Other` matches no discovered

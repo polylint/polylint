@@ -10,7 +10,7 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 ### Changed
 
 - The `polylint-tsrs` and `polylint-js-types` crates carry poly's version and are published to crates.io by every
-  release. Their versions go from 0.1 straight to poly's.
+  release. Their versions go from 0.1 straight to poly's, and every other crate in the repository now has it too.
 
 ## [0.41.0] - 2027-01-02
 

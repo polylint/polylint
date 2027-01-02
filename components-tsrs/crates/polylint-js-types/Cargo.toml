@@ -2,12 +2,12 @@
 name = "polylint-js-types"
 # poly's version: every release publishes this crate to crates.io (ADR 0118).
 version.workspace = true
-edition = "2024"
-rust-version = "1.100"
-license = "MIT"
-authors = ["Na'aman Hirschfeld <nhirschfeld@gmail.com>"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
 description = "Type-aware facts about JS/TS class, enum and namespace members from the TypeScript checker of tsrs."
-repository = "https://github.com/polylint/polylint"
+repository.workspace = true
 homepage = "https://github.com/polylint/polylint/tree/main/components-tsrs/crates/polylint-js-types"
 documentation = "https://docs.rs/polylint-js-types"
 readme = "README.md"
@@ -24,24 +24,22 @@ path = "src/lib.rs"
 # crate is correct either way. Off by default: a feature of tsrs is the choice of the binary that links it.
 plain-ptrs = ["polylint-tsrs/plain-ptrs", "tsrs_core/plain-ptrs"]
 
-# The tsrs crates move together and only at an exact version, the one polylint-tsrs pins, each named here with its
-# registry version: a published crate cannot take them from the workspace table, whose `tsrs_core` and
-# `polylint-tsrs` turn `plain-ptrs` on.
+# The tsrs crates move together and only at the exact version the workspace table pins, the one polylint-tsrs uses.
 [dependencies]
-polylint-tsrs = { path = "../polylint-tsrs", version = "0.41.0" }
-rayon = "1.12.0"
-rustc-hash = "2.1.5"
-thiserror = "2.0.21"
-tsrs_ast = { version = "=7.1.2", default-features = false }
-tsrs_checker = { version = "=7.1.2", default-features = false }
-tsrs_compiler = { version = "=7.1.2", default-features = false }
-tsrs_core = { version = "=7.1.2", default-features = false }
-tsrs_scanner = { version = "=7.1.2", default-features = false }
-tsrs_tsoptions = { version = "=7.1.2", default-features = false }
-tsrs_vfs = { version = "=7.1.2", default-features = false }
+polylint-tsrs.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+thiserror.workspace = true
+tsrs_ast.workspace = true
+tsrs_checker.workspace = true
+tsrs_compiler.workspace = true
+tsrs_core.workspace = true
+tsrs_scanner.workspace = true
+tsrs_tsoptions.workspace = true
+tsrs_vfs.workspace = true
 
 [dev-dependencies]
-tempfile = "3.27.0"
+tempfile.workspace = true
 
 [lints.rust]
 unsafe_code = "forbid"

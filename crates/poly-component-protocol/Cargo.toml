@@ -32,8 +32,8 @@ criterion.workspace = true
 poly-component-protocol = { path = ".", features = ["schemars"] }
 proptest.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true
 
 [[bench]]
 name = "protocol_codec"

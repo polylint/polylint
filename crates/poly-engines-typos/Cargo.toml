@@ -28,5 +28,5 @@ unicase.workspace = true
 [dev-dependencies]
 insta.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

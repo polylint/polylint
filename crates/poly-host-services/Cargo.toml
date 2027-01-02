@@ -44,3 +44,6 @@ poly-component-index.workspace = true
 poly-engines = { workspace = true, features = ["astgrep"] }
 poly-engines-astgrep.workspace = true
 tempfile.workspace = true
+
+[lints]
+workspace = true

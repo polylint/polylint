@@ -45,5 +45,5 @@ typstyle-core = { workspace = true, optional = true }
 [dev-dependencies]
 insta.workspace = true
 
-[lints.rust]
-unsafe_code = "forbid"
+[lints]
+workspace = true

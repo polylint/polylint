@@ -61,12 +61,13 @@ const DL4000: &str = "DL4000";
 const DL4001: &str = "DL4001";
 
 // ---------------------------------------------------------------------------
-// Cache-key version: the dockerfile-parser crate version.  Bump this string
+// Cache-key version: the vendored parser and the rules.  Bump this string
 // whenever the parser or any rule logic changes so stale cache entries are
 // invalidated.
 // ---------------------------------------------------------------------------
 
-/// dockerfile-parser crate version embedded into the cache key.
+/// Upstream release the in-tree parser started from, plus a marker per change since. The crate itself carries
+/// poly's version, which says nothing about its output.
 const DOCKERFILE_PARSER_VERSION: &str = "0.10.0+vendored1+parse-diag-v1+extendsel2+tmplskip+hadolint-rules-v1+spans1";
 
 /// Diagnostic code emitted when the Dockerfile cannot be parsed at all.
