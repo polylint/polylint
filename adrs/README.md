@@ -115,6 +115,7 @@ Context, Decision, Consequences (positive and negative/risks), and Alternatives 
 | [0116](0116-drop-pyrefly-ty-is-the-only-type-checker.md) | Drop pyrefly: ty Is the Only Python Type Checker | Accepted |
 | [0117](0117-component-downloads-use-the-platform-trust-store.md) | Component Downloads Use the Platform Trust Store | Accepted |
 | [0118](0118-library-crates-share-the-release-version.md) | The Published Library Crates Share poly's Version and Release | Accepted |
+| [0119](0119-size-optimized-cold-crates-in-the-core.md) | Optimize the Core's Once-per-Run Crates for Size | Accepted |
 
 ## Conventions
 

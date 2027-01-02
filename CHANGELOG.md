@@ -9,7 +9,12 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [0.41.1] - 2027-01-02
 
+The first published release with the changes of 0.41.0, whose release build stopped before anything was published.
+
 ### Changed
+
+- The downloaded Linux binary is about 4 MB smaller. Argument parsing, configuration and downloads are optimized for
+  size; linting and formatting are as fast as before.
 
 - The `polylint-tsrs` and `polylint-js-types` crates carry poly's version and are published to crates.io by every
   release. Their versions go from 0.1 straight to poly's, and every other crate in the repository now has it too.
