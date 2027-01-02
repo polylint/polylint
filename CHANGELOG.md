@@ -7,6 +7,8 @@ binary drives lint, format, hooks, and commit checks from one `poly.toml`.
 
 ## [Unreleased]
 
+## [0.41.0] - 2027-01-02
+
 ### Added
 
 - `polylint-sdk`: `Linter::lint_with_inventory` also returns every file the run discovered as checked, skipped or
